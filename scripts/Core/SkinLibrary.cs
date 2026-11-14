@@ -449,9 +449,14 @@ public static class SkinLibrary
         return null;
     }
 
-    /// <summary>
-    /// 按文件名尝试若干候选，返回第一个存在的。
-    /// </summary>
+    /// <summary>清空纹理缓存，让下次加载读到磁盘上的最新文件（重载皮肤用）。</summary>
+    public static void ClearCaches()
+    {
+        TextureCache.Clear();
+        ExistsCache.Clear();
+    }
+
+    /// <summary>通过文件名尝试若干候选，返回第一个存在的。</summary>
     public static Texture2D? LoadFirst(SkinInfo skin, params string[] spriteNames)
     {
         foreach (string name in spriteNames)

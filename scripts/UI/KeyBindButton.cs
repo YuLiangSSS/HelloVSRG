@@ -47,7 +47,7 @@ public sealed partial class KeyBindButton : Button
         if (_waiting) return;
         Text = IsLane
             ? KeyBindings.KeyName(KeyBindings.GetLane(KeyMode, Lane))
-            : KeyBindings.KeyName(KeyBindings.Get(Action ?? BindAction.Pause));
+            : KeyBindings.GetCombo(Action ?? BindAction.Pause).DisplayName();
     }
 
     private void OnPressed()
@@ -71,7 +71,7 @@ public sealed partial class KeyBindButton : Button
             return;
         }
 
-        // 修饰键单独按下时忽略，避免绑成 Ctrl/Shift 这种没法用的键
+        // 只按修饰键时继续等主键，这样能录到 Ctrl+Alt+Shift+S 这类组合键
         if (key.Keycode is Key.Shift or Key.Ctrl or Key.Alt or Key.Meta)
             return;
 
@@ -80,13 +80,15 @@ public sealed partial class KeyBindButton : Button
 
         if (IsLane)
         {
+            // 轨道按键不支持组合键（打歌时按组合键不现实）
             conflict = KeyBindings.SetLane(KeyMode, Lane, key.Keycode, out with);
             if (conflict)
                 with = Loc.T("bind.conflict", with);
         }
         else
         {
-            conflict = KeyBindings.Set(Action ?? BindAction.Pause, key.Keycode, out with);
+            var combo = KeyCombo.FromEvent(key);
+            conflict = KeyBindings.Set(Action ?? BindAction.Pause, combo, out with);
             if (conflict)
                 with = Loc.T("bind.conflict", with);
         }

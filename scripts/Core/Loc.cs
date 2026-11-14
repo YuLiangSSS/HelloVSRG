@@ -160,12 +160,13 @@ public static class Loc
         ["settings.matchRefresh"] = ("匹配显示器刷新率（{0}Hz）", "Match Monitor Refresh ({0} Hz)"),
         ["settings.matchRefreshNote"] = ("无限制会把帧率推到上千，反而可能因 GPU 满载产生微抖动；建议匹配刷新率。",
             "Unlimited can push frames into the thousands and cause micro-stutter from a saturated GPU — matching the refresh rate is recommended."),
-        ["settings.keysNote"] = ("点按钮后按下新键即可绑定，Esc 取消。改动立即生效。",
-            "Click a button, then press a key to bind it. Esc cancels. Changes apply immediately."),
+        ["settings.keysTitle"] = ("快捷键", "Key Bindings"),
+        ["settings.keysNote"] = ("点按钮后按下新键即可绑定（支持 Ctrl / Alt / Shift 组合键），Esc 取消。改动立即生效。",
+            "Click a button and press a key to bind it (Ctrl / Alt / Shift combos supported). Esc cancels. Changes apply immediately."),
         ["settings.keysReset"] = ("恢复默认", "Restore Defaults"),
         ["settings.keysResetOne"] = ("恢复默认", "Reset"),
-        ["settings.keysHint"] = ("游戏内提示：落速与偏移调整会在屏幕中央弹出 1 秒提示。",
-            "In game, scroll-speed and offset changes pop a 1-second toast in the screen center."),
+        ["settings.keysHint"] = ("游戏内提示：落速与偏移调整会在屏幕中央弹出 1 秒提示。重载皮肤默认 Ctrl+Alt+Shift+S。",
+            "In game, scroll-speed and offset changes pop a 1-second toast. Skin reload defaults to Ctrl+Alt+Shift+S."),
 
         ["settings.lanes"] = ("游玩按键", "Play Keys"),
         ["settings.lanesTitle"] = ("游玩按键", "Play Keys"),
@@ -181,6 +182,7 @@ public static class Loc
         ["bind.offsetIncrease"] = ("偏移：增大", "Offset: Increase"),
         ["bind.pause"] = ("暂停 / 继续", "Pause / Resume"),
         ["bind.retry"] = ("重试", "Retry"),
+        ["bind.reloadSkin"] = ("重新加载皮肤", "Reload Skin"),
         ["bind.waiting"] = ("按下按键…", "Press a key…"),
         ["bind.conflict"] = ("该键已被「{0}」占用", "Already used by \"{0}\""),
         ["bind.conflictLane"] = ("该键已是 {0}K 第 {1} 列的游玩按键", "Already the {0}K lane {1} play key"),
@@ -193,6 +195,7 @@ public static class Loc
         ["toast.offsetGlobal"] = ("全局偏移", "Global Offset"),
         ["toast.offsetBoth"] = ("谱面偏移（并调整全局）", "Chart Offset (+ Global)"),
         ["toast.vsyncFallback"] = ("垂直同步异常，已切换为「无限制」", "V-Sync was unstable — switched to Unlimited"),
+        ["toast.skinReloaded"] = ("皮肤已重新加载", "Skin reloaded"),
 
         // 曲库（原导入页）
         ["library.title"] = ("曲库", "Library"),

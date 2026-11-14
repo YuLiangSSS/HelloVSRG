@@ -5,6 +5,64 @@ using System.Collections.Generic;
 
 namespace HelloVSRG.Core;
 
+/// <summary>
+/// 一个快捷键绑定：主键 + 修饰键。
+/// osu 的皮肤重载键是 Ctrl+Alt+Shift+S 这类组合键，所以不能只存单个 Key。
+/// </summary>
+public readonly struct KeyCombo : IEquatable<KeyCombo>
+{
+    public readonly Key Key;
+    public readonly KeyModifierMask Modifiers;
+
+    public static readonly KeyCombo None = new(Key.None, 0);
+
+    public KeyCombo(Key key, KeyModifierMask modifiers = 0)
+    {
+        Key = key;
+        Modifiers = modifiers & (KeyModifierMask.MaskCtrl | KeyModifierMask.MaskShift
+                                 | KeyModifierMask.MaskAlt | KeyModifierMask.MaskMeta);
+    }
+
+    public bool IsNone => Key == Key.None;
+
+    /// <summary>是否有修饰键（有的话要考虑组合键匹配）。</summary>
+    public bool HasModifiers => Modifiers != 0;
+
+    public bool Equals(KeyCombo other) => Key == other.Key && Modifiers == other.Modifiers;
+
+    public override bool Equals(object? obj) => obj is KeyCombo other && Equals(other);
+
+    public override int GetHashCode() => HashCode.Combine(Key, Modifiers);
+
+    /// <summary>显示名，例如 "Ctrl+Alt+Shift+S"。</summary>
+    public string DisplayName()
+    {
+        if (IsNone) return "";
+
+        var parts = new System.Collections.Generic.List<string>(4);
+        if ((Modifiers & KeyModifierMask.MaskCtrl) != 0) parts.Add("Ctrl");
+        if ((Modifiers & KeyModifierMask.MaskAlt) != 0) parts.Add("Alt");
+        if ((Modifiers & KeyModifierMask.MaskShift) != 0) parts.Add("Shift");
+        if ((Modifiers & KeyModifierMask.MaskMeta) != 0) parts.Add("Meta");
+        parts.Add(OS.GetKeycodeString(Key));
+        return string.Join("+", parts);
+    }
+
+    /// <summary>从按键事件取出「主键 + 当前按下的修饰键」。</summary>
+    public static KeyCombo FromEvent(InputEventKey e)
+        => new(e.Keycode, e.GetModifiersMask());
+
+    /// <summary>只取修饰键部分（用于组合键的按住检测）。</summary>
+    public static KeyModifierMask ModifiersOf(Key keycode) => keycode switch
+    {
+        Key.Ctrl => KeyModifierMask.MaskCtrl,
+        Key.Shift => KeyModifierMask.MaskShift,
+        Key.Alt => KeyModifierMask.MaskAlt,
+        Key.Meta => KeyModifierMask.MaskMeta,
+        _ => 0,
+    };
+}
+
 /// <summary>可自定义的全局动作快捷键。</summary>
 public enum BindAction
 {
@@ -25,6 +83,9 @@ public enum BindAction
 
     /// <summary>重试当前谱面。</summary>
     Retry,
+
+    /// <summary>重新加载皮肤（与 osu 一致，默认 Ctrl+Alt+Shift+S）。</summary>
+    ReloadSkin,
 }
 
 /// <summary>
@@ -48,19 +109,23 @@ public static class KeyBindings
         BindAction.OffsetIncrease,
         BindAction.Pause,
         BindAction.Retry,
+        BindAction.ReloadSkin,
     };
 
-    private static readonly Dictionary<BindAction, Key> Defaults = new()
+    private static readonly Dictionary<BindAction, KeyCombo> Defaults = new()
     {
-        [BindAction.ScrollSlower] = Key.F3,
-        [BindAction.ScrollFaster] = Key.F4,
-        [BindAction.OffsetDecrease] = Key.F5,
-        [BindAction.OffsetIncrease] = Key.F6,
-        [BindAction.Pause] = Key.Escape,
-        [BindAction.Retry] = Key.R,
+        [BindAction.ScrollSlower] = new(Key.F3),
+        [BindAction.ScrollFaster] = new(Key.F4),
+        [BindAction.OffsetDecrease] = new(Key.F5),
+        [BindAction.OffsetIncrease] = new(Key.F6),
+        [BindAction.Pause] = new(Key.Escape),
+        [BindAction.Retry] = new(Key.R),
+        // 与 osu 一致：Ctrl+Alt+Shift+S 重载皮肤
+        [BindAction.ReloadSkin] = new(Key.S,
+            KeyModifierMask.MaskCtrl | KeyModifierMask.MaskAlt | KeyModifierMask.MaskShift),
     };
 
-    private static readonly Dictionary<BindAction, Key> Current = new(Defaults);
+    private static readonly Dictionary<BindAction, KeyCombo> Current = new(Defaults);
 
     /// <summary>各键数的默认轨道按键，按列从左到右。</summary>
     private static readonly Dictionary<int, Key[]> DefaultLanes = new()
@@ -105,11 +170,17 @@ public static class KeyBindings
 
     // ---------- 全局动作 ----------
 
-    public static Key Get(BindAction action)
-        => Current.TryGetValue(action, out var key) ? key : Key.None;
+    /// <summary>取某个动作当前绑定的组合键。</summary>
+    public static KeyCombo GetCombo(BindAction action)
+        => Current.TryGetValue(action, out var combo) ? combo : KeyCombo.None;
 
-    public static Key GetDefault(BindAction action)
-        => Defaults.TryGetValue(action, out var key) ? key : Key.None;
+    public static KeyCombo GetDefaultCombo(BindAction action)
+        => Defaults.TryGetValue(action, out var combo) ? combo : KeyCombo.None;
+
+    /// <summary>只取主键（界面上显示按键名时用）。</summary>
+    public static Key Get(BindAction action) => GetCombo(action).Key;
+
+    public static Key GetDefault(BindAction action) => GetDefaultCombo(action).Key;
 
     /// <summary>本地化 key。</summary>
     public static string LabelKey(BindAction action) => action switch
@@ -120,6 +191,7 @@ public static class KeyBindings
         BindAction.OffsetIncrease => "bind.offsetIncrease",
         BindAction.Pause => "bind.pause",
         BindAction.Retry => "bind.retry",
+        BindAction.ReloadSkin => "bind.reloadSkin",
         _ => "bind.unknown",
     };
 
@@ -127,11 +199,11 @@ public static class KeyBindings
     /// 设置全局动作绑定；与其它全局动作或轨道按键冲突时返回 true，
     /// 冲突信息通过 out 参数给出（用于界面提示）。
     /// </summary>
-    public static bool Set(BindAction action, Key key, out string conflictWith)
+    public static bool Set(BindAction action, KeyCombo combo, out string conflictWith)
     {
         conflictWith = "";
 
-        if (key == Key.None)
+        if (combo.IsNone)
         {
             conflictWith = Ui_T("bind.none");
             return true;
@@ -140,34 +212,39 @@ public static class KeyBindings
         foreach (var other in Order)
         {
             if (other == action) continue;
-            if (Get(other) != key) continue;
+            if (!GetCombo(other).Equals(combo)) continue;
             conflictWith = Ui_T(LabelKey(other));
             return true;
         }
 
-        // 与任意键数的轨道按键冲突也算冲突，避免绑完发现打不了音符
-        if (FindLaneConflict(key, out int modes, out int lane))
+        // 没带修饰键时才检查轨道按键冲突：
+        // Ctrl+Alt+Shift+S 这类组合键不可能和单纯的方向键/轨道键撞车
+        if (!combo.HasModifiers && FindLaneConflict(combo.Key, out int modes, out int lane))
         {
             conflictWith = Ui_T("bind.conflictLane", modes, lane + 1);
             return true;
         }
 
-        Current[action] = key;
+        Current[action] = combo;
         Save();
         Changed?.Invoke();
         return false;
     }
 
+    /// <summary>兼容旧调用：只给主键时视为无修饰键。</summary>
+    public static bool Set(BindAction action, Key key, out string conflictWith)
+        => Set(action, new KeyCombo(key), out conflictWith);
+
     public static void Reset(BindAction action)
     {
-        Current[action] = GetDefault(action);
+        Current[action] = GetDefaultCombo(action);
         Save();
         Changed?.Invoke();
     }
 
     public static void ResetAll()
     {
-        foreach (var action in Order) Current[action] = GetDefault(action);
+        foreach (var action in Order) Current[action] = GetDefaultCombo(action);
         Save();
         Changed?.Invoke();
     }
@@ -295,7 +372,7 @@ public static class KeyBindings
 
     public static void Load()
     {
-        foreach (var action in Order) Current[action] = GetDefault(action);
+        foreach (var action in Order) Current[action] = GetDefaultCombo(action);
 
         Lanes.Clear();
         foreach (int mode in KeyModes) Lanes[mode] = BuildDefaultLanes(mode);
@@ -305,10 +382,22 @@ public static class KeyBindings
 
         foreach (var action in Order)
         {
-            var value = config.GetValue(ActionSection, action.ToString(), (int)GetDefault(action));
-            if (value.VariantType != Variant.Type.Int) continue;
-            var key = (Key)(int)value;
-            if (key != Key.None) Current[action] = key;
+            // 新格式：主键 + 修饰键一起存；旧存档只有主键
+            var keyValue = config.GetValue(ActionSection, action.ToString(),
+                (int)GetDefaultCombo(action).Key);
+            if (keyValue.VariantType != Variant.Type.Int) continue;
+            var key = (Key)(int)keyValue;
+            if (key == Key.None) continue;
+
+            // 关键：旧存档没有 *_mods 项时，不能当成「无修饰键」，
+            // 否则 Ctrl+Alt+Shift+S 这类默认组合键会被降级成单键 S。
+            var modValue = config.GetValue(ActionSection, action + "_mods",
+                (int)GetDefaultCombo(action).Modifiers);
+            int mods = modValue.VariantType == Variant.Type.Int
+                ? (int)modValue
+                : (int)GetDefaultCombo(action).Modifiers;
+
+            Current[action] = new KeyCombo(key, (KeyModifierMask)mods);
         }
 
         foreach (int mode in KeyModes)
@@ -331,7 +420,11 @@ public static class KeyBindings
     {
         var config = new ConfigFile();
         foreach (var action in Order)
-            config.SetValue(ActionSection, action.ToString(), (int)Get(action));
+        {
+            var combo = GetCombo(action);
+            config.SetValue(ActionSection, action.ToString(), (int)combo.Key);
+            config.SetValue(ActionSection, action + "_mods", (int)combo.Modifiers);
+        }
 
         foreach (int mode in KeyModes)
         {

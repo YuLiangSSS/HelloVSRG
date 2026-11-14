@@ -841,7 +841,7 @@ public sealed partial class PlayScreen : Screen
         if (key.Pressed)
         {
             // 快捷键优先处理：即使暂停中也能调落速 / 偏移
-            if (HandleBinding(key.Keycode))
+            if (HandleBinding(key))
             {
                 AcceptEvent();
                 return;
@@ -869,20 +869,31 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>处理可自定义的快捷键，命中返回 true。</summary>
-    private bool HandleBinding(Key keycode)
+    private bool HandleBinding(InputEventKey evt)
     {
-        if (keycode == KeyBindings.Get(BindAction.ScrollSlower)) { ChangeScroll(Settings.ScrollStep); return true; }
-        if (keycode == KeyBindings.Get(BindAction.ScrollFaster)) { ChangeScroll(-Settings.ScrollStep); return true; }
-        if (keycode == KeyBindings.Get(BindAction.OffsetDecrease)) { ChangeOffset(-Settings.OffsetStep); return true; }
-        if (keycode == KeyBindings.Get(BindAction.OffsetIncrease)) { ChangeOffset(Settings.OffsetStep); return true; }
+        Key keycode = evt.Keycode;
 
-        if (keycode == KeyBindings.Get(BindAction.Retry))
+        // 组合键优先匹配：Ctrl+Alt+Shift+S 这类必须先比对修饰键，
+        // 否则按 S 会被当成单键处理。
+        if (MatchesCombo(evt, BindAction.ReloadSkin))
+        {
+            ReloadSkin();
+            return true;
+        }
+
+        // 绑了修饰键的动作，必须修饰键也在按下状态才算命中
+        if (MatchesCombo(evt, BindAction.ScrollSlower)) { ChangeScroll(Settings.ScrollStep); return true; }
+        if (MatchesCombo(evt, BindAction.ScrollFaster)) { ChangeScroll(-Settings.ScrollStep); return true; }
+        if (MatchesCombo(evt, BindAction.OffsetDecrease)) { ChangeOffset(-Settings.OffsetStep); return true; }
+        if (MatchesCombo(evt, BindAction.OffsetIncrease)) { ChangeOffset(Settings.OffsetStep); return true; }
+
+        if (MatchesCombo(evt, BindAction.Retry))
         {
             Game.Instance?.StartPlay(_chart);
             return true;
         }
 
-        if (keycode == KeyBindings.Get(BindAction.Pause))
+        if (MatchesCombo(evt, BindAction.Pause))
         {
             if (_finished) Game.Instance?.ShowSongSelect();
             else TogglePause();
@@ -890,6 +901,39 @@ public sealed partial class PlayScreen : Screen
         }
 
         return false;
+    }
+
+    /// <summary>这个按键事件是否命中某个动作的绑定（主键相同且修饰键完全一致）。</summary>
+    private static bool MatchesCombo(InputEventKey evt, BindAction action)
+    {
+        var combo = KeyBindings.GetCombo(action);
+        if (combo.IsNone || combo.Key != evt.Keycode) return false;
+
+        var pressed = evt.GetModifiersMask() & ModifierMaskAll;
+        return pressed == (combo.Modifiers & ModifierMaskAll);
+    }
+
+    private const KeyModifierMask ModifierMaskAll =
+        KeyModifierMask.MaskCtrl | KeyModifierMask.MaskShift
+        | KeyModifierMask.MaskAlt | KeyModifierMask.MaskMeta;
+
+    /// <summary>
+    /// 重新加载皮肤：清纹理缓存后按当前设置重建资产，并提示结果。
+    /// 与 osu 的 Ctrl+Alt+Shift+S 行为对应，方便调皮肤时边改边看。
+    /// </summary>
+    private void ReloadSkin()
+    {
+        SkinLibrary.ClearCaches();
+
+        var skinInfo = Settings.ResolveSkin();
+        _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
+
+        _sfx.LoadFromSkin(_skin?.Skin);
+        _area.RefreshSkinMetrics();
+        _area.RefreshKeyLabels();
+        RepositionHud();
+
+        _toast?.Show(Ui.T("toast.skinReloaded"), skinInfo.DisplayName);
     }
 
     private void HandleKeyHeld(InputEventKey key)
