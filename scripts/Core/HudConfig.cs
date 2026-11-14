@@ -1,0 +1,145 @@
+using Godot;
+
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace HelloVSRG.Core;
+
+/// <summary>
+/// HUD 元素的布局与外观参数。
+/// 参考 YAVSRG 的做法：位置支持「相对轨道」或「相对屏幕」两种锚点，
+/// 尺寸/偏移用像素，换分辨率时自动缩放。
+/// 存到皮肤目录 hud.json（与 noteskin 微调分开，互不干扰）。
+/// </summary>
+public sealed class HudConfig
+{
+    public const string FileName = "hud.json";
+
+    // ---------- 元素开关 ----------
+
+    public bool ShowJudgeCounter { get; set; } = true;
+    public bool ShowErrorBar { get; set; } = true;
+    public bool ShowJudgeText { get; set; } = true;
+    public bool ShowCombo { get; set; } = true;
+    public bool ShowScore { get; set; } = true;
+    public bool ShowAccuracy { get; set; } = true;
+    public bool ShowReady { get; set; } = true;
+
+    // ---------- 计数条 ----------
+
+    /// <summary>计数条宽度（像素，基准 900p，会随分辨率缩放）。</summary>
+    public float JudgeCounterWidth { get; set; } = 200;
+
+    /// <summary>行高。</summary>
+    public float JudgeCounterRowHeight { get; set; } = 22;
+
+    /// <summary>距屏幕右缘的距离。</summary>
+    public float JudgeCounterRight { get; set; } = 56;
+
+    /// <summary>垂直位置（0 = 顶部，1 = 底部）。</summary>
+    public float JudgeCounterY { get; set; } = 0.24f;
+
+    /// <summary>整体透明度 0~1。</summary>
+    public float JudgeCounterOpacity { get; set; } = 1.0f;
+
+    // ---------- 误差条 ----------
+
+    /// <summary>误差条宽度（像素，基准 1600 宽）。</summary>
+    public float ErrorBarWidth { get; set; } = 720;
+
+    /// <summary>误差条高度。</summary>
+    public float ErrorBarHeight { get; set; } = 64;
+
+    /// <summary>距屏幕底部距离。</summary>
+    public float ErrorBarBottom { get; set; } = 28;
+
+    /// <summary>透明度。</summary>
+    public float ErrorBarOpacity { get; set; } = 1.0f;
+
+    // ---------- 判定文字 ----------
+
+    /// <summary>距判定线的垂直偏移（像素，基准 900p）。</summary>
+    public float JudgeTextOffset { get; set; } = 210;
+
+    /// <summary>字号。</summary>
+    public int JudgeTextSize { get; set; } = 30;
+
+    /// <summary>判定文字是否播 pop 动画。</summary>
+    public bool JudgePopup { get; set; } = true;
+
+    /// <summary>pop 放大倍数。</summary>
+    public float JudgePopScale { get; set; } = 1.6f;
+
+    // ---------- 连击 ----------
+
+    public float ComboY { get; set; } = 301;
+
+    public int ComboSize { get; set; } = 60;
+
+    // ---------- 分数 / 准确率 ----------
+
+    public float ScorePos { get; set; } = 24;
+
+    public float AccRight { get; set; } = 40;
+
+    // ---------- 缩放辅助 ----------
+
+    /// <summary>把基准 900p 的值换算到当前画布高度。</summary>
+    public static float ScaleY(Control c, float v)
+    {
+        var size = c.GetViewportRect().Size;
+        return v * size.Y / 900f;
+    }
+
+    public static float ScaleX(Control c, float v)
+    {
+        var size = c.GetViewportRect().Size;
+        return v * size.X / 1600f;
+    }
+
+    // ---------- 存取 ----------
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public static HudConfig Load(SkinInfo? skin)
+    {
+        if (skin == null || skin.IsDefault) return new HudConfig();
+
+        try
+        {
+            string path = Path.Combine(skin.FolderPath, FileName);
+            if (!File.Exists(path)) return new HudConfig();
+
+            return JsonSerializer.Deserialize<HudConfig>(File.ReadAllText(path)) ?? new HudConfig();
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"HUD 配置读取失败：{e.Message}");
+            return new HudConfig();
+        }
+    }
+
+    public static void Save(SkinInfo skin, HudConfig config)
+    {
+        if (skin.IsDefault) return;
+
+        try
+        {
+            string path = Path.Combine(skin.FolderPath, FileName);
+            File.WriteAllText(path, JsonSerializer.Serialize(config, JsonOptions));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"HUD 配置保存失败：{e.Message}");
+        }
+    }
+
+    public static HudConfig ForCurrentSkin() => Load(Settings.ResolveSkin());
+
+    public HudConfig Clone() => (HudConfig)MemberwiseClone();
+}

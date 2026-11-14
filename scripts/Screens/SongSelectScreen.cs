@@ -22,6 +22,9 @@ public sealed partial class SongSelectScreen : Screen
     private OptionButton _judgePicker = null!;
     private VBoxContainer _judgePreview = null!;
     private ValueSlider _chartOffsetBar = null!;
+    private ValueSlider _previewBar = null!;
+    private Label _previewTime = null!;
+    private double _previewDuration;
     private Label _chartOffsetValue = null!;
     private Label _title = null!;
     private Label _artist = null!;
@@ -76,6 +79,9 @@ public sealed partial class SongSelectScreen : Screen
 
         // 皮肤编辑（在皮肤下拉框右边）
         actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
+
+        // 自动回放：从当前预览进度开始
+        actions.AddChild(Ui.MakeButton(Ui.T("select.autoplay"), OnAutoplayPressed, 17));
 
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
 
@@ -178,6 +184,33 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
+        // 预览进度条：显示并控制歌曲预览的播放进度
+        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+        previewRow.AddThemeConstantOverride("separation", 10);
+        info.AddChild(previewRow);
+
+        var previewLabel = Ui.MakeLabel(Ui.T("select.preview"), 14, TextDim);
+        previewLabel.CustomMinimumSize = new Vector2(60, 0);
+        previewLabel.VerticalAlignment = VerticalAlignment.Center;
+        previewRow.AddChild(previewLabel);
+
+        _previewBar = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 100,
+            Step = 0.1,
+            CustomMinimumSize = new Vector2(200, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        previewRow.AddChild(_previewBar);
+
+        _previewTime = Ui.MakeLabel("0:00", 14, TextDim);
+        _previewTime.CustomMinimumSize = new Vector2(64, 0);
+        _previewTime.VerticalAlignment = VerticalAlignment.Center;
+        previewRow.AddChild(_previewTime);
+
+        previewRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
         // 谱面设置区（以后加 mod / 倍速都往这里放）
         _chartPanel = Ui.MakePanel();
         _chartPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -250,6 +283,22 @@ public sealed partial class SongSelectScreen : Screen
         StopPreview();
         Game.Instance?.ShowSkinEditor(() => Game.Instance?.ShowSongSelect());
     }
+
+    /// <summary>
+    /// 进入自动回放：从选歌界面当前预览到的进度开始，
+    /// 让玩家直接从想看的段落看谱面。
+    /// </summary>
+    private void OnAutoplayPressed()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        StopPreview();
+        Game.Instance?.StartAutoplay(_song.Charts[index], PreviewTimeMs);
+    }
+
+    /// <summary>当前预览播放到的位置（毫秒），供自动回放接续。</summary>
+    private double PreviewTimeMs => _preview?.GetPlaybackPosition() * 1000.0 ?? 0;
 
     /// <summary>打开游戏所在文件夹，方便玩家查看 Mapset 与 Skin。</summary>
     private void OnOpenFolderPressed()
@@ -563,9 +612,13 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_preview.Stream == null) return;
 
+        _previewDuration = _preview.Stream.GetLength();
+
         double start = chart.PreviewTime > 0 ? chart.PreviewTime / 1000.0 : 0.0;
         _preview.Play((float)start);
         _previewTimer = 0;
+
+        _previewBar.DragEnded += OnPreviewBarDrag;
     }
 
     private void StopPreview() => _preview?.Stop();
@@ -573,9 +626,42 @@ public sealed partial class SongSelectScreen : Screen
     public override void _Process(double delta)
     {
         if (_preview == null || !_preview.Playing) return;
+
         _previewTimer += delta;
-        if (_previewTimer > 15.0) _preview.Stop();
+
+        // 进度条与时间显示
+        double pos = _preview.GetPlaybackPosition();
+        if (_previewDragging)
+        {
+            // 拖动中：把进度条位置 seek 到预览
+            double target = _previewBar.Value;
+            _preview.Seek((float)(target / 100.0 * _previewDuration));
+            UpdatePreviewTimeLabel();
+            return;
+        }
+
+        if (_previewDuration > 1)
+        {
+            _previewBar.SetValueSilent(pos / _previewDuration * 100.0);
+            UpdatePreviewTimeLabel();
+        }
+
+        // 预览限制 60 秒（拖进度条可以跳到任意位置看）
+        if (_previewTimer > 60.0) _preview.Stop();
     }
+
+    private void UpdatePreviewTimeLabel()
+    {
+        double pos = _preview?.GetPlaybackPosition() ?? 0;
+        _previewTime.Text = $"{(int)(pos / 60)}:{pos % 60:00.0}";
+    }
+
+    private void OnPreviewBarDrag(bool dragging)
+    {
+        _previewDragging = dragging;
+    }
+
+    private bool _previewDragging;
 
     public override void _ExitTree()
     {

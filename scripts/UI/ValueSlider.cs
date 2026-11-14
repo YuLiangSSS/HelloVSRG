@@ -21,6 +21,9 @@ public sealed partial class ValueSlider : Control
     /// <summary>数值变化后触发（拖动过程中连续触发）。</summary>
     public event Action<double>? ValueChanged;
 
+    /// <summary>用户开始/结束拖动时触发（拖动中 = true）。</summary>
+    public event Action<bool>? DragEnded;
+
     private const float TrackHeight = 8;
     private const float GrabberRadius = 9;
 
@@ -68,12 +71,14 @@ public sealed partial class ValueSlider : Control
             if (mb.Pressed)
             {
                 _dragging = true;
+                DragEnded?.Invoke(true);
                 ApplyFromX(mb.Position.X);
                 AcceptEvent();
             }
             else
             {
                 _dragging = false;
+                DragEnded?.Invoke(false);
                 AcceptEvent();
             }
             return;

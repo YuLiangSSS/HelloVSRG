@@ -14,15 +14,12 @@ namespace HelloVSRG.UI;
 /// 2. 下方误差散点条：每次命中的时间误差画一根竖条，背景是各档窗口色带，
 ///    能直观看出自己整体偏早还是偏晚。
 ///
-/// 全部自绘，判定集变了自动跟着变，不依赖皮肤素材。
+/// 全部自绘，位置/大小/透明度由 HudConfig 控制，判定集变了自动跟着变。
 /// </summary>
 public sealed partial class JudgeOverlay : Control
 {
-    private const float CounterWidth = 200f;
-    private const float CounterRowHeight = 22f;
-    private const float ErrorBarHeight = 64f;
-
     private JudgeSet _set = JudgeDefaults.OsuMania(8);
+    private HudConfig _config = new();
 
     /// <summary>各档位的命中计数。</summary>
     private int[] _counts = Array.Empty<int>();
@@ -40,10 +37,11 @@ public sealed partial class JudgeOverlay : Control
         public double Age;
     }
 
-    public void Configure(JudgeSet set, int[] counts)
+    public void Configure(JudgeSet set, int[] counts, HudConfig? config = null)
     {
         _set = set;
         _counts = counts;
+        _config = config ?? new HudConfig();
         QueueRedraw();
     }
 
@@ -54,6 +52,9 @@ public sealed partial class JudgeOverlay : Control
         if (_entries.Count > 400) _entries.RemoveAt(0);
         QueueRedraw();
     }
+
+    /// <summary>清空散点（回放 seek 时用）。</summary>
+    public void ClearEntries() => _entries.Clear();
 
     public override void _Ready()
     {
@@ -91,8 +92,8 @@ public sealed partial class JudgeOverlay : Control
         var viewport = Size;
         if (viewport.X < 200 || viewport.Y < 200) return;
 
-        DrawCounter(viewport);
-        DrawErrorBar(viewport);
+        if (_config.ShowJudgeCounter) DrawCounter(viewport);
+        if (_config.ShowErrorBar) DrawErrorBar(viewport);
     }
 
     // ---------- 逐档计数条 ----------
@@ -100,49 +101,49 @@ public sealed partial class JudgeOverlay : Control
     private void DrawCounter(Vector2 viewport)
     {
         int rows = _set.Windows.Count;
-        float height = rows * CounterRowHeight;
-        float left = viewport.X - CounterWidth - 56;
-        float top = viewport.Y * 0.24f;
+        float rowHeight = HudConfig.ScaleY(this, _config.JudgeCounterRowHeight);
+        float width = HudConfig.ScaleY(this, _config.JudgeCounterWidth);
+        float height = rows * rowHeight;
+        float right = HudConfig.ScaleX(this, _config.JudgeCounterRight);
+        float left = viewport.X - width - right;
+        float top = (viewport.Y - height) * _config.JudgeCounterY;
 
-        // 总命中数（用于算占比）
         int total = 0;
         foreach (var c in _counts) total += c;
 
         var font = GetThemeDefaultFont();
         int fontSize = 15;
+        float alpha = Mathf.Clamp(_config.JudgeCounterOpacity, 0f, 1f);
+        if (alpha <= 0.01f) return;
 
         for (int i = 0; i < rows; i++)
         {
-            float y = top + i * CounterRowHeight;
+            float y = top + i * rowHeight;
             var color = _set.ColorOf(i);
             int count = i < _counts.Length ? _counts[i] : 0;
 
-            // 行底色
-            DrawRect(new Rect2(left, y, CounterWidth, CounterRowHeight - 3),
-                new Color(0.05f, 0.06f, 0.08f, 0.72f));
+            DrawRect(new Rect2(left, y, width, rowHeight - 3),
+                new Color(0.05f, 0.06f, 0.08f, 0.72f * alpha));
 
-            // 占比条：宽度随该档命中的比例增长
             if (total > 0 && count > 0)
             {
                 float ratio = count / (float)total;
-                DrawRect(new Rect2(left, y, CounterWidth * ratio, CounterRowHeight - 3),
-                    color with { A = 0.55f });
+                DrawRect(new Rect2(left, y, width * ratio, rowHeight - 3),
+                    color with { A = 0.55f * alpha });
             }
 
-            // 左侧色条
-            DrawRect(new Rect2(left, y, 3, CounterRowHeight - 3), color);
+            DrawRect(new Rect2(left, y, 3, rowHeight - 3), color with { A = alpha });
 
             if (font == null) continue;
 
-            // 档位名
-            DrawString(font, new Vector2(left + 10, y + CounterRowHeight - 7),
-                _set.NameOf(i), HorizontalAlignment.Left, CounterWidth - 80, fontSize,
-                color with { A = 0.95f });
+            DrawString(font, new Vector2(left + 10, y + rowHeight - 7),
+                _set.NameOf(i), HorizontalAlignment.Left, width - 80, fontSize,
+                color with { A = 0.95f * alpha });
 
-            // 计数
             string text = count.ToString();
-            DrawString(font, new Vector2(left + 8, y + CounterRowHeight - 7),
-                text, HorizontalAlignment.Right, CounterWidth - 16, fontSize, Colors.White with { A = 0.9f });
+            DrawString(font, new Vector2(left + 8, y + rowHeight - 7),
+                text, HorizontalAlignment.Right, width - 16, fontSize,
+                Colors.White with { A = 0.9f * alpha });
         }
     }
 
@@ -150,14 +151,18 @@ public sealed partial class JudgeOverlay : Control
 
     private void DrawErrorBar(Vector2 viewport)
     {
-        float width = Math.Min(viewport.X * 0.5f, 720f);
+        float width = HudConfig.ScaleX(this, _config.ErrorBarWidth);
+        float height = HudConfig.ScaleY(this, _config.ErrorBarHeight);
+        float bottom = HudConfig.ScaleY(this, _config.ErrorBarBottom);
         float left = (viewport.X - width) * 0.5f;
-        float top = viewport.Y - ErrorBarHeight - 28f;
+        float top = viewport.Y - height - bottom;
 
-        DrawRect(new Rect2(left, top, width, ErrorBarHeight),
-            new Color(0.04f, 0.05f, 0.07f, 0.6f));
+        float alpha = Mathf.Clamp(_config.ErrorBarOpacity, 0f, 1f);
+        if (alpha <= 0.01f) return;
 
-        // 窗口色带：从最好档到最差档，一层层往外铺
+        DrawRect(new Rect2(left, top, width, height),
+            new Color(0.04f, 0.05f, 0.07f, 0.6f * alpha));
+
         float maxWindow = (float)Math.Max(1, _set.MaxWindow);
         float centerX = left + width * 0.5f;
         float halfWidth = width * 0.5f;
@@ -167,33 +172,30 @@ public sealed partial class JudgeOverlay : Control
             var w = _set.Windows[i];
             float fromX = centerX + (float)w.Early / maxWindow * halfWidth;
             float toX = centerX + (float)w.Late / maxWindow * halfWidth;
-            DrawRect(new Rect2(fromX, top, Math.Max(1, toX - fromX), ErrorBarHeight),
-                _set.ColorOf(i) with { A = 0.16f });
+            DrawRect(new Rect2(fromX, top, Math.Max(1, toX - fromX), height),
+                _set.ColorOf(i) with { A = 0.16f * alpha });
         }
 
-        // 中线（0ms）
-        DrawRect(new Rect2(centerX - 1, top, 2, ErrorBarHeight), new Color(1, 1, 1, 0.45f));
+        DrawRect(new Rect2(centerX - 1, top, 2, height), new Color(1, 1, 1, 0.45f * alpha));
 
-        // 散点：每根竖条代表一次命中，越新越不透明
         foreach (var e in _entries)
         {
             float x = centerX + (float)(e.Offset / maxWindow) * halfWidth;
             x = Mathf.Clamp(x, left, left + width - 1);
 
-            float alpha = Mathf.Clamp(1f - (float)(e.Age / EntryLife), 0f, 1f);
-            var color = _set.ColorOf(e.Judge) with { A = 0.15f + alpha * 0.85f };
-            DrawRect(new Rect2(x - 1, top + 4, 2, ErrorBarHeight - 8), color);
+            float a = Mathf.Clamp(1f - (float)(e.Age / EntryLife), 0f, 1f);
+            var color = _set.ColorOf(e.Judge) with { A = (0.15f + a * 0.85f) * alpha };
+            DrawRect(new Rect2(x - 1, top + 4, 2, height - 8), color);
         }
 
-        // 刻度文字
         var font = GetThemeDefaultFont();
         if (font == null) return;
 
-        DrawString(font, new Vector2(left + 6, top + ErrorBarHeight - 6),
+        DrawString(font, new Vector2(left + 6, top + height - 6),
             $"-{maxWindow:0}ms", HorizontalAlignment.Left, 70, 13,
-            new Color(1, 1, 1, 0.45f));
-        DrawString(font, new Vector2(left + width - 76, top + ErrorBarHeight - 6),
+            new Color(1, 1, 1, 0.45f * alpha));
+        DrawString(font, new Vector2(left + width - 76, top + height - 6),
             $"+{maxWindow:0}ms", HorizontalAlignment.Right, 70, 13,
-            new Color(1, 1, 1, 0.45f));
+            new Color(1, 1, 1, 0.45f * alpha));
     }
 }

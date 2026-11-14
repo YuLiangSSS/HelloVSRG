@@ -112,6 +112,30 @@ public sealed partial class Game : Control
         Swap(play);
     }
 
+    /// <summary>
+    /// 进入自动回放模式：观看谱面，输入无效，判定按当前判定集自动计算。
+    /// </summary>
+    /// <param name="chart">要回放的谱面</param>
+    /// <param name="startMs">起始时间（毫秒）——选歌界面预览到的位置</param>
+    public void StartAutoplay(ChartInfo chart, double startMs)
+    {
+        if (chart.Notes.Length == 0)
+        {
+            GD.PushWarning($"谱面没有音符，无法回放：{chart.ChartPath}");
+            ShowSongSelect();
+            return;
+        }
+
+        var autoplay = new Play.Autoplay(chart, JudgeSets.Resolve(chart.OverallDifficulty),
+            Math.Clamp(chart.KeyCount, 1, 18));
+        autoplay.Seek(startMs);
+        autoplay.Playing = true;
+
+        var play = new PlayScreen();
+        play.Setup(chart, autoplay);
+        Swap(play);
+    }
+
     /// <summary>任何界面拖入 .osz / .osk 都走这里。</summary>
     private void OnFilesDropped(string[] paths)
     {

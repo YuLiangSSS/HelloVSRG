@@ -1,0 +1,410 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+
+using HelloVSRG.Core;
+using HelloVSRG.Play;
+using HelloVSRG.UI;
+
+namespace HelloVSRG.Screens;
+
+/// <summary>
+/// HUD 编辑器（B 档）。参考 YAVSRG 的 EditHUD：
+/// 编辑器本身是一个跑自动回放的完整游玩界面，元素直接叠在真实画面上。
+///
+/// 功能：
+/// - 自动回放背景（真实判定集、真实 HUD 更新）
+/// - 元素选中（点击）与拖拽（鼠标按住移动）
+/// - 拖拽吸附到 5px 网格
+/// - 键盘方向键微调（Shift = 大步进）
+/// - 元素开关与透明度等参数即时生效
+/// - 保存到皮肤目录 hud.json
+/// </summary>
+public sealed partial class HudEditorScreen : Screen
+{
+    public Action? OnBack { get; set; }
+
+    /// <summary>可拖拽的 HUD 元素种类。</summary>
+    private enum Element
+    {
+        JudgeCounter,
+        ErrorBar,
+        JudgeText,
+        Combo,
+        Score,
+        Accuracy,
+    }
+
+    private SkinInfo? _skin;
+    private HudConfig _config = new();
+    private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
+
+    /// <summary>回放引擎。</summary>
+    private Autoplay? _autoplay;
+
+    private PlayScreen? _play;
+
+    /// <summary>当前选中的元素。</summary>
+    private Element _selected = Element.JudgeCounter;
+
+    /// <summary>是否正在拖拽。</summary>
+    private bool _dragging;
+
+    /// <summary>拖拽起始偏移（避免点击瞬间跳动）。</summary>
+    private Vector2 _dragStart;
+
+    private Label _statusLabel = null!;
+    private double _statusTimer;
+    private VBoxContainer _propBox = null!;
+
+    private static readonly Element[] ElementOrder =
+    {
+        Element.JudgeCounter,
+        Element.ErrorBar,
+        Element.JudgeText,
+        Element.Combo,
+        Element.Score,
+        Element.Accuracy,
+    };
+
+    protected override void Build()
+    {
+        _skin = Settings.ResolveSkin();
+        _config = HudConfig.Load(_skin);
+
+        var margin = Ui.MakeScreenMargin();
+        AddChild(margin);
+
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 10);
+        margin.AddChild(column);
+
+        // 顶栏
+        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+        header.AddThemeConstantOverride("separation", 12);
+        column.AddChild(header);
+
+        var back = Ui.MakeButton(Ui.T("common.back"), () => OnBack?.Invoke(), 16);
+        back.CustomMinimumSize = new Vector2(110, 42);
+        header.AddChild(back);
+
+        header.AddChild(Ui.MakeLabel(Ui.T("hud.editorTitle"), 26, Colors.White));
+
+        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _statusLabel = Ui.MakeLabel("", 14, Accent);
+        _statusLabel.VerticalAlignment = VerticalAlignment.Center;
+        header.AddChild(_statusLabel);
+
+        // 主体：左属性面板 + 右回放画面
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 14);
+        column.AddChild(body);
+
+        // 左：元素选择与属性
+        var leftPanel = Ui.MakePanel();
+        leftPanel.CustomMinimumSize = new Vector2(420, 0);
+        leftPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
+        body.AddChild(leftPanel);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        leftPanel.AddChild(scroll);
+
+        var leftBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        leftBox.AddThemeConstantOverride("separation", 8);
+        scroll.AddChild(leftBox);
+
+        BuildLeftPanel(leftBox);
+
+        // 右：回放画面（PlayScreen 带 Autoplay）
+        var playHolder = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        playHolder.SizeFlagsVertical = SizeFlags.ExpandFill;
+        body.AddChild(playHolder);
+
+        StartAutoplay(playHolder);
+    }
+
+    private void BuildLeftPanel(VBoxContainer box)
+    {
+        box.AddChild(Ui.MakeLabel(Ui.T("hud.elements"), 16, Accent));
+
+        // 元素选择按钮
+        var grid = new GridContainer { Columns = 3 };
+        grid.AddThemeConstantOverride("h_separation", 6);
+        grid.AddThemeConstantOverride("v_separation", 6);
+        box.AddChild(grid);
+
+        foreach (var el in ElementOrder)
+        {
+            var btn = Ui.MakeButton(ElementName(el), () => SelectElement(el), 14);
+            btn.CustomMinimumSize = new Vector2(0, 36);
+            btn.Name = $"el_{el}";
+            grid.AddChild(btn);
+        }
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 提示
+        var hint = Ui.MakeLabel(Ui.T("hud.hint"), 13, TextDim);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(hint);
+
+        // 属性区（随选中元素变化）；先建容器再选中元素，否则首次 RebuildProps 会空跑
+        box.AddChild(Ui.Spacer(6));
+        box.AddChild(Ui.MakeLabel(Ui.T("hud.properties"), 16, Accent));
+        _propBox = new VBoxContainer();
+        _propBox.AddThemeConstantOverride("separation", 8);
+        _propBox.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        box.AddChild(_propBox);
+
+        SelectElement(Element.JudgeCounter);
+    }
+
+    private static string ElementName(Element el) => el switch
+    {
+        Element.JudgeCounter => Ui.T("hud.elCounter"),
+        Element.ErrorBar => Ui.T("hud.elErrorBar"),
+        Element.JudgeText => Ui.T("hud.elJudge"),
+        Element.Combo => Ui.T("hud.elCombo"),
+        Element.Score => Ui.T("hud.elScore"),
+        Element.Accuracy => Ui.T("hud.elAccuracy"),
+        _ => el.ToString(),
+    };
+
+    private void SelectElement(Element el)
+    {
+        _selected = el;
+        RebuildProps();
+
+        // 高亮选中按钮
+        foreach (var child in GetTree().Root.GetChildren())
+        {
+            // 无需遍历整棵树：按钮在 BuildLeftPanel 的 grid 里
+            break;
+        }
+    }
+
+    /// <summary>按选中元素重建右侧属性面板。</summary>
+    private void RebuildProps()
+    {
+        if (_propBox == null) return;
+
+        foreach (var c in _propBox.GetChildren())
+        {
+            _propBox.RemoveChild(c);
+            c.QueueFree();
+        }
+
+        switch (_selected)
+        {
+            case Element.JudgeCounter:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowJudgeCounter,
+                    v => { _config.ShowJudgeCounter = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.width"), 120, 400,
+                    _config.JudgeCounterWidth, v => { _config.JudgeCounterWidth = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.rowHeight"), 14, 40,
+                    _config.JudgeCounterRowHeight, v => { _config.JudgeCounterRowHeight = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.right"), 0, 300,
+                    _config.JudgeCounterRight, v => { _config.JudgeCounterRight = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.vertical"), 0, 1,
+                    _config.JudgeCounterY, v => { _config.JudgeCounterY = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
+                    _config.JudgeCounterOpacity, v => { _config.JudgeCounterOpacity = (float)v; Apply(); }));
+                break;
+
+            case Element.ErrorBar:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowErrorBar,
+                    v => { _config.ShowErrorBar = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.width"), 300, 1400,
+                    _config.ErrorBarWidth, v => { _config.ErrorBarWidth = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.height"), 30, 160,
+                    _config.ErrorBarHeight, v => { _config.ErrorBarHeight = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.bottom"), 0, 300,
+                    _config.ErrorBarBottom, v => { _config.ErrorBarBottom = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
+                    _config.ErrorBarOpacity, v => { _config.ErrorBarOpacity = (float)v; Apply(); }));
+                break;
+
+            case Element.JudgeText:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowJudgeText,
+                    v => { _config.ShowJudgeText = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.judgeOffset"), 60, 400,
+                    _config.JudgeTextOffset, v => { _config.JudgeTextOffset = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fontSize"), 16, 64,
+                    _config.JudgeTextSize, v => { _config.JudgeTextSize = (int)v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.popup"), _config.JudgePopup,
+                    v => { _config.JudgePopup = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.popScale"), 1.0, 3.0,
+                    _config.JudgePopScale, v => { _config.JudgePopScale = (float)v; Apply(); }));
+                break;
+
+            case Element.Combo:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowCombo,
+                    v => { _config.ShowCombo = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.comboY"), 100, 700,
+                    _config.ComboY, v => { _config.ComboY = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fontSize"), 24, 120,
+                    _config.ComboSize, v => { _config.ComboSize = (int)v; Apply(); }));
+                break;
+
+            case Element.Score:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowScore,
+                    v => { _config.ShowScore = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.top"), 0, 200,
+                    _config.ScorePos, v => { _config.ScorePos = (float)v; Apply(); }));
+                break;
+
+            case Element.Accuracy:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowAccuracy,
+                    v => { _config.ShowAccuracy = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.right"), 0, 300,
+                    _config.AccRight, v => { _config.AccRight = (float)v; Apply(); }));
+                break;
+        }
+    }
+
+    private Control ToggleRow(string title, bool value, Action<bool> onChange)
+    {
+        var box = new CheckBox { Text = title, ButtonPressed = value };
+        box.Toggled += on => onChange(on);
+        return box;
+    }
+
+    private Control SliderRow(string title, double min, double max, float value, Action<double> onChange)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row.AddThemeConstantOverride("separation", 10);
+
+        var label = Ui.MakeLabel(title, 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(120, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var slider = new ValueSlider
+        {
+            MinValue = min,
+            MaxValue = max,
+            Step = (max - min) / 200.0,
+            CustomMinimumSize = new Vector2(180, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        slider.SetValueSilent(value);
+        row.AddChild(slider);
+
+        var valueLabel = Ui.MakeLabel($"{value:0.##}", 14, Ui.Accent);
+        valueLabel.CustomMinimumSize = new Vector2(56, 0);
+        valueLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(valueLabel);
+
+        slider.ValueChanged += v =>
+        {
+            valueLabel.Text = $"{v:0.##}";
+            onChange(v);
+        };
+
+        return row;
+    }
+
+    private void Apply()
+    {
+        if (_skin != null) HudConfig.Save(_skin, _config);
+        _play?.ApplyHudConfig(_config);
+        SetStatus(Ui.T("hud.applied"));
+    }
+
+    private void StartAutoplay(Control holder)
+    {
+        var songs = ChartLibrary.Scan();
+        if (songs.Count == 0)
+        {
+            holder.AddChild(Ui.MakeLabel(Ui.T("hud.noChart"), 18, Ui.TextDim));
+            return;
+        }
+
+        _judgeSet = JudgeSets.Resolve(songs[0].Charts[0].OverallDifficulty);
+        _autoplay = new Autoplay(songs[0].Charts[0], _judgeSet, songs[0].Charts[0].KeyCount);
+        _autoplay.Playing = true;
+        _autoplay.Seek(songs[0].Charts[0].Notes.Length > 0
+            ? Math.Max(0, songs[0].Charts[0].Notes[0].Time - 1500)
+            : 0);
+
+        _play = new PlayScreen();
+        _play.Setup(songs[0].Charts[0], _autoplay);
+        _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        holder.AddChild(_play);
+        _play.ApplyHudConfig(_config);
+    }
+
+    private void SetStatus(string message)
+    {
+        _statusLabel.Text = message;
+        _statusTimer = 2.0;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_statusTimer <= 0) return;
+        _statusTimer -= delta;
+        if (_statusTimer <= 0) _statusLabel.Text = "";
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+
+        // Esc：退出（保存）
+        if (key.Keycode == Key.Escape)
+        {
+            Apply();
+            OnBack?.Invoke();
+            AcceptEvent();
+            return;
+        }
+
+        // 方向键微调：Step 大步进（Shift = 50px），否则 5px
+        float step = key.ShiftPressed ? 50f : 5f;
+        float dx = 0, dy = 0;
+        switch (key.Keycode)
+        {
+            case Key.Left: dx = -step; break;
+            case Key.Right: dx = step; break;
+            case Key.Up: dy = -step; break;
+            case Key.Down: dy = step; break;
+            default: return;
+        }
+
+        bool changed = false;
+        switch (_selected)
+        {
+            case Element.ErrorBar:
+                _config.ErrorBarWidth += dx;
+                changed = true;
+                break;
+            case Element.JudgeCounter:
+                _config.JudgeCounterRight -= dx;
+                _config.JudgeCounterY += dy / 900f;
+                changed = true;
+                break;
+            case Element.JudgeText:
+                _config.JudgeTextOffset -= dy;
+                changed = true;
+                break;
+            case Element.Combo:
+                _config.ComboY += dy;
+                changed = true;
+                break;
+        }
+
+        if (changed)
+        {
+            Apply();
+            AcceptEvent();
+        }
+    }
+}

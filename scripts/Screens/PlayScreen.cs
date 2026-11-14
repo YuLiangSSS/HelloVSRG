@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 
 using HelloVSRG.Core;
+using HelloVSRG.Play;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
@@ -50,6 +51,12 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>当前长条判定机制。</summary>
     private HoldMechanics _mechanics = new();
+
+    /// <summary>自动回放（非 null 时为回放模式，输入被忽略、时间由回放驱动）。</summary>
+    private Autoplay? _autoplay;
+
+    /// <summary>HUD 布局配置。</summary>
+    private HudConfig _hudConfig = new();
 
     /// <summary>判定误差样本（用于覆盖层的散点条）。</summary>
     private readonly List<(double offset, int judge)> _hitErrors = new();
@@ -126,7 +133,7 @@ public sealed partial class PlayScreen : Screen
         public double ReboundAt;
     }
 
-    public void Setup(ChartInfo chart)
+    public void Setup(ChartInfo chart, Autoplay? autoplay = null)
     {
         _chart = chart;
         _notes = chart.Notes;
@@ -141,6 +148,8 @@ public sealed partial class PlayScreen : Screen
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
+        _autoplay = autoplay;
+        _hudConfig = HudConfig.ForCurrentSkin();
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
         _lastJudge = 0;
@@ -216,7 +225,46 @@ public sealed partial class PlayScreen : Screen
         RepositionCombo();
         RepositionReadyLabel();
         RepositionJudgeLabel();
-        _hud?.Configure(_judgeSet, _judgeCounts);
+        ApplyHudConfig(_hudConfig);
+        _hud?.Configure(_judgeSet, _judgeCounts, _hudConfig);
+    }
+
+    /// <summary>
+    /// 应用 HUD 配置：显隐、位置、字号、透明度。
+    /// 游玩时用存档值，HUD 编辑器里拖动滑条时实时调用。
+    /// </summary>
+    public void ApplyHudConfig(HudConfig config)
+    {
+        _hudConfig = config;
+
+        _hud?.Configure(_judgeSet, _judgeCounts, config);
+
+        // 判定文字
+        _judgeLabel.Visible = config.ShowJudgeText && _judgeTimer > 0;
+        _judgeLabel.AddThemeFontSizeOverride("font_size", config.JudgeTextSize);
+        RepositionJudgeLabel();
+
+        // 连击
+        _comboLabel.Visible = config.ShowCombo;
+        _comboLabel.AddThemeFontSizeOverride("font_size", config.ComboSize);
+        RepositionCombo();
+
+        // 分数
+        _scoreLabel.Visible = config.ShowScore;
+        _scoreLabel.Position = new Vector2(
+            HudConfig.ScaleX(this, 40),
+            HudConfig.ScaleY(this, config.ScorePos));
+
+        // 准确率（右上）
+        _accuracyLabel.Visible = config.ShowAccuracy;
+        _accuracyLabel.Position = new Vector2(
+            -HudConfig.ScaleX(this, config.AccRight) - 320,
+            HudConfig.ScaleY(this, config.ScorePos));
+
+        // 「准备…」
+        _readyLabel.Visible = config.ShowReady;
+
+        _hud?.QueueRedraw();
     }
 
     public override void _Notification(int what)
@@ -340,6 +388,27 @@ public sealed partial class PlayScreen : Screen
     {
         if (_paused) return;
 
+        if (_autoplay != null)
+        {
+            // 回放模式：时间由 Autoplay 驱动，判定由 Autoplay 按判定集计算
+            _autoplay.Advance(delta);
+            _songTime = _autoplay.Time;
+            SyncAudioToAutoplay();
+            _judgeCounts = _autoplay.JudgeCounts;
+            _combo = _autoplay.Combo;
+            _score = _autoplay.Score;
+            _accuracySum = _autoplay.Accuracy;
+            _accuracyCount = 1;
+
+            UpdateJudgeLabel(delta);
+            UpdateHud();
+            _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
+            _area.QueueRedraw();
+
+            if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
+            return;
+        }
+
         UpdateTime(delta);
         UpdateNotes(delta);
         UpdateJudgeLabel(delta);
@@ -410,6 +479,25 @@ public sealed partial class PlayScreen : Screen
         {
             _songTime += delta * 1000.0;
             _audioClockValid = false;
+        }
+    }
+
+    /// <summary>回放模式：音频随回放时间播放（简单跟帧，回放不需要判定级同步）。</summary>
+    private void SyncAudioToAutoplay()
+    {
+        if (_audio.Stream == null) return;
+
+        double targetSec = _autoplay!.Time / 1000.0;
+        // 音频落后或超前超过 0.15s 就 seek，否则微调播放速度即可忽略
+        double current = _audio.GetPlaybackPosition();
+        if (Math.Abs(current - targetSec) > 0.15)
+        {
+            _audio.Seek((float)targetSec);
+            if (!_audio.Playing) _audio.Play();
+        }
+        else if (!_audio.Playing)
+        {
+            _audio.Play();
         }
     }
 
@@ -759,7 +847,8 @@ public sealed partial class PlayScreen : Screen
 
     private void TryHitColumn(int column)
     {
-        if (_finished || column < 0 || column >= _keyCount) return;
+        if (_finished || _autoplay != null) return;
+        if (column < 0 || column >= _keyCount) return;
 
         // ---- V2 机制：先看有没有等待补按的长条 ----
         if (_mechanics.Kind == HoldMechanicKind.V2)
@@ -992,7 +1081,8 @@ public sealed partial class PlayScreen : Screen
         float judgeY = _area?.JudgeLineY() ?? viewport.Y * 0.84f;
 
         const float anchorWidth = 400f;
-        _judgeLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 210f);
+        float offset = HudConfig.ScaleY(this, _hudConfig.JudgeTextOffset);
+        _judgeLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - offset);
         _judgeLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
 
         // 缩放必须绕中心，否则 pop 时会把文字往右下推（这就是之前 MISS 偏右的原因）
