@@ -32,6 +32,8 @@ Skin/                osu 皮肤（同上）
 
 `AppPaths.EnsureDataDirectories()` 在 `Game._Ready` 里创建这两个目录并补 `.gdignore`，别依赖扫描时才创建。
 
+**`Mapset/` 与 `Skin/` 的父目录由 `AppPaths.DataRoot` 决定**：导出后在 exe 同级，编辑器里在项目根，exe 目录不可写时回退 `user://`。别直接写 `res://`——导出后它在 `.pck` 里，不可写。
+
 ## 硬性约定
 
 - **所有界面代码构建**，`Ui` 里统一配色与内边距（`PadPanel` / `ScreenMarginX` 等），别硬编码边距。

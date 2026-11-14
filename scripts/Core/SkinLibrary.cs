@@ -43,7 +43,7 @@ public static class SkinLibrary
 
     private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
 
-    public static string SkinPath => Path.Combine(ProjectSettings.GlobalizePath("res://"), SkinDirName);
+    public static string SkinPath => Path.Combine(AppPaths.DataRoot, SkinDirName);
 
     private static readonly Dictionary<string, ImageTexture> TextureCache = new();
     private static readonly Dictionary<string, bool> ExistsCache = new();

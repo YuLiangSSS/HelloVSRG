@@ -14,8 +14,8 @@ public static class ChartLibrary
 {
     public const string MapsetDirName = "Mapset";
 
-    /// <summary>Mapset 的绝对路径。</summary>
-    public static string MapsetPath => Path.Combine(ProjectSettings.GlobalizePath("res://"), MapsetDirName);
+    /// <summary>Mapset 的绝对路径（导出后在 exe 同级，编辑器里在项目根）。</summary>
+    public static string MapsetPath => Path.Combine(AppPaths.DataRoot, MapsetDirName);
 
     /// <summary>扫描 Mapset 下所有歌曲文件夹。</summary>
     public static List<SongSet> Scan()

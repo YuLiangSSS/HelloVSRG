@@ -230,13 +230,14 @@ public sealed partial class SongSelectScreen : Screen
         // 先确保目录存在，否则文件管理器可能定位不到
         AppPaths.EnsureDataDirectories();
 
-        string gameRoot = ProjectSettings.GlobalizePath("res://");
-        var err = OS.ShellShowInFileManager(gameRoot);
+        // 用数据根目录（导出后是 exe 同级），玩家在这里能直接看到 Mapset 与 Skin
+        string dataRoot = AppPaths.DataRoot;
+        var err = OS.ShellShowInFileManager(dataRoot);
         if (err != Error.Ok)
         {
-            err = OS.ShellOpen(gameRoot);
+            err = OS.ShellOpen(dataRoot);
             if (err != Error.Ok)
-                Game.Instance?.Notify(Ui.T("notify.openFolderFailed", gameRoot), "error");
+                Game.Instance?.Notify(Ui.T("notify.openFolderFailed", dataRoot), "error");
         }
     }
 

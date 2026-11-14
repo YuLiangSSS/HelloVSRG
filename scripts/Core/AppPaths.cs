@@ -6,13 +6,20 @@ using System.IO;
 namespace HelloVSRG.Core;
 
 /// <summary>
-/// 启动初始化：确保 Mapset/ 与 Skin/ 存在，并写好 .gdignore。
+/// 运行时数据根目录（Mapset / Skin 所在位置）。
 ///
-/// 以前这两个目录只在「扫描曲库 / 导入」时顺带创建，玩家直接启动游戏时目录可能不存在；
-/// 现在统一在 Game._Ready 里调一次。
+/// 规则：
+/// - **导出后的游戏**：可执行文件（.exe）所在目录，玩家能直接看到、方便管理和导入。
+/// - **编辑器里运行**：项目根目录（res://），方便开发时看文件。
+///
+/// 不能用 ProjectSettings.GlobalizePath("res://") 作为唯一依据：
+/// 导出后 res:// 指向 .pck 内部，不可写，放进去的歌曲与皮肤玩家根本看不到。
 /// </summary>
 public static class AppPaths
 {
+    /// <summary>数据根目录的绝对路径。</summary>
+    public static string DataRoot => ResolveDataRoot();
+
     /// <summary>确保运行时数据目录存在。返回是否全部可用。</summary>
     public static bool EnsureDataDirectories()
     {
@@ -20,6 +27,61 @@ public static class AppPaths
         ok &= EnsureDirectory(ChartLibrary.MapsetPath);
         ok &= EnsureDirectory(SkinLibrary.SkinPath);
         return ok;
+    }
+
+    private static string? _cachedRoot;
+
+    private static string ResolveDataRoot()
+    {
+        if (_cachedRoot != null) return _cachedRoot;
+
+        // 编辑器 / 开发环境：放在项目根，方便直接查看
+        if (OS.HasFeature("editor"))
+        {
+            _cachedRoot = ProjectSettings.GlobalizePath("res://");
+            return _cachedRoot;
+        }
+
+        // 导出后的游戏：放在 exe 同级目录
+        string exePath = OS.GetExecutablePath();
+        string? dir = string.IsNullOrEmpty(exePath) ? null : Path.GetDirectoryName(exePath);
+
+        // macOS 的 .app 包：exe 在 Contents/MacOS 下，数据放到 .app 同级更符合习惯
+        if (dir != null && dir.EndsWith("Contents/MacOS", StringComparison.OrdinalIgnoreCase))
+        {
+            var macParent = Path.GetDirectoryName(Path.GetDirectoryName(dir));
+            if (!string.IsNullOrEmpty(macParent)) dir = macParent;
+        }
+
+        // exe 目录不可写时（例如装在 Program Files）回退到用户数据目录，
+        // 否则导入谱面会静默失败，玩家完全看不到原因。
+        if (!string.IsNullOrEmpty(dir) && IsWritable(dir))
+        {
+            _cachedRoot = dir;
+            return _cachedRoot;
+        }
+
+        string fallback = ProjectSettings.GlobalizePath("user://");
+        GD.PushWarning($"exe 目录不可写，数据改放到 {fallback}");
+        _cachedRoot = fallback;
+        return _cachedRoot;
+    }
+
+    /// <summary>探测目录是否可写（不能只看权限位，Windows 上有 UAC 虚拟化）。</summary>
+    private static bool IsWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string probe = Path.Combine(dir, ".write_probe");
+            File.WriteAllText(probe, "1");
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool EnsureDirectory(string path)
