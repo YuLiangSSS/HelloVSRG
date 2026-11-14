@@ -456,6 +456,133 @@ public sealed partial class SettingsScreen : Screen
         popupNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(popupNote);
 
+        box.AddChild(Ui.Spacer(10));
+
+        // ---- 长条判定机制 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.holdSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var mech = Ui.MakeOption();
+        Ui.FillOption(mech, Ui.T("hold.mechV1"), Ui.T("hold.mechV2"));
+        mech.Selected = (int)JudgeSets.Mechanics.Kind;
+        box.AddChild(Ui.MakeSettingRow(Ui.T("hold.mechanic"), mech));
+
+        var mechNote = Ui.MakeLabel(Ui.T("hold.mechNote"), 14, TextDim);
+        mechNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(mechNote);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // V2 参数容器（选 V2 时才显示）
+        var v2Box = new VBoxContainer();
+        v2Box.AddThemeConstantOverride("separation", 4);
+        v2Box.Visible = JudgeSets.Mechanics.Kind == HoldMechanicKind.V2;
+        box.AddChild(v2Box);
+
+        // 乘数
+        var multSlider = new ValueSlider
+        {
+            MinValue = 1.0,
+            MaxValue = 4.0,
+            Step = 0.05,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        multSlider.SetValueSilent(JudgeSets.Mechanics.TailWindowMultiplier);
+        var multValue = Ui.MakeLabel($"{JudgeSets.Mechanics.TailWindowMultiplier:0.00}x", 16, Accent);
+        multValue.CustomMinimumSize = new Vector2(72, 0);
+        multValue.VerticalAlignment = VerticalAlignment.Center;
+
+        var multRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        multRow.AddThemeConstantOverride("separation", 12);
+        var multLabel = Ui.MakeLabel(Ui.T("hold.tailMultiplier"), 16, Ui.Text);
+        multLabel.CustomMinimumSize = new Vector2(200, 0);
+        multLabel.VerticalAlignment = VerticalAlignment.Center;
+        multRow.AddChild(multLabel);
+        multRow.AddChild(multSlider);
+        multRow.AddChild(multValue);
+        multRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        v2Box.AddChild(multRow);
+
+        // 不松阈值
+        var overSlider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1000,
+            Step = 10,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        overSlider.SetValueSilent(JudgeSets.Mechanics.OverholdMissMs);
+        var overValue = Ui.MakeLabel($"{JudgeSets.Mechanics.OverholdMissMs:0} ms", 16, Accent);
+        overValue.CustomMinimumSize = new Vector2(72, 0);
+        overValue.VerticalAlignment = VerticalAlignment.Center;
+
+        var overRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        overRow.AddThemeConstantOverride("separation", 12);
+        var overLabel = Ui.MakeLabel(Ui.T("hold.overholdMiss"), 16, Ui.Text);
+        overLabel.CustomMinimumSize = new Vector2(200, 0);
+        overLabel.VerticalAlignment = VerticalAlignment.Center;
+        overRow.AddChild(overLabel);
+        overRow.AddChild(overSlider);
+        overRow.AddChild(overValue);
+        overRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        v2Box.AddChild(overRow);
+
+        // 补按档位
+        var reboundTier = Ui.MakeOption();
+        int reboundMax = 6;
+        var tierNames = new List<string>();
+        for (int i = 0; i <= reboundMax; i++) tierNames.Add(Ui.T("hold.tierOrdinal", i));
+        Ui.FillOption(reboundTier, tierNames.ToArray());
+        reboundTier.Selected = Math.Clamp(JudgeSets.Mechanics.ReboundMaxTier, 0, reboundMax);
+        box.AddChild(new Control());
+        v2Box.AddChild(Ui.MakeSettingRow(Ui.T("hold.reboundTier"), reboundTier));
+
+        // 补按窗口
+        var reboundSlider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1000,
+            Step = 10,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        reboundSlider.SetValueSilent(JudgeSets.Mechanics.ReboundWindowMs);
+        var reboundValue = Ui.MakeLabel($"{JudgeSets.Mechanics.ReboundWindowMs:0} ms", 16, Accent);
+        reboundValue.CustomMinimumSize = new Vector2(72, 0);
+        reboundValue.VerticalAlignment = VerticalAlignment.Center;
+
+        var reboundRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        reboundRow.AddThemeConstantOverride("separation", 12);
+        var reboundLabel = Ui.MakeLabel(Ui.T("hold.reboundWindow"), 16, Ui.Text);
+        reboundLabel.CustomMinimumSize = new Vector2(200, 0);
+        reboundLabel.VerticalAlignment = VerticalAlignment.Center;
+        reboundRow.AddChild(reboundLabel);
+        reboundRow.AddChild(reboundSlider);
+        reboundRow.AddChild(reboundValue);
+        reboundRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        v2Box.AddChild(reboundRow);
+
+        void SaveMechanics()
+        {
+            var m = new HoldMechanics
+            {
+                Kind = (HoldMechanicKind)mech.Selected,
+                TailWindowMultiplier = multSlider.Value,
+                OverholdMissMs = overSlider.Value,
+                ReboundMaxTier = reboundTier.Selected,
+                ReboundWindowMs = reboundSlider.Value,
+            };
+            JudgeSets.SetMechanics(m);
+        }
+
+        mech.ItemSelected += _ => { SaveMechanics(); v2Box.Visible = mech.Selected == 1; };
+        multSlider.ValueChanged += _ => { SaveMechanics(); multValue.Text = $"{multSlider.Value:0.00}x"; };
+        overSlider.ValueChanged += _ => { SaveMechanics(); overValue.Text = $"{overSlider.Value:0} ms"; };
+        reboundTier.ItemSelected += _ => SaveMechanics();
+        reboundSlider.ValueChanged += _ => { SaveMechanics(); reboundValue.Text = $"{reboundSlider.Value:0} ms"; };
+
         return panel;
     }
 

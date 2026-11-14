@@ -160,6 +160,21 @@ public static class JudgeSets
     {
         public string Selected { get; set; } = "";
         public List<SetModel> Sets { get; set; } = new();
+
+        /// <summary>长条判定机制种类（0 = V1 头尾结合，1 = V2 头尾分开）。</summary>
+        public int HoldMechanic { get; set; }
+
+        /// <summary>V2 面尾窗口乘数。</summary>
+        public double TailMultiplier { get; set; } = 1.5;
+
+        /// <summary>V2 按住不松判 Miss 的阈值（毫秒，0 = 不判）。</summary>
+        public double OverholdMissMs { get; set; } = 120;
+
+        /// <summary>V2 补按最高档位（0 = 最好档，1 = 倒第二）。</summary>
+        public int ReboundMaxTier { get; set; } = 1;
+
+        /// <summary>V2 补按窗口（毫秒）。</summary>
+        public double ReboundWindowMs { get; set; } = 200;
     }
 
     private sealed class SetModel
@@ -203,6 +218,8 @@ public static class JudgeSets
             var model = JsonSerializer.Deserialize<StoreModel>(File.ReadAllText(abs), JsonOptions);
             if (model == null) return;
 
+            LoadMechanicsFrom(model);
+
             foreach (var sm in model.Sets)
             {
                 var set = new JudgeSet
@@ -241,7 +258,15 @@ public static class JudgeSets
     {
         try
         {
-            var model = new StoreModel();
+            var model = new StoreModel
+            {
+                HoldMechanic = (int)Mechanics.Kind,
+                TailMultiplier = Mechanics.TailWindowMultiplier,
+                OverholdMissMs = Mechanics.OverholdMissMs,
+                ReboundMaxTier = Mechanics.ReboundMaxTier,
+                ReboundWindowMs = Mechanics.ReboundWindowMs,
+            };
+
             foreach (var set in Custom)
             {
                 var sm = new SetModel
@@ -274,6 +299,28 @@ public static class JudgeSets
         {
             GD.PushWarning($"判定集保存失败：{e.Message}");
         }
+    }
+
+    /// <summary>当前长条判定机制（全局设置）。</summary>
+    public static HoldMechanics Mechanics { get; private set; } = new();
+
+    /// <summary>设置长条判定机制并存档。</summary>
+    public static void SetMechanics(HoldMechanics mechanics)
+    {
+        Mechanics = mechanics.Clone();
+        Save();
+    }
+
+    private static void LoadMechanicsFrom(StoreModel model)
+    {
+        Mechanics = new HoldMechanics
+        {
+            Kind = model.HoldMechanic is 0 or 1 ? (HoldMechanicKind)model.HoldMechanic : HoldMechanicKind.V1,
+            TailWindowMultiplier = Math.Clamp(model.TailMultiplier, 1.0, 4.0),
+            OverholdMissMs = Math.Clamp(model.OverholdMissMs, 0, 2000),
+            ReboundMaxTier = Math.Clamp(model.ReboundMaxTier, 0, 20),
+            ReboundWindowMs = Math.Clamp(model.ReboundWindowMs, 0, 2000),
+        };
     }
 
     /// <summary>判定集里某档位的显示名（优先用本地化 key）。</summary>

@@ -48,6 +48,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前生效的判定集。</summary>
     private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
 
+    /// <summary>当前长条判定机制。</summary>
+    private HoldMechanics _mechanics = new();
+
     /// <summary>判定误差样本（用于覆盖层的散点条）。</summary>
     private readonly List<(double offset, int judge)> _hitErrors = new();
     private double _accuracySum;
@@ -112,6 +115,15 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>预判是否已计入统计（替换时用它回退）。</summary>
         public bool PendingCounted;
+
+        /// <summary>V2：尾巴是否已判定。</summary>
+        public bool ReleaseJudged;
+
+        /// <summary>V2：未到尾松手后等待补按。</summary>
+        public bool AwaitingRebound;
+
+        /// <summary>V2：松手时刻（song time，毫秒）。</summary>
+        public double ReboundAt;
     }
 
     public void Setup(ChartInfo chart)
@@ -129,6 +141,7 @@ public sealed partial class PlayScreen : Screen
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
+        _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
         _lastJudge = 0;
 
@@ -584,6 +597,34 @@ public sealed partial class PlayScreen : Screen
         return worst;
     }
 
+    /// <summary>
+    /// V2 面尾窗口：普通音符窗口 × 乘数。
+    /// osu score v2 默认乘数 1.5，例如普通档 20ms 则面尾 ±30ms。
+    /// </summary>
+    private double TailWindow(int column)
+    {
+        double baseWindow = _judgeSet.Windows.Count > 0
+            ? _judgeSet.Windows[0].Late
+            : 30.0;
+        return baseWindow * _mechanics.TailWindowMultiplier;
+    }
+
+    /// <summary>V2 面尾判定：按乘数扩窗后的窗口判档（不含 Miss）。</summary>
+    private int JudgeTailV2(double releaseDelta)
+    {
+        double tailWindow = TailWindow(0);
+        double abs = Math.Abs(releaseDelta);
+
+        // 从最好档往差档找第一个「窗口×乘数」能覆盖的
+        for (int i = 0; i < _judgeSet.Windows.Count - 1; i++)
+        {
+            double scaled = _judgeSet.Windows[i].Late * _mechanics.TailWindowMultiplier;
+            if (abs <= scaled) return i;
+        }
+
+        return _judgeSet.WorstIndex;
+    }
+
     /// <summary>按住超过长条末端仍在按住时，标记为按过头。</summary>
     private void UpdateNotes(double delta)
     {
@@ -602,8 +643,24 @@ public sealed partial class PlayScreen : Screen
             // 已按住的长条
             if (note.Hit && note.Holding && !note.HoldDone)
             {
-                // 按过头：过了尾巴还没松
-                if (_songTime > note.Data.EndTime)
+                // ---- V2 机制：按住不松 -> 超过阈值判 Miss ----
+                if (_mechanics.Kind == HoldMechanicKind.V2 && _mechanics.OverholdMissMs > 0
+                    && _songTime > note.Data.EndTime + _mechanics.OverholdMissMs)
+                {
+                    // 尾巴按「乘数扩窗后的窗口」先判一次（迟松也是一次判定），
+                    // 然后 because 一直不松，osu v2 会把整体判为 Miss
+                    double tailWindow = TailWindow(note.Data.Column);
+                    note.ReleaseDelta = _songTime - note.Data.EndTime;
+                    AddJudgement(note.ReleaseDelta > tailWindow
+                        ? _judgeSet.WorstIndex
+                        : JudgeTailV2(note.ReleaseDelta), replace: note);
+                    note.HoldDone = true;
+                    _visual.RemoveAt(i);
+                    continue;
+                }
+
+                // ---- V1 机制：按过头（过了尾巴还没松）----
+                if (_mechanics.Kind == HoldMechanicKind.V1 && _songTime > note.Data.EndTime)
                 {
                     note.Overheld = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
@@ -613,14 +670,63 @@ public sealed partial class PlayScreen : Screen
                     continue;
                 }
 
-                // 中途松手：按尾巴判定
-                if (!held)
+                // ---- V2 机制：到尾即结算（不松不惩罚，等玩家松手）----
+                if (_mechanics.Kind == HoldMechanicKind.V2 && _songTime >= note.Data.EndTime)
+                {
+                    // 尾巴到了：头已判过，此时按住状态待定，等玩家松手再判尾
+                    note.HoldDone = true;
+                    continue; // 先不移除，等松手
+                }
+
+                // ---- V1 机制：中途松手 ----
+                if (_mechanics.Kind == HoldMechanicKind.V1 && !held)
                 {
                     note.HoldDone = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
                     AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, true, false), replace: note);
                     _visual.RemoveAt(i);
                     continue;
+                }
+            }
+
+            // ---- V2 机制：到尾之后等松手的已结算长条 ----
+            if (_mechanics.Kind == HoldMechanicKind.V2 && note.HoldDone && note.Hit
+                && !note.ReleaseJudged && _songTime >= note.Data.EndTime)
+            {
+                bool stillHeld = IsColumnHeld(note.Data.Column);
+
+                if (!stillHeld)
+                {
+                    // 松手了：按乘数扩窗后的尾巴窗口判
+                    double releaseDelta = _songTime - note.Data.EndTime;
+                    note.ReleaseDelta = releaseDelta;
+                    note.ReleaseJudged = true;
+                    AddJudgement(JudgeTailV2(releaseDelta), replace: note);
+                    _visual.RemoveAt(i);
+                    continue;
+                }
+            }
+
+            // ---- V2 机制：未到尾松手 -> 先判 Miss，等补按 ----
+            if (_mechanics.Kind == HoldMechanicKind.V2 && note.Hit && note.Holding
+                && !note.HoldDone && !held && _songTime < note.Data.EndTime)
+            {
+                note.Holding = false;
+                note.ReleaseDelta = _songTime - note.Data.EndTime; // 负值 = 提前
+                AddJudgement(_judgeSet.WorstIndex, replace: note);   // 先算 Miss
+                note.AwaitingRebound = true;
+                note.ReboundAt = _songTime;
+                continue;
+            }
+
+            // ---- V2 机制：补按 ----
+            if (_mechanics.Kind == HoldMechanicKind.V2 && note.AwaitingRebound)
+            {
+                // 补按检测在 TryHitColumn 里做；这里负责超时放弃
+                if (_songTime > note.Data.EndTime + _mechanics.ReboundWindowMs)
+                {
+                    note.AwaitingRebound = false;
+                    continue; // 维持 Miss，等清理
                 }
             }
 
@@ -634,8 +740,15 @@ public sealed partial class PlayScreen : Screen
             // 结束的清理
             if (note.Data.IsHold)
             {
-                // 没击中或没按完的长条，等它整条滑过判定线后再移除
-                if (_songTime > note.Data.EndTime + 300) _visual.RemoveAt(i);
+                if (_mechanics.Kind == HoldMechanicKind.V2)
+                {
+                    // V2：头没按到的长条等尾巴窗口过完再清
+                    if (_songTime > note.Data.EndTime + TailWindow(note.Data.Column)) _visual.RemoveAt(i);
+                }
+                else
+                {
+                    if (_songTime > note.Data.EndTime + 300) _visual.RemoveAt(i);
+                }
             }
             else if (note.Hit || note.Missed)
             {
@@ -647,6 +760,30 @@ public sealed partial class PlayScreen : Screen
     private void TryHitColumn(int column)
     {
         if (_finished || column < 0 || column >= _keyCount) return;
+
+        // ---- V2 机制：先看有没有等待补按的长条 ----
+        if (_mechanics.Kind == HoldMechanicKind.V2)
+        {
+            foreach (var note in _visual)
+            {
+                if (!note.AwaitingRebound || note.Data.Column != column) continue;
+
+                // 补按窗口内：把之前判的 Miss 替换成「补按档位」封顶的判定
+                if (_songTime <= note.Data.EndTime + _mechanics.ReboundWindowMs)
+                {
+                    double delta = note.Data.EndTime - _songTime;
+                    int capped = Math.Min(
+                        JudgeOf(delta),
+                        _mechanics.ReboundMaxTier);
+
+                    note.ReleaseJudged = true;
+                    AddJudgement(capped, replace: note);
+                    note.AwaitingRebound = false;
+                    _sfx.Play(1f + column * 0.03f);
+                    return;
+                }
+            }
+        }
 
         RuntimeNote? target = null;
         foreach (var note in _visual)

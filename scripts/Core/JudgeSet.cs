@@ -85,6 +85,9 @@ public sealed class JudgeSet
     /// <summary>命中时给的分（按权重换算到 0~1，再乘满分）。</summary>
     public double MaxScorePerNote = 300;
 
+    /// <summary>长条判定机制与参数（V1 头尾结合 / V2 头尾分开）。</summary>
+    public HoldMechanics HoldMechanics = new();
+
     /// <summary>最差档的索引（通常是最后一位）。</summary>
     public int WorstIndex => Math.Max(0, Windows.Count - 1);
 
@@ -164,6 +167,7 @@ public sealed class JudgeSet
             IsBuiltin = IsBuiltin,
             SourceOd = SourceOd,
             MaxScorePerNote = MaxScorePerNote,
+            HoldMechanics = HoldMechanics.Clone(),
         };
         foreach (var w in Windows) copy.Windows.Add(w.Clone());
         return copy;

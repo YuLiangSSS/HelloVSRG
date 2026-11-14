@@ -205,6 +205,19 @@ public static class Loc
         ["settings.judgePopupNote"] = ("关闭后判定文字直接出现、静止淡出。",
             "When off, the judgement text appears at full size and only fades out."),
 
+        // 长条判定机制
+        ["hold.mechanic"] = ("长条判定机制", "Hold Mechanic"),
+        ["hold.mechV1"] = ("V1 头尾结合", "V1 Combined"),
+        ["hold.mechV2"] = ("V2 头尾分开（osu score v2）", "V2 Separate (osu score v2)"),
+        ["hold.mechNote"] = ("V1：面头面尾取均值合成一个判定。V2：面头按普通音符判，面尾用乘数扩窗，一个面产生两条判定。",
+            "V1: head and tail combine into one judgement. V2: head judges like a normal note, tail uses a multiplier window — two judgements per hold."),
+        ["hold.tailMultiplier"] = ("面尾窗口乘数", "Tail Window Multiplier"),
+        ["hold.overholdMiss"] = ("按住不松判 Miss 阈值", "Overhold Miss Threshold"),
+        ["hold.reboundTier"] = ("补按最高判定档", "Rebound Max Tier"),
+        ["hold.reboundWindow"] = ("补按窗口", "Rebound Window"),
+        ["hold.tierOrdinal"] = ("第 {0} 高档", "Tier {0}"),
+        ["settings.holdSection"] = ("长条判定机制", "Hold Note Mechanic"),
+
         ["settings.audio"] = ("音频", "Audio"),
         ["settings.audioNote"] = ("音量调整立即生效。点击试听可确认当前音量。",
             "Volume changes apply immediately. Use Preview to check the current level."),
