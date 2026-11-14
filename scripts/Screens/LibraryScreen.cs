@@ -22,6 +22,8 @@ public sealed partial class LibraryScreen : Screen
     private Button _backButton = null!;
     private FileDialog? _dialog;
 
+    private ItemList _folderList = null!;
+    private Button _removeFolderButton = null!;
     private readonly List<string> _lines = new();
     private bool _busy;
 
@@ -87,6 +89,49 @@ public sealed partial class LibraryScreen : Screen
         rescan.SizeFlagsVertical = SizeFlags.ExpandFill;
         buttons.AddChild(rescan);
 
+        // ---- 歌曲文件夹系统（beatoraja/Rizu 风格）----
+        var folderHeader = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        folderHeader.AddThemeConstantOverride("separation", 12);
+        column.AddChild(folderHeader);
+
+        folderHeader.AddChild(Ui.MakeLabel(Ui.T("folders.title"), 20, Accent));
+        folderHeader.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        var addFolder = Ui.MakeButton(Ui.T("folders.add"), OnAddFolderPressed, 15);
+        addFolder.CustomMinimumSize = new Vector2(0, 40);
+        folderHeader.AddChild(addFolder);
+
+        var folderNote = Ui.MakeLabel(Ui.T("folders.note"), 14, TextDim);
+        folderNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        column.AddChild(folderNote);
+
+        _folderList = new ItemList
+        {
+            CustomMinimumSize = new Vector2(0, 96),
+            SizeFlagsVertical = SizeFlags.ShrinkEnd,
+            AutoHeight = false,
+        };
+        _folderList.ItemSelected += _ => RefreshRemoveButton();
+        column.AddChild(ListFactory.Wrap(_folderList, 10));
+
+        var removeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        removeRow.AddThemeConstantOverride("separation", 10);
+        column.AddChild(removeRow);
+
+        _removeFolderButton = Ui.MakeButton(Ui.T("folders.remove"), OnRemoveFolderPressed, 14);
+        _removeFolderButton.CustomMinimumSize = new Vector2(0, 36);
+        _removeFolderButton.Disabled = true;
+        removeRow.AddChild(_removeFolderButton);
+
+        var folderHint = Ui.MakeLabel(Ui.T("folders.unsupportedNote"), 13, TextDim);
+        folderHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        folderHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        folderHint.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        removeRow.AddChild(folderHint);
+
+        // 类型选择弹窗（新建用）
+        _addDialog = MakeTypeDialog();
+        AddChild(_addDialog);
+
         // 日志
         var panel = Ui.MakePanel();
         panel.SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -122,6 +167,8 @@ public sealed partial class LibraryScreen : Screen
     {
         base._Ready();
         GetWindow().FilesDropped += OnFilesDropped;
+        SongFolders.Load();
+        RefreshFolderList();
     }
 
     public override void _ExitTree()
@@ -233,6 +280,151 @@ public sealed partial class LibraryScreen : Screen
         AppendLog("");
         AppendLog(Ui.T("library.allDone", songs, charts, skins));
         AppendLog(Ui.T("library.goSelect"));
+    }
+
+    // ---------- 歌曲文件夹系统 ----------
+
+    private ConfirmationDialog _addDialog = null!;
+    private Label _pendingPathLabel = null!;
+    private OptionButton _typeOption = null!;
+    private string _pendingPath = "";
+
+    private ConfirmationDialog MakeTypeDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("folders.typeTitle"),
+            OkButtonText = Ui.T("folders.addConfirm"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Size = new Vector2I(520, 200),
+            Exclusive = true,
+        };
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(480, 100) };
+        box.AddThemeConstantOverride("separation", 10);
+        dialog.AddChild(box);
+
+        _pendingPathLabel = Ui.MakeLabel("", 14, Ui.TextDim);
+        _pendingPathLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(_pendingPathLabel);
+
+        box.AddChild(Ui.MakeLabel(Ui.T("folders.typeLabel"), 15, Ui.Text));
+        var option = Ui.MakeOption(15);
+        // 目前只有 osu 是实现了的；其它作为占位显示
+        option.AddItem(Ui.T("folders.typeOsu"));
+        option.AddItem(Ui.T("folders.typeBms") + Ui.T("folders.unimplementedSuffix"));
+        option.AddItem(Ui.T("folders.typeMalody") + Ui.T("folders.unimplementedSuffix"));
+        option.AddItem(Ui.T("folders.typeQuaver") + Ui.T("folders.unimplementedSuffix"));
+        option.Selected = 0;
+        box.AddChild(option);
+        _typeOption = option;
+
+        dialog.Confirmed += () =>
+        {
+            // 类型下拉：0 = osu（已实现），1~3 = 未实现占位
+            var type = (SongFolderType)_typeOption.Selected;
+            if (!SongFolders.IsSupported(type))
+            {
+                Game.Instance?.Notify(Ui.T("folders.unimplemented"), "error");
+                return;
+            }
+
+            if (SongFolders.Add(_pendingPath, type))
+            {
+                RefreshFolderList();
+                Game.Instance?.Notify(Ui.T("folders.added", System.IO.Path.GetFileName(_pendingPath)), "success");
+                TriggerRescan();
+            }
+            else
+            {
+                Game.Instance?.Notify(Ui.T("folders.alreadyExists"), "error");
+            }
+        };
+
+        return dialog;
+    }
+
+    private void OnAddFolderPressed()
+    {
+        if (_busy) return;
+
+        // 用 Godot 文件夹选择器
+        if (_folderPicker == null)
+        {
+            _folderPicker = new FileDialog
+            {
+                FileMode = FileDialog.FileModeEnum.OpenDir,
+                Access = FileDialog.AccessEnum.Filesystem,
+                Title = Ui.T("folders.pickTitle"),
+                UseNativeDialog = true,
+            };
+            AddChild(_folderPicker);
+            _folderPicker.DirSelected += OnFolderPicked;
+        }
+
+        _folderPicker.PopupCentered(new Vector2I(1100, 700));
+    }
+
+    private FileDialog? _folderPicker;
+
+    private void OnFolderPicked(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            Game.Instance?.Notify(Ui.T("folders.notFound", path), "error");
+            return;
+        }
+
+        _pendingPath = System.IO.Path.GetFullPath(path);
+        _pendingPathLabel.Text = _pendingPath;
+        _addDialog.PopupCentered();
+    }
+
+    private void OnRemoveFolderPressed()
+    {
+        var selected = _folderList.GetSelectedItems();
+        if (selected.Length == 0) return;
+        int index = selected[0];
+        if (index < 0 || index >= SongFolders.All.Count) return;
+
+        var folder = SongFolders.All[index];
+        if (SongFolders.Remove(folder))
+        {
+            RefreshFolderList();
+            TriggerRescan();
+            Game.Instance?.Notify(Ui.T("folders.removed", System.IO.Path.GetFileName(folder.Path)), "success");
+        }
+    }
+
+    private void RefreshFolderList()
+    {
+        if (_folderList == null) return;
+        _folderList.Clear();
+
+        foreach (var f in SongFolders.All)
+        {
+            string status = SongFolders.IsSupported(f.Type)
+                ? (Directory.Exists(f.Path) ? "" : Ui.T("folders.missing"))
+                : Ui.T("folders.unimplementedSuffix");
+            string line = $"[{f.TypeLabel}] {f.Path}" + (status.Length > 0 ? $"  ({status})" : "");
+            _folderList.AddItem(line);
+        }
+
+        RefreshRemoveButton();
+    }
+
+    private void RefreshRemoveButton()
+    {
+        _removeFolderButton.Disabled = _folderList.GetSelectedItems().Length == 0;
+    }
+
+    /// <summary>重新扫描并更新状态行。</summary>
+    private void TriggerRescan()
+    {
+        var songs = ChartLibrary.Scan();
+        int charts = 0;
+        foreach (var s in songs) charts += s.Charts.Count;
+        _status.Text = Ui.T("library.library", songs.Count, charts);
     }
 
     private void AppendLog(string line)

@@ -30,10 +30,68 @@ public static class ChartLibrary
             if (song != null && song.Charts.Count > 0) songs.Add(song);
         }
 
+        // 外部注册的谱面文件夹（beatoraja/Rizu 风格的歌曲文件夹系统）
+        foreach (var reg in SongFolders.All)
+        {
+            if (!SongFolders.IsSupported(reg.Type)) continue;
+            if (!Directory.Exists(reg.Path)) continue;
+
+            ScanExternal(songs, reg.Path, reg.Type);
+        }
+
         DisambiguateNames(songs);
 
         songs.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase));
         return songs;
+    }
+
+    /// <summary>
+    /// 扫描外部注册的文件夹。
+    /// osu 类型：既支持「Songs/xxx/yyy.osu」的Songs 结构，也支持直接的子文件夹结构。
+    /// </summary>
+    private static void ScanExternal(List<SongSet> songs, string root, SongFolderType type)
+    {
+        var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            // 遍历 root 下的每个子目录（osu 的 Songs 目录结构）
+            foreach (var folder in Directory.GetDirectories(root))
+            {
+                if (!seenFolders.Add(folder)) continue;
+
+                // 该子目录里直接有 .osu → 当一首歌
+                if (Directory.GetFiles(folder, "*.osu", SearchOption.TopDirectoryOnly).Length > 0)
+                {
+                    var song = LoadSong(folder);
+                    if (song != null && song.Charts.Count > 0)
+                    {
+                        // 标记来源，选歌界面不区分显示，但避免与 Mapset 重复
+                        songs.Add(song);
+                    }
+                    continue;
+                }
+
+                // 没有直接 .osu → 再往下找一层（osu Songs 常见两层：下载器/曲集/难度目录）
+                foreach (var sub in Directory.GetDirectories(folder))
+                {
+                    if (!seenFolders.Add(sub)) continue;
+                    var song = LoadSong(sub);
+                    if (song != null && song.Charts.Count > 0) songs.Add(song);
+                }
+            }
+
+            // root 本身直接放 .osu 的情况
+            if (Directory.GetFiles(root, "*.osu", SearchOption.TopDirectoryOnly).Length > 0)
+            {
+                var song = LoadSong(root);
+                if (song != null && song.Charts.Count > 0) songs.Add(song);
+            }
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"扫描外部文件夹失败 {root}: {e.Message}");
+        }
     }
 
     /// <summary>
