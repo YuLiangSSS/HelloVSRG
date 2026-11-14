@@ -1,0 +1,95 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+
+namespace HelloVSRG.Core;
+
+/// <summary>
+/// HUD 元素的布局矩形计算。
+/// 拖拽编辑与吸附都需要知道每个元素的「实际矩形」，这部分逻辑独立出来共享。
+/// </summary>
+public static class HudLayout
+{
+    /// <summary>可编辑的 HUD 元素。</summary>
+    public enum Element
+    {
+        JudgeCounter,
+        ErrorBar,
+        JudgeText,
+        Combo,
+        Score,
+        Accuracy,
+    }
+
+    public static readonly Element[] All =
+    {
+        Element.JudgeCounter,
+        Element.ErrorBar,
+        Element.JudgeText,
+        Element.Combo,
+        Element.Score,
+        Element.Accuracy,
+    };
+
+    /// <summary>元素在画布上的实际矩形。</summary>
+    public static Rect2 GetRect(HudConfig cfg, Element el, Vector2 viewport, float judgeY, float trackCenterX)
+    {
+        float scale = viewport.Y / 900f;
+        float scaleX = viewport.X / 1600f;
+
+        switch (el)
+        {
+            case Element.JudgeCounter:
+            {
+                float width = cfg.JudgeCounterWidth * scale;
+                int rows = 6; // 近似：以常见 6 档计
+                float height = rows * cfg.JudgeCounterRowHeight * scale;
+                float left = viewport.X - width - cfg.JudgeCounterRight * scale;
+                float top = (viewport.Y - height) * cfg.JudgeCounterY;
+                return new Rect2(left, top, width, height);
+            }
+
+            case Element.ErrorBar:
+            {
+                float width = cfg.ErrorBarWidth * scaleX;
+                float height = cfg.ErrorBarHeight * scale;
+                float bottom = cfg.ErrorBarBottom * scale;
+                float left = (viewport.X - width) * 0.5f;
+                return new Rect2(left, viewport.Y - height - bottom, width, height);
+            }
+
+            case Element.JudgeText:
+            {
+                // 判定文字：以轨道中心为锚，高度按字号
+                float offset = cfg.JudgeTextOffset * scale;
+                float fontSize = cfg.JudgeTextSize * scale;
+                float width = 400 * scaleX;
+                return new Rect2(trackCenterX - width * 0.5f, judgeY - offset - fontSize * 0.5f, width, fontSize);
+            }
+
+            case Element.Combo:
+            {
+                float fontSize = cfg.ComboSize * scale;
+                float width = 400 * scaleX;
+                return new Rect2(trackCenterX - width * 0.5f, cfg.ComboY * scale - fontSize * 0.5f, width, fontSize);
+            }
+
+            case Element.Score:
+            {
+                float top = cfg.ScorePos * scale;
+                return new Rect2(40 * scaleX, top, 260 * scaleX, 40 * scale);
+            }
+
+            case Element.Accuracy:
+            {
+                float top = cfg.ScorePos * scale;
+                float right = cfg.AccRight * scaleX;
+                return new Rect2(viewport.X - right - 320 * scaleX, top, 320 * scaleX, 40 * scale);
+            }
+
+            default:
+                return new Rect2();
+        }
+    }
+}

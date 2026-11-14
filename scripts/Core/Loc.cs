@@ -246,6 +246,9 @@ public static class Loc
         ["hud.top"] = ("顶部距离", "Top Offset"),
         ["hud.applied"] = ("已应用", "Applied"),
         ["hud.noChart"] = ("没有谱面，无法预览", "No charts to preview"),
+        ["hud.snapEnabled"] = ("启用吸附", "Snapping"),
+        ["hud.snapNote"] = ("拖动时自动吸附到屏幕中心、屏幕边缘和其它元素的边缘/中心。吸附距离 8px。",
+            "Drag snaps to screen center, screen edges and other elements' edges/centers within 8 px."),
 
         // 选歌自动回放与预览
         ["select.autoplay"] = ("自动回放", "Autoplay"),

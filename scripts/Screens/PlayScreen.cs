@@ -52,6 +52,18 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前长条判定机制。</summary>
     private HoldMechanics _mechanics = new();
 
+    /// <summary>当前判定集（供 HUD 编辑器读取）。</summary>
+    public JudgeSet JudgeSetRef => _judgeSet;
+
+    /// <summary>轨道绘制区（供 HUD 编辑器读取判定线位置）。</summary>
+    public Control? GetArea() => _area;
+
+    /// <summary>判定线的 Y 坐标（供 HUD 编辑器与吸附使用）。</summary>
+    public float JudgeLineY() => _area?.JudgeLineY() ?? Size.Y * 0.84f;
+
+    /// <summary>轨道中心 X（供 HUD 编辑器与吸附使用）。</summary>
+    public float TrackCenterX() => _area?.TrackCenterX() ?? Size.X * 0.5f;
+
     /// <summary>自动回放（非 null 时为回放模式，输入被忽略、时间由回放驱动）。</summary>
     private Autoplay? _autoplay;
 

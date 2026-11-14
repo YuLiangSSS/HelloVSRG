@@ -25,17 +25,6 @@ public sealed partial class HudEditorScreen : Screen
 {
     public Action? OnBack { get; set; }
 
-    /// <summary>可拖拽的 HUD 元素种类。</summary>
-    private enum Element
-    {
-        JudgeCounter,
-        ErrorBar,
-        JudgeText,
-        Combo,
-        Score,
-        Accuracy,
-    }
-
     private SkinInfo? _skin;
     private HudConfig _config = new();
     private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
@@ -46,7 +35,7 @@ public sealed partial class HudEditorScreen : Screen
     private PlayScreen? _play;
 
     /// <summary>当前选中的元素。</summary>
-    private Element _selected = Element.JudgeCounter;
+    private HudLayout.Element _selected = HudLayout.Element.JudgeCounter;
 
     /// <summary>是否正在拖拽。</summary>
     private bool _dragging;
@@ -58,14 +47,14 @@ public sealed partial class HudEditorScreen : Screen
     private double _statusTimer;
     private VBoxContainer _propBox = null!;
 
-    private static readonly Element[] ElementOrder =
+    private static readonly HudLayout.Element[] ElementOrder =
     {
-        Element.JudgeCounter,
-        Element.ErrorBar,
-        Element.JudgeText,
-        Element.Combo,
-        Element.Score,
-        Element.Accuracy,
+        HudLayout.Element.JudgeCounter,
+        HudLayout.Element.ErrorBar,
+        HudLayout.Element.JudgeText,
+        HudLayout.Element.Combo,
+        HudLayout.Element.Score,
+        HudLayout.Element.Accuracy,
     };
 
     protected override void Build()
@@ -128,7 +117,17 @@ public sealed partial class HudEditorScreen : Screen
         body.AddChild(playHolder);
 
         StartAutoplay(playHolder);
+
+        // 拖拽叠加层：画在回放画面之上，处理点选/拖拽/手柄/吸附
+        _dragLayer = new HudDragLayer();
+        Ui.Fill(_dragLayer);
+        playHolder.AddChild(_dragLayer);
+        _dragLayer.Setup(_play!, _config, _selected);
+        _dragLayer.Select(_selected);
+        _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
     }
+
+    private HudDragLayer _dragLayer = null!;
 
     private void BuildLeftPanel(VBoxContainer box)
     {
@@ -163,23 +162,25 @@ public sealed partial class HudEditorScreen : Screen
         _propBox.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         box.AddChild(_propBox);
 
-        SelectElement(Element.JudgeCounter);
+        SelectElement(HudLayout.Element.JudgeCounter);
     }
 
-    private static string ElementName(Element el) => el switch
+    private static string ElementName(HudLayout.Element el) => el switch
     {
-        Element.JudgeCounter => Ui.T("hud.elCounter"),
-        Element.ErrorBar => Ui.T("hud.elErrorBar"),
-        Element.JudgeText => Ui.T("hud.elJudge"),
-        Element.Combo => Ui.T("hud.elCombo"),
-        Element.Score => Ui.T("hud.elScore"),
-        Element.Accuracy => Ui.T("hud.elAccuracy"),
+        HudLayout.Element.JudgeCounter => Ui.T("hud.elCounter"),
+        HudLayout.Element.ErrorBar => Ui.T("hud.elErrorBar"),
+        HudLayout.Element.JudgeText => Ui.T("hud.elJudge"),
+        HudLayout.Element.Combo => Ui.T("hud.elCombo"),
+        HudLayout.Element.Score => Ui.T("hud.elScore"),
+        HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
         _ => el.ToString(),
     };
 
-    private void SelectElement(Element el)
+    private void SelectElement(HudLayout.Element el)
     {
         _selected = el;
+        // _dragLayer 在 Build 末尾才创建；创建完成后这里同步选中项
+        _dragLayer?.Select(el);
         RebuildProps();
 
         // 高亮选中按钮
@@ -201,9 +202,24 @@ public sealed partial class HudEditorScreen : Screen
             c.QueueFree();
         }
 
+        // 全局：吸附开关（对所有元素生效）
+        var snapBox = new CheckBox
+        {
+            Text = Ui.T("hud.snapEnabled"),
+            ButtonPressed = _dragLayer != null && _dragLayer.SnapEnabled,
+        };
+        snapBox.Toggled += on => { if (_dragLayer != null) _dragLayer.SnapEnabled = on; };
+        _propBox.AddChild(snapBox);
+
+        var snapNote = Ui.MakeLabel(Ui.T("hud.snapNote"), 13, TextDim);
+        snapNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _propBox.AddChild(snapNote);
+
+        _propBox.AddChild(Ui.Spacer(4));
+
         switch (_selected)
         {
-            case Element.JudgeCounter:
+            case HudLayout.Element.JudgeCounter:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowJudgeCounter,
                     v => { _config.ShowJudgeCounter = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.width"), 120, 400,
@@ -218,7 +234,7 @@ public sealed partial class HudEditorScreen : Screen
                     _config.JudgeCounterOpacity, v => { _config.JudgeCounterOpacity = (float)v; Apply(); }));
                 break;
 
-            case Element.ErrorBar:
+            case HudLayout.Element.ErrorBar:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowErrorBar,
                     v => { _config.ShowErrorBar = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.width"), 300, 1400,
@@ -231,7 +247,7 @@ public sealed partial class HudEditorScreen : Screen
                     _config.ErrorBarOpacity, v => { _config.ErrorBarOpacity = (float)v; Apply(); }));
                 break;
 
-            case Element.JudgeText:
+            case HudLayout.Element.JudgeText:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowJudgeText,
                     v => { _config.ShowJudgeText = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.judgeOffset"), 60, 400,
@@ -244,7 +260,7 @@ public sealed partial class HudEditorScreen : Screen
                     _config.JudgePopScale, v => { _config.JudgePopScale = (float)v; Apply(); }));
                 break;
 
-            case Element.Combo:
+            case HudLayout.Element.Combo:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowCombo,
                     v => { _config.ShowCombo = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.comboY"), 100, 700,
@@ -253,14 +269,14 @@ public sealed partial class HudEditorScreen : Screen
                     _config.ComboSize, v => { _config.ComboSize = (int)v; Apply(); }));
                 break;
 
-            case Element.Score:
+            case HudLayout.Element.Score:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowScore,
                     v => { _config.ShowScore = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.top"), 0, 200,
                     _config.ScorePos, v => { _config.ScorePos = (float)v; Apply(); }));
                 break;
 
-            case Element.Accuracy:
+            case HudLayout.Element.Accuracy:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowAccuracy,
                     v => { _config.ShowAccuracy = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.right"), 0, 300,
@@ -382,20 +398,20 @@ public sealed partial class HudEditorScreen : Screen
         bool changed = false;
         switch (_selected)
         {
-            case Element.ErrorBar:
+            case HudLayout.Element.ErrorBar:
                 _config.ErrorBarWidth += dx;
                 changed = true;
                 break;
-            case Element.JudgeCounter:
+            case HudLayout.Element.JudgeCounter:
                 _config.JudgeCounterRight -= dx;
                 _config.JudgeCounterY += dy / 900f;
                 changed = true;
                 break;
-            case Element.JudgeText:
+            case HudLayout.Element.JudgeText:
                 _config.JudgeTextOffset -= dy;
                 changed = true;
                 break;
-            case Element.Combo:
+            case HudLayout.Element.Combo:
                 _config.ComboY += dy;
                 changed = true;
                 break;
