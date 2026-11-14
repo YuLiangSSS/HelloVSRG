@@ -30,6 +30,11 @@ public sealed partial class Game : Control
         Theme = Ui.BuildTheme();
         RenderingServer.SetDefaultClearColor(Ui.Bg);
 
+        // 显式设置窗口标题，去掉编辑器版引擎自动追加的 "(DEBUG)" 后缀。
+        // 那个后缀是引擎构建类型的标识（编辑器版 = debug），跟 C# 的 Debug/Release
+        // 配置无关，但容易让人误以为游戏跑的是 Debug 版。
+        GetWindow().Title = "HelloVSRG";
+
         // 通知层要盖在所有界面之上
         var layer = new CanvasLayer { Layer = 10 };
         AddChild(layer);
