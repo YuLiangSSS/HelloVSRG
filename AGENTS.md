@@ -44,7 +44,7 @@ Skin/                osu 皮肤（同上）
 ## 已知坑
 
 - **垂直同步是性能杀手**：本机开启后掉到约 5FPS，`project.godot` 已设 `window/vsync/vsync_mode=0`，设置默认「无限制」。别改回去。- **改渲染分辨率必须设 `Window.ContentScaleSize`**，只调 `WindowSetSize` 在 stretch 模式下不改变渲染分辨率。
-- **osu 皮肤语义**：`ColourN`/`ColourLightN` 是 1 基且指泳道底色与按键光（不是音符色）；`NoteImageN/NH/NL/NT` = 音符/头/体/尾；列索引默认表 4K=`1221`、5K=`12S21`、7K=`121S121`；`@2x` 优先且逻辑尺寸除以 2。
+- **osu 皮肤语义**：`ColourN`/`ColourLightN` 是 1 基且指泳道底色与按键光（不是音符色）；`NoteImageN/NH/NL/NT` = 音符/头/体/尾，**未配置 NH/NL/NT 时三段全部回退到 NoteImageN**（多数皮肤只配 NoteImageN，长条才会整条同色）；列索引默认表 4K=`1221`、5K=`12S21`、7K=`121S121`；`@2x` 优先且逻辑尺寸除以 2。
 - **截图验证 UI 时必须给场景挂 `Ui.BuildTheme()`**，否则截到的是 Godot 默认主题。
 
 ## 不要提交

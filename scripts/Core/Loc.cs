@@ -83,6 +83,7 @@ public static class Loc
         // 通用
         ["common.back"] = ("← 返回", "← Back"),
         ["common.settings"] = ("设置", "Settings"),
+        ["common.openFolder"] = ("打开文件夹", "Open Folder"),
 
         // 主菜单
         ["menu.subtitle"] = ("纯代码的垂直下落式音游", "a code-only vertical scrolling rhythm game"),
@@ -225,6 +226,7 @@ public static class Loc
         ["notify.skinFailed"] = ("皮肤导入失败：{0}", "Skin import failed: {0}"),
         ["notify.nothing"] = ("没有可导入的文件", "Nothing to import"),
         ["notify.playBlocked"] = ("游玩中无法导入，请先退出游玩", "Can't import while playing — leave the game first"),
+        ["notify.openFolderFailed"] = ("无法打开文件夹：{0}", "Couldn't open folder: {0}"),
 
         // 游玩
         ["play.ready"] = ("准备…", "Ready…"),

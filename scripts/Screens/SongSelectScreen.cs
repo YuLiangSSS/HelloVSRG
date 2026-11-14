@@ -7,7 +7,6 @@ using HelloVSRG.Core;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
-
 /// <summary>选歌界面：左边曲目列表，右边歌曲信息 + 难度列表。</summary>
 public sealed partial class SongSelectScreen : Screen
 {
@@ -68,6 +67,8 @@ public sealed partial class SongSelectScreen : Screen
 
         // 皮肤选择（紧跟在曲库按钮右侧）
         actions.AddChild(MakeSkinPicker());
+
+        actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
@@ -221,6 +222,22 @@ public sealed partial class SongSelectScreen : Screen
         back.SizeFlagsVertical = SizeFlags.ExpandFill;
         back.SizeFlagsStretchRatio = 1f;
         rowActions.AddChild(back);
+    }
+
+    /// <summary>打开游戏所在文件夹，方便玩家查看 Mapset 与 Skin。</summary>
+    private void OnOpenFolderPressed()
+    {
+        // 先确保目录存在，否则文件管理器可能定位不到
+        AppPaths.EnsureDataDirectories();
+
+        string gameRoot = ProjectSettings.GlobalizePath("res://");
+        var err = OS.ShellShowInFileManager(gameRoot);
+        if (err != Error.Ok)
+        {
+            err = OS.ShellOpen(gameRoot);
+            if (err != Error.Ok)
+                Game.Instance?.Notify(Ui.T("notify.openFolderFailed", gameRoot), "error");
+        }
     }
 
     /// <summary>当前选中的谱面路径；没有选中时返回空串。</summary>

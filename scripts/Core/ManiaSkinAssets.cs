@@ -90,12 +90,16 @@ public sealed class ManiaSkinAssets
             string fallback = ManiaSkinConfig.DefaultColumnIndex(keyCount, i);
 
             assets.Note[i] = Sprite(skin, TryGet(assets.Config.NoteImage, i), $"mania-note{fallback}");
+
+            // 长条头/体/尾的回退链与 osu 一致：
+            // 都没配置时全部退回普通音符贴图，保证一条长条的颜色是统一的。
+            // （只配了 NoteImageN、没单独配 NH/NL/NT 的皮肤非常常见）
             assets.NoteHead[i] = Sprite(skin, TryGet(assets.Config.NoteImageH, i), $"mania-note{fallback}H")
                                  ?? assets.Note[i];
-            assets.NoteBody[i] = Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L");
-            // 长条尾：NT → 头部 → 普通音符（lazer 的回退链）
+            assets.NoteBody[i] = Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L")
+                                 ?? assets.Note[i];
             assets.NoteTail[i] = Sprite(skin, TryGet(assets.Config.NoteImageT, i), $"mania-note{fallback}T")
-                                 ?? assets.NoteHead[i];
+                                 ?? assets.Note[i];
 
             assets.KeyUp[i] = Sprite(skin, TryGet(assets.Config.KeyImage, i), $"mania-key{fallback}");
             assets.KeyDown[i] = Sprite(skin, TryGet(assets.Config.KeyImageD, i), $"mania-key{fallback}D")

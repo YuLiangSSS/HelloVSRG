@@ -998,21 +998,25 @@ public sealed partial class PlayScreen : Screen
                     float top = Math.Max(tailY, -20);
                     float bottom = note.Hit ? Math.Min(y, judgeY) : y;
 
+                    // 长条体、头、尾都用同一张图、同样的不透明度，保证整条颜色一致。
+                    // 只有未命中的长条才降低透明度做视觉区分。
+                    float alpha = note.Missed ? 0.35f : 1f;
+
                     if (bottom > top)
                     {
                         var body = skin?.NoteBody[c] ?? skin?.Note[c];
                         if (body != null)
-                            DrawSkinStretched(body, new Rect2(x, top, w, bottom - top), note.Missed ? 0.25f : 0.9f);
+                            DrawSkinStretched(body, new Rect2(x, top, w, bottom - top), alpha);
                         else
                             DrawRect(new Rect2(x + w * 0.18f, top, w * 0.64f, bottom - top),
-                                ColumnColor(c) with { A = note.Missed ? 0.25f : 0.55f });
+                                ColumnColor(c) with { A = alpha });
                     }
 
                     var tail = skin?.NoteTail[c];
                     if (tail != null)
-                        DrawSkinNote(tail, c, x, w, tailY);
-                    else if (!note.Missed)
-                        DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = 0.7f });
+                        DrawSkinNote(tail, c, x, w, tailY, alpha);
+                    else
+                        DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = alpha });
 
                     if (!note.Hit && !note.Missed)
                     {
@@ -1118,7 +1122,7 @@ public sealed partial class PlayScreen : Screen
         /// 画一张皮肤音符：横向铺满列宽，高度 = 纹理高 × (WidthForNoteHeightScale / 纹理宽) × 皮肤缩放。
         /// 与 osu 一致：改列宽只改宽度，改 WidthForNoteHeightScale 才改高度。
         /// </summary>
-        private void DrawSkinNote(SkinTexture texture, int column, float x, float w, float centerY)
+        private void DrawSkinNote(SkinTexture texture, int column, float x, float w, float centerY, float alpha = 1f)
         {
             var skin = _game._skin!;
             // NoteHeightReference() 与 SkinScale() 每帧都会用到，缓存成字段避免重复计算
@@ -1129,7 +1133,9 @@ public sealed partial class PlayScreen : Screen
 
             if (height <= 0.5f) height = 8f;
 
-            DrawTextureRect(texture.Texture, new Rect2(x, centerY - height * 0.5f, w, height), false);
+            var rect = new Rect2(x, centerY - height * 0.5f, w, height);
+            if (alpha >= 0.999f) DrawTextureRect(texture.Texture, rect, false);
+            else DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
         }
 
         /// <summary>皮肤音符高度参考值，进入界面时算一次。</summary>
