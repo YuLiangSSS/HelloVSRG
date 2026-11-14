@@ -190,13 +190,19 @@ public static class SkinLibrary
 
             int extracted = 0;
             int skipped = 0;
+
+            // 先解析 skin.ini 里引用的素材名，自定义命名的图片（如 NoteImage5T: lnBody）
+            // 也必须保留，否则皮肤里引用的图片会被过滤掉。
+            var referenced = CollectReferencedSprites(iniText);
+            GD.Print($"[skin] skin.ini 引用了 {referenced.Count} 个素材");
+
             foreach (var entry in entries)
             {
                 string relative = entry.FullName.Replace('\\', '/').TrimStart('/');
 
-                // 只取游玩界面真正用得到的东西：mania 贴图 + skin.ini。
-                // 其余（UI 按钮、字体、cursor、音效、视频等）一律不落地，省空间也省得混淆。
-                if (!IsGameplayAsset(relative))
+                // 只取游玩界面真正用得到的东西：skin.ini + 被引用的素材 + mania 约定贴图。
+                // 其余（UI 按钮、字体、cursor、音效、视频等）一律不落地。
+                if (!IsGameplayAsset(relative, referenced))
                 {
                     skipped++;
                     continue;
@@ -240,9 +246,13 @@ public static class SkinLibrary
 
     /// <summary>
     /// 判断压缩包里的一个文件要不要落地。只留游玩界面用得到的：
-    /// skin.ini、mania 系列贴图、打击光。字体、UI 元素、cursor、音效、视频全部跳过。
+    /// skin.ini、mania 系列贴图、打击光，**以及 skin.ini 里显式引用的任何素材**。
+    /// 字体、UI 元素、cursor、音效、视频全部跳过。
+    ///
+    /// 注意：皮肤可以用 NoteImage5T: lnBody 这类自定义命名，只按前缀过滤会把它们误删，
+    /// 所以先解析 skin.ini 得到引用集合，命中集合的一律保留。
     /// </summary>
-    private static bool IsGameplayAsset(string relativePath)
+    private static bool IsGameplayAsset(string relativePath, HashSet<string> referenced)
     {
         string name = Path.GetFileName(relativePath);
         if (name.Length == 0) return false;
@@ -253,17 +263,25 @@ public static class SkinLibrary
 
         if (name.Equals("skin.ini", StringComparison.OrdinalIgnoreCase)) return true;
 
-        // 打击音：osu 约定是 *-hitnormal / *-hitclap 这类
-        if (ext is ".wav" or ".ogg" or ".mp3")
-            return name.Contains("hitnormal", StringComparison.OrdinalIgnoreCase);
-
-        // 去掉 @2x 与动画帧后缀，拿到基础名再判断前缀
-        string baseName = name[..^ext.Length].ToLowerInvariant();
-        baseName = baseName.Replace("@2x", "");
+        // 去掉扩展名，并同时算出「去掉 @2x / 动画帧后缀」的基础名
+        string stem = name[..^ext.Length].ToLowerInvariant();
+        string baseName = stem.Replace("@2x", "");
         int dash = baseName.LastIndexOf('-');
         if (dash > 0 && int.TryParse(baseName[(dash + 1)..], out _))
             baseName = baseName[..dash];
 
+        // 1) skin.ini 里显式引用的，优先保留（含 @2x 与动画帧）
+        if (referenced.Contains(stem) || referenced.Contains(baseName)
+            || referenced.Contains(name.ToLowerInvariant()))
+        {
+            return true;
+        }
+
+        // 2) 打击音：osu 约定是 *-hitnormal 这类
+        if (ext is ".wav" or ".ogg" or ".mp3")
+            return name.Contains("hitnormal", StringComparison.OrdinalIgnoreCase);
+
+        // 3) 约定命名的 mania 素材
         foreach (var prefix in GameplaySpritePrefixes)
         {
             if (baseName.StartsWith(prefix, StringComparison.Ordinal)) return true;
@@ -271,6 +289,57 @@ public static class SkinLibrary
 
         return false;
     }
+
+    /// <summary>
+    /// 从 skin.ini 里收集所有被引用的素材名（小写、不含扩展名）。
+    /// 覆盖 NoteImage* / KeyImage* / Hit* / Stage* / Lighting* / WarningArrow 等字段。
+    /// </summary>
+    private static HashSet<string> CollectReferencedSprites(string iniText)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (iniText.Length == 0) return set;
+
+        foreach (var raw in iniText.Split('\n'))
+        {
+            var line = raw.Trim().TrimEnd('\r');
+            if (line.Length == 0 || line.StartsWith("//")) continue;
+
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+
+            string key = line[..colon].Trim();
+            if (!IsSpriteKey(key)) continue;
+
+            string value = line[(colon + 1)..].Trim();
+            foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string name = part.Trim().ToLowerInvariant();
+                if (name.Length == 0) continue;
+
+                // 纯数字是坐标/尺寸，不是素材名
+                if (float.TryParse(name, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out _)) continue;
+
+                // 去掉可能的扩展名
+                int dot = name.LastIndexOf('.');
+                if (dot > 0) name = name[..dot];
+
+                set.Add(name);
+            }
+        }
+
+        return set;
+    }
+
+    /// <summary>这些字段的值是素材文件名。</summary>
+    private static bool IsSpriteKey(string key)
+        => key.StartsWith("NoteImage", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("KeyImage", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("Hit", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("Stage", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("Lighting", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("WarningArrow", StringComparison.OrdinalIgnoreCase)
+           || key.StartsWith("ComboPrefix", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>清空目录内容（保留目录本身）。</summary>
     private static void ClearDirectory(string folder)
@@ -411,6 +480,10 @@ public static class SkinLibrary
             var image = Image.LoadFromFile(path);
             if (image == null) return null;
 
+            // GPU 纹理尺寸有上限（常见 8192/16384）。皮肤里存在 128x40000 这种
+            // 超长条贴图，直接上传会失败并连带整帧渲染报错，所以超限时等比缩小。
+            image = ImageUtil.ClampToMaxSize(image);
+
             var texture = ImageTexture.CreateFromImage(image);
             TextureCache[path] = texture;
             return texture;
@@ -421,4 +494,5 @@ public static class SkinLibrary
             return null;
         }
     }
+
 }

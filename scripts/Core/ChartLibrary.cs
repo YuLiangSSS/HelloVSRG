@@ -154,6 +154,10 @@ public static class ChartLibrary
         {
             var image = Image.LoadFromFile(path);
             if (image == null) return null;
+
+            // 背景图也可能超尺寸，超了就缩（否则纹理创建失败会连带渲染报错）
+            image = ImageUtil.ClampToMaxSize(image);
+
             return ImageTexture.CreateFromImage(image);
         }
         catch (Exception e)
