@@ -400,19 +400,25 @@ public sealed partial class PlayScreen : Screen
     /// <summary>是否已有有效的音频时钟基准。</summary>
     private bool _audioClockValid;
 
-    /// <summary>允许的最大外推量（毫秒）。超出说明音频真的卡了，直接重新对齐。</summary>
-    private const double MaxExtrapolationMs = 80;
 
-    /// <summary>外推速率上限：避免两帧之间抖动被放大成 2 倍速。</summary>
+    /// <summary>限速：单帧最大推进倍率，避免追帧时视觉上突然加速。</summary>
     private const double MaxRate = 1.5;
 
+    /// <summary>平滑追赶速率：每秒最多把误差修正多少（1/s）。</summary>
+    private const double CorrectionRate = 4.0;
+
     /// <summary>
-    /// 用单调时钟填补音频位置的空档。
-    /// 音频位置每变一次就重新校准基准，因此不会长期漂移。
+    /// 把「按缓冲区台阶跳变」的音频位置，平滑成逐帧均匀推进的歌曲时间。
+    ///
+    /// 核心思路：音频位置只用来**校准**，不用来直接驱动画面。
+    /// 画面的时间轴由单调时钟匀速推进，再以有限速率向音频位置收敛。
+    /// 早期版本在音频一变时就直接赋值 raw，导致每约 10ms 一次的突变，
+    /// 音符每帧位移在 4px 与 23px 之间乱跳，观感就是一顿一顿。
     /// </summary>
     private double SmoothAudioTime(double raw, double delta)
     {
         double now = Time.GetTicksUsec() / 1_000_000.0;
+        double frameMs = delta * 1000.0;
 
         if (!_audioClockValid)
         {
@@ -423,33 +429,34 @@ public sealed partial class PlayScreen : Screen
             return raw;
         }
 
-        // 音频位置前进（或回退）了就重新校准：以音频为准，消除累积误差
-        if (Math.Abs(raw - _audioClockRaw) > 0.0001)
+        _audioClockRaw = raw;
+
+        // 时间轴自身匀速推进（这是画面的主要驱动，保证逐帧均匀）
+        double advance = frameMs;
+
+        // 与音频位置的偏差：正值表示画面落后了，需要多推进一点追上
+        double error = raw - (_smoothSongTime + advance);
+
+        // 偏差过大（换歌、暂停恢复、卡顿）时直接对齐，避免长时间追赶
+        if (Math.Abs(error) > 250)
         {
-            _audioClockRaw = raw;
-            _audioClockStamp = now;
             _smoothSongTime = raw;
+            _audioClockStamp = now;
             return raw;
         }
 
-        // 音频位置没变：按真实流逝时间外推
-        double elapsedMs = (now - _audioClockStamp) * 1000.0;
-        if (elapsedMs < 0 || elapsedMs > MaxExtrapolationMs)
-        {
-            // 卡太久或时钟异常，直接跟随音频，别让画面跑飞
-            _audioClockStamp = now;
-            _smoothSongTime = raw;
-            return raw;
-        }
+        // 用有限速率修正误差：每秒最多修 CorrectionRate 倍的偏差，
+        // 这样音频的台阶式跳变会被摊平到后续若干帧里。
+        double correction = error * Math.Min(1.0, CorrectionRate * delta);
 
-        double predicted = _audioClockRaw + Math.Min(elapsedMs, MaxExtrapolationMs);
-
-        // 限速：单帧推进不超过 MaxRate 倍的真实时间，避免追帧时视觉上突然加速
-        double maxStep = delta * 1000.0 * MaxRate;
-        double step = predicted - _smoothSongTime;
+        // 再限制单帧总量，避免视觉上突然加速
+        double maxStep = frameMs * MaxRate;
+        double step = advance + correction;
         if (step > maxStep) step = maxStep;
+        if (step < 0) step = 0;
 
         _smoothSongTime += step;
+        _audioClockStamp = now;
         return _smoothSongTime;
     }
 
