@@ -12,6 +12,48 @@ public sealed class SkinTexture
     /// <summary>@2x 图为 2（逻辑尺寸 = 像素尺寸 / 2），普通图为 1。</summary>
     public float ScaleAdjust = 1f;
 
+    private bool? _fullyTransparent;
+
+    /// <summary>
+    /// 贴图是否全透明（皮肤里常见的空占位图）。
+    /// 首次访问时采样检测一次并缓存，判定图每帧都会用到。
+    /// </summary>
+    public bool IsFullyTransparent
+    {
+        get
+        {
+            if (_fullyTransparent.HasValue) return _fullyTransparent.Value;
+
+            bool result = false;
+            try
+            {
+                var image = Texture.GetImage();
+                if (image != null)
+                {
+                    // 粗采样：按网格取点，任何一个不透明就认为有内容
+                    result = true;
+                    int stepX = Math.Max(1, image.GetWidth() / 16);
+                    int stepY = Math.Max(1, image.GetHeight() / 16);
+
+                    for (int y = 0; y < image.GetHeight() && result; y += stepY)
+                    {
+                        for (int x = 0; x < image.GetWidth(); x += stepX)
+                        {
+                            if (image.GetPixel(x, y).A > 0.02f) { result = false; break; }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                result = false;
+            }
+
+            _fullyTransparent = result;
+            return result;
+        }
+    }
+
     /// <summary>osu 语义下的逻辑尺寸（@2x 已除以 2）。</summary>
     public Vector2 DisplaySize => Texture.GetSize() / ScaleAdjust;
 

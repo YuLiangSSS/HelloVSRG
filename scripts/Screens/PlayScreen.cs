@@ -163,6 +163,23 @@ public sealed partial class PlayScreen : Screen
         // 缓存按键名与皮肤尺寸，避免每帧计算
         _area.RefreshKeyLabels();
         _area.RefreshSkinMetrics();
+
+        // 等布局稳定后再按 ScorePosition / ComboPosition 定位 HUD 元素
+        CallDeferred(nameof(RepositionHud));
+    }
+
+    /// <summary>按当前画布尺寸与皮肤参数重新摆正 HUD 元素。</summary>
+    private void RepositionHud()
+    {
+        RepositionCombo();
+        RepositionReadyLabel();
+        if (_judgeSprite is { Visible: true } && _skin is { HasKeyModeConfig: true })
+            UpdateJudgeSprite(_lastJudge);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized) CallDeferred(nameof(RepositionHud));
     }
 
     private void BuildHud()
@@ -200,9 +217,8 @@ public sealed partial class PlayScreen : Screen
         // 中央连击与判定
         _comboLabel = Ui.MakeLabel("", 60, Colors.White);
         _comboLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _comboLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _comboLabel.Position = new Vector2(-200, 100);
-        _comboLabel.CustomMinimumSize = new Vector2(400, 0);
+        _comboLabel.SetAnchorsPreset(LayoutPreset.TopLeft);
+        _comboLabel.CustomMinimumSize = Vector2.Zero;
         hud.AddChild(_comboLabel);
 
         _judgeLabel = Ui.MakeLabel("", 30, Accent);
@@ -212,23 +228,23 @@ public sealed partial class PlayScreen : Screen
         _judgeLabel.CustomMinimumSize = new Vector2(400, 0);
         hud.AddChild(_judgeLabel);
 
-        // 皮肤判定图叠在文字位置
+        // 皮肤判定图：位置由 skin.ini 的 ScorePosition 决定（480 坐标系里距顶部的 Y），
+        // 没有皮肤时退回内置的居中偏上位置。
         _judgeSprite = new TextureRect
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = MouseFilterEnum.Ignore,
             Visible = false,
+            CustomMinimumSize = Vector2.Zero,
         };
-        _judgeSprite.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _judgeSprite.Position = new Vector2(200, 200);
+        _judgeSprite.SetAnchorsPreset(LayoutPreset.TopLeft);
         hud.AddChild(_judgeSprite);
 
         _readyLabel = Ui.MakeLabel("", 34, Colors.White);
         _readyLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _readyLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _readyLabel.Position = new Vector2(-200, 250);
-        _readyLabel.CustomMinimumSize = new Vector2(400, 0);
+        _readyLabel.SetAnchorsPreset(LayoutPreset.TopLeft);
+        _readyLabel.CustomMinimumSize = Vector2.Zero;
         hud.AddChild(_readyLabel);
     }
 
@@ -538,7 +554,12 @@ public sealed partial class PlayScreen : Screen
         UpdateJudgeSprite(judge);
     }
 
-    /// <summary>判定图（mania-hit300g / 300 / 200 / 100 / 0）。</summary>
+    /// <summary>
+    /// 判定图（mania-hit300g / 300 / 200 / 100 / 0）。
+    ///
+    /// 位置按 osu 的 ScorePosition：它是 480 高坐标系里距顶部的 Y，判定图以此为中心。
+    /// 没有皮肤时退回内置的居中偏上位置。
+    /// </summary>
     private void UpdateJudgeSprite(Judgement judge)
     {
         if (_judgeSprite == null) return;
@@ -547,6 +568,14 @@ public sealed partial class PlayScreen : Screen
             ? _skin.Judgement[JudgeSpriteIndex(judge)]
             : null;
 
+        // 有些皮肤会放全透明的空判定图当占位，这种要当作没有，否则判定没反馈
+        if (texture != null && texture.IsFullyTransparent)
+        {
+            _judgeSprite.Visible = false;
+            _judgeLabel.Visible = true;
+            return;
+        }
+
         if (texture == null)
         {
             _judgeSprite.Visible = false;
@@ -554,22 +583,49 @@ public sealed partial class PlayScreen : Screen
             return;
         }
 
+        var anchor = JudgeAnchorPoint(texture);
         _judgeSprite.Texture = texture.Texture;
         _judgeSprite.Visible = true;
         // 判定图按纹理原始逻辑尺寸画，不做拉伸（osu 行为）
         _judgeSprite.Size = texture.DisplaySize;
         _judgeSprite.PivotOffset = texture.DisplaySize / 2;
-        _judgeSprite.Position = new Vector2(-texture.DisplaySize.X / 2, -texture.DisplaySize.Y / 2);
+        // 以 ScorePosition 指定的点为中心放置
+        _judgeSprite.Position = anchor - texture.DisplaySize / 2;
         _judgeSprite.Modulate = Colors.White;
 
         // 有了贴图就不再画文字，避免重叠
         _judgeLabel.Visible = false;
     }
 
+    /// <summary>
+    /// 判定图的中心点。ScorePosition 基于 480 高的 playfield，这里换算到画布坐标。
+    /// </summary>
+    private Vector2 JudgeAnchorPoint(SkinTexture texture)
+    {
+        var skin = _skin;
+        var viewport = GetViewportRect().Size;
+
+        if (skin is not { HasKeyModeConfig: true })
+        {
+            // 内置布局：水平居中，垂直略偏上
+            return new Vector2(viewport.X * 0.5f, viewport.Y * 0.36f);
+        }
+
+        // ScorePosition 是 480 坐标系里距顶部的 Y
+        float scale = viewport.Y / ManiaSkinAssets.LogicalHeight;
+        float y = Mathf.Clamp(skin.Config.ScorePosition, 0f, ManiaSkinAssets.LogicalHeight) * scale;
+
+        // 横向：与轨道同一中心（osu 的判定图在 stage 正中）
+        var area = _area;
+        float centerX = viewport.X * 0.5f;
+        if (area != null) centerX = area.TrackCenterX();
+
+        return new Vector2(centerX, y);
+    }
+
     private static int JudgeSpriteIndex(Judgement judge) => judge switch
     {
-        Judgement.Perfect => 0,
-        Judgement.Great => 1,
+        Judgement.Perfect => 0,        Judgement.Great => 1,
         Judgement.Good => 2,
         _ => 4,
     };
@@ -633,6 +689,8 @@ public sealed partial class PlayScreen : Screen
                 _comboAccent = accent;
                 _comboLabel.AddThemeColorOverride("font_color", accent ? Accent : Colors.White);
             }
+
+            RepositionCombo();
         }
 
         // 准确率显示到小数点后两位，同一数值不重复赋值
@@ -643,6 +701,50 @@ public sealed partial class PlayScreen : Screen
             _shownAccuracy = accKey;
             _accuracyLabel.Text = $"{acc * 100:0.00}%";
         }
+    }
+
+    /// <summary>
+    /// 「准备…」/「GO!」提示的位置：放在判定线上方一点，不跟 ComboPosition / ScorePosition 打架。
+    /// </summary>
+    private void RepositionReadyLabel()
+    {
+        if (_readyLabel == null) return;
+
+        var viewport = GetViewportRect();
+        float centerX = _area?.TrackCenterX() ?? viewport.Size.X * 0.5f;
+        float judgeY = _area?.JudgeLineY() ?? viewport.Size.Y * 0.84f;
+
+        const float anchorWidth = 400f;
+        _readyLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 130f);
+        _readyLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
+    }
+
+    /// <summary>
+    /// 连击数位置：有皮肤的 ComboPosition 就按它定位（480 坐标系距顶部），
+    /// 否则用内置的居中偏上位置。
+    /// </summary>
+    private void RepositionCombo()
+    {
+        if (_comboLabel == null) return;
+
+        var viewport = GetViewportRect().Size;
+        float centerX = _area?.TrackCenterX() ?? viewport.X * 0.5f;
+
+        float y;
+        if (_skin is { HasKeyModeConfig: true })
+        {
+            float scale = viewport.Y / ManiaSkinAssets.LogicalHeight;
+            y = Mathf.Clamp(_skin.Config.ComboPosition, 0f, ManiaSkinAssets.LogicalHeight) * scale;
+        }
+        else
+        {
+            y = viewport.Y * 0.22f;
+        }
+
+        // Label 的宽度随文字变化，用固定的居中锚点
+        const float anchorWidth = 400f;
+        _comboLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, y - 40f);
+        _comboLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
     }
 
     private int _shownScore = -1;
@@ -933,8 +1035,17 @@ public sealed partial class PlayScreen : Screen
                 : PlayWidth / Math.Max(1, _game._keyCount);
         }
 
-        /// <summary>
-        /// 皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
+        /// <summary>轨道区水平中心（画布坐标），判定图与组合数用它对齐。</summary>
+        public float TrackCenterX()
+        {
+            EnsureLayout();
+            return _tracksLeft + _tracksWidth * 0.5f;
+        }
+
+        /// <summary>判定线的 Y 坐标（画布坐标）。</summary>
+        public float JudgeLineY() => JudgeY;
+
+        /// <summary>皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
         /// 我们的画布更高，所以按判定线高度 / 480 整体等比缩放一次。
         /// </summary>
         private float SkinScale() => JudgeY / ManiaSkinAssets.LogicalHeight;
