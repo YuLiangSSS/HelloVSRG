@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace HelloVSRG.Core;
 
@@ -107,8 +108,18 @@ public static class Settings
     {
         ChartOffsets.Clear();
 
+        // 先把内存重置成默认值：读档失败时不能残留上一次的旧值，
+        // 否则退出时的兜底保存会把旧值写回磁盘，把用户的设置冲掉。
+        ResetToDefaults();
+
         var config = new ConfigFile();
-        if (config.Load(Path) != Error.Ok) return;
+        if (config.Load(Path) != Error.Ok)
+        {
+            // 读不出来的话先备份一份，再退回默认值，避免下次保存把原文件彻底盖掉
+            BackupCorruptFile();
+            GD.PushWarning($"设置读取失败，已备份并改用默认值：{Path}");
+            return;
+        }
 
         var res = config.GetValue(Section, "resolution", DefaultResolution);
         if (res.VariantType == Variant.Type.Vector2I) _resolution = (Vector2I)res;
@@ -135,10 +146,50 @@ public static class Settings
                     ChartOffsets[key] = Math.Clamp((double)value, MinOffsetMs, MaxOffsetMs);
             }
         }
+
+        // 刚读完档视为「没有未保存改动」，否则退出时会白写一次
+        _modified = false;
+    }
+
+    /// <summary>把读不出来的存档备份成 .bak，别让下一次保存直接覆盖掉原文件。</summary>
+    private static void BackupCorruptFile()
+    {
+        try
+        {
+            string abs = ProjectSettings.GlobalizePath(Path);
+            if (!File.Exists(abs)) return;
+
+            string backup = abs + ".bak";
+            File.Copy(abs, backup, true);
+            GD.PushWarning($"已备份损坏的设置文件到 {backup}");
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"备份设置文件失败：{e.Message}");
+        }
+    }
+
+    /// <summary>把内存状态重置为出厂默认值。</summary>
+    private static void ResetToDefaults()
+    {
+        _resolution = DefaultResolution;
+        _fullscreen = false;
+        _language = Loc.ZhCn;
+        _scrollMs = 700;
+        _globalOffsetMs = 0;
+        _offsetAffectsGlobal = false;
+        _skinId = SkinLibrary.DefaultId;
+        _frameMode = FrameMode.Unlimited;
+        _frameLimit = 240;
+        ChartOffsets.Clear();
     }
 
     public static void Save()
     {
+        // 落盘前先合并磁盘上已有的谱面偏移：
+        // 多个实例（或旧版本写过的值）不会因为一方不认识的 key 被整体覆盖。
+        MergeChartOffsetsFromDisk();
+
         var config = new ConfigFile();
         config.SetValue(Section, "resolution", _resolution);
         config.SetValue(Section, "fullscreen", _fullscreen);
@@ -157,12 +208,59 @@ public static class Settings
         if (err != Error.Ok) GD.PushWarning($"设置保存失败：{err}");
     }
 
+    /// <summary>
+    /// 把磁盘上已存在、但内存里没有的谱面偏移补进来。
+    /// 这样即使某次 Save 发生在 Load 之前，也不会把已有记录清空。
+    /// </summary>
+    private static void MergeChartOffsetsFromDisk()
+    {
+        // 只在不覆盖内存值的前提下补缺失项
+        var disk = new ConfigFile();
+        if (disk.Load(Path) != Error.Ok) return;
+        if (!disk.HasSection(PerChartSection)) return;
+
+        foreach (var key in disk.GetSectionKeys(PerChartSection))
+        {
+            if (ChartOffsets.ContainsKey(key)) continue;
+            var value = disk.GetValue(PerChartSection, key, 0.0);
+            if (value.VariantType is Variant.Type.Float or Variant.Type.Int)
+                ChartOffsets[key] = Math.Clamp((double)value, MinOffsetMs, MaxOffsetMs);
+        }
+    }
+
+    /// <summary>
+    /// 退出时兜底保存。
+    ///
+    /// 只在本次会话确实改过设置时才写回：否则一个没动过设置的实例退出时
+    /// 会用自己内存里的旧值覆盖另一个实例刚存的新值（多开或编辑器预览时很常见）。
+    /// </summary>
+    public static void FlushOnExit()
+    {
+        if (!_modified) return;
+
+        try
+        {
+            Save();
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"退出时保存设置失败：{e.Message}");
+        }
+    }
+
+    /// <summary>本次会话是否改过设置。</summary>
+    private static bool _modified;
+
+    /// <summary>标记有改动。所有 Set* 方法都会调它。</summary>
+    private static void MarkModified() => _modified = true;
+
     // ---------- 显示 ----------
 
     public static void SetResolution(Vector2I resolution)
     {
         _resolution = resolution;
         ApplyDisplay();
+        MarkModified();
         Save();
     }
 
@@ -170,6 +268,7 @@ public static class Settings
     {
         _fullscreen = fullscreen;
         ApplyDisplay();
+        MarkModified();
         Save();
     }
 
@@ -177,6 +276,7 @@ public static class Settings
     {
         _language = language == Loc.En ? Loc.En : Loc.ZhCn;
         Loc.SetLanguage(_language);
+        MarkModified();
         Save();
     }
 
@@ -185,24 +285,27 @@ public static class Settings
     public static void SetScrollMs(double scrollMs)
     {
         _scrollMs = Math.Clamp(scrollMs, MinScrollMs, MaxScrollMs);
+        MarkModified();
         Save();
     }
-
     public static void SetGlobalOffsetMs(double offsetMs)
     {
         _globalOffsetMs = Math.Clamp(offsetMs, MinOffsetMs, MaxOffsetMs);
+        MarkModified();
         Save();
     }
 
     public static void SetOffsetAffectsGlobal(bool value)
     {
         _offsetAffectsGlobal = value;
+        MarkModified();
         Save();
     }
 
     public static void SetSkinId(string id)
     {
         _skinId = id ?? SkinLibrary.DefaultId;
+        MarkModified();
         Save();
     }
 
@@ -212,6 +315,7 @@ public static class Settings
     {
         _frameMode = mode;
         ApplyFrameRate();
+        MarkModified();
         Save();
     }
 
@@ -219,6 +323,7 @@ public static class Settings
     {
         _frameLimit = Math.Clamp(limit, 30, 480);
         if (_frameMode == FrameMode.Limited) ApplyFrameRate();
+        MarkModified();
         Save();
     }
 
@@ -287,12 +392,15 @@ public static class Settings
         offsetMs = Math.Clamp(offsetMs, MinOffsetMs, MaxOffsetMs);
         if (Math.Abs(offsetMs) < 0.001) ChartOffsets.Remove(chartPath);
         else ChartOffsets[chartPath] = offsetMs;
+        MarkModified();
         Save();
     }
 
     public static void ClearChartOffset(string chartPath)
     {
-        if (ChartOffsets.Remove(chartPath)) Save();
+        if (!ChartOffsets.Remove(chartPath)) return;
+        MarkModified();
+        Save();
     }
 
     /// <summary>谱面最终生效的偏移 = 全局 + 谱面。</summary>

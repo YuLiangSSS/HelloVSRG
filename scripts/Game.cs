@@ -43,6 +43,10 @@ public sealed partial class Game : Control
 
     public override void _ExitTree()
     {
+        // 退出时兜底存一次设置，避免最后几步改动没落盘
+        Settings.FlushOnExit();
+        KeyBindings.Save();
+
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;
     }

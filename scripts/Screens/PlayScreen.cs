@@ -367,12 +367,86 @@ public sealed partial class PlayScreen : Screen
             // 减去输出延迟，让判定对齐「听到的声音」而不是混音器进度
             double latency = AudioServer.GetOutputLatency() * 1000.0;
             // 再叠加音频偏移：正偏移时音符整体延后，等价于把「歌曲时间」往回拨。
-            _songTime = _audio.GetPlaybackPosition() * 1000.0 - latency - _offsetMs;
+            double raw = _audio.GetPlaybackPosition() * 1000.0 - latency - _offsetMs;
+
+            _songTime = SmoothAudioTime(raw, delta);
         }
         else
         {
             _songTime += delta * 1000.0;
+            _audioClockValid = false;
         }
+    }
+
+    // ---------- 音频时钟平滑 ----------
+    //
+    // GetPlaybackPosition() 是按音频缓冲区粒度更新的（实测约 75% 的帧值完全不变，
+    // 其余帧一下跳 8~12ms）。直接拿它算音符位置，画面就会一顿一顿地走。
+    // 这里用系统高精度时钟把两次音频更新之间的时间补平，判定仍以音频为准。
+
+    /// <summary>平滑后呈递给绘制的歌曲时间（毫秒）。</summary>
+    private double _smoothSongTime;
+
+    /// <summary>上一次校准用的音频原始时间。</summary>
+    private double _audioClockRaw;
+
+    /// <summary>上一次校准时刻（秒，单调时钟）。</summary>
+    private double _audioClockStamp;
+
+    /// <summary>是否已有有效的音频时钟基准。</summary>
+    private bool _audioClockValid;
+
+    /// <summary>允许的最大外推量（毫秒）。超出说明音频真的卡了，直接重新对齐。</summary>
+    private const double MaxExtrapolationMs = 80;
+
+    /// <summary>外推速率上限：避免两帧之间抖动被放大成 2 倍速。</summary>
+    private const double MaxRate = 1.5;
+
+    /// <summary>
+    /// 用单调时钟填补音频位置的空档。
+    /// 音频位置每变一次就重新校准基准，因此不会长期漂移。
+    /// </summary>
+    private double SmoothAudioTime(double raw, double delta)
+    {
+        double now = Time.GetTicksUsec() / 1_000_000.0;
+
+        if (!_audioClockValid)
+        {
+            _audioClockValid = true;
+            _audioClockRaw = raw;
+            _audioClockStamp = now;
+            _smoothSongTime = raw;
+            return raw;
+        }
+
+        // 音频位置前进（或回退）了就重新校准：以音频为准，消除累积误差
+        if (Math.Abs(raw - _audioClockRaw) > 0.0001)
+        {
+            _audioClockRaw = raw;
+            _audioClockStamp = now;
+            _smoothSongTime = raw;
+            return raw;
+        }
+
+        // 音频位置没变：按真实流逝时间外推
+        double elapsedMs = (now - _audioClockStamp) * 1000.0;
+        if (elapsedMs < 0 || elapsedMs > MaxExtrapolationMs)
+        {
+            // 卡太久或时钟异常，直接跟随音频，别让画面跑飞
+            _audioClockStamp = now;
+            _smoothSongTime = raw;
+            return raw;
+        }
+
+        double predicted = _audioClockRaw + Math.Min(elapsedMs, MaxExtrapolationMs);
+
+        // 限速：单帧推进不超过 MaxRate 倍的真实时间，避免追帧时视觉上突然加速
+        double maxStep = delta * 1000.0 * MaxRate;
+        double step = predicted - _smoothSongTime;
+        if (step > maxStep) step = maxStep;
+
+        _smoothSongTime += step;
+        return _smoothSongTime;
     }
 
     // ---------- 手感调整（快捷键） ----------
