@@ -94,8 +94,48 @@ public static class Settings
     /// <summary>可选的帧率上限。</summary>
     public static readonly int[] FrameLimits = { 60, 75, 90, 120, 144, 165, 240 };
 
-    private static FrameMode _frameMode = FrameMode.Unlimited;
-    private static int _frameLimit = 240;
+    /// <summary>显示器当前刷新率（取整）。</summary>
+    public static int ScreenRefreshRate()
+    {
+        double rate = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
+        if (rate < 20 || rate > 500) rate = 60;
+        return Mathf.RoundToInt((float)rate);
+    }
+
+    /// <summary>把帧率限制到显示器刷新率，避免无意义地渲染上千帧。</summary>
+    public static void MatchScreenRefreshRate()
+    {
+        _frameMode = FrameMode.Limited;
+        _frameLimit = ScreenRefreshRate();
+        ApplyFrameRate();
+        MarkModified();
+        Save();
+    }
+
+    private static FrameMode _frameMode = FrameMode.Limited;
+
+    /// <summary>默认锁到 165（常见高刷）；首次启动会用显示器实际刷新率覆盖。</summary>
+    private static int _frameLimit = 165;
+
+    /// <summary>是否已经按显示器刷新率初始化过默认帧率。</summary>
+    private static bool _frameLimitInitialized;
+
+    // ---------- 音量（0~1 线性值） ----------
+
+    private static float _volumeMaster = 0.8f;
+    private static float _volumeMusic = 0.8f;
+    private static float _volumeSfx = 0.8f;
+    private static float _volumeHitSound = 0.8f;
+
+    /// <summary>主音量（全局）。</summary>
+    public static float VolumeMaster => _volumeMaster;
+
+    public static float VolumeMusic => _volumeMusic;
+
+    public static float VolumeSfx => _volumeSfx;
+
+    /// <summary>打击音音量。</summary>
+    public static float VolumeHitSound => _volumeHitSound;
 
     public static FrameMode FrameRateMode => _frameMode;
 
@@ -113,11 +153,17 @@ public static class Settings
         ResetToDefaults();
 
         var config = new ConfigFile();
-        if (config.Load(Path) != Error.Ok)
+        var err = config.Load(Path);
+        if (err != Error.Ok)
         {
-            // 读不出来的话先备份一份，再退回默认值，避免下次保存把原文件彻底盖掉
-            BackupCorruptFile();
-            GD.PushWarning($"设置读取失败，已备份并改用默认值：{Path}");
+            // 首次启动时文件本来就不存在，这不算错误，静默用默认值即可。
+            // 只有「文件存在但读不出来」才算损坏，那时先备份再退回默认值。
+            if (File.Exists(ProjectSettings.GlobalizePath(Path)))
+            {
+                BackupCorruptFile();
+                GD.PushWarning($"设置读取失败，已备份并改用默认值：{Path}");
+            }
+
             return;
         }
 
@@ -130,9 +176,18 @@ public static class Settings
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
 
-        int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Unlimited);
-        _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Unlimited;
-        _frameLimit = Math.Clamp((int)config.GetValue(Section, "frame_limit", 240), 30, 480);
+        int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
+        _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
+        _frameLimit = Math.Clamp((int)config.GetValue(Section, "frame_limit", 165), 30, 480);
+
+        // 老存档（或首次启动）没有匹配过刷新率时，自动对齐显示器，
+        // 避免默认停在「无限制」把 GPU 跑满引出微抖动。
+        _frameLimitInitialized = (bool)config.GetValue(Section, "frame_limit_initialized", false);
+
+        _volumeMaster = ReadVolume(config, "volume_master", 0.8f);
+        _volumeMusic = ReadVolume(config, "volume_music", 0.8f);
+        _volumeSfx = ReadVolume(config, "volume_sfx", 0.8f);
+        _volumeHitSound = ReadVolume(config, "volume_hit", 0.8f);
 
         string locale = (string)config.GetValue(Section, "language", Loc.ZhCn);
         _language = locale == Loc.En ? Loc.En : Loc.ZhCn;
@@ -179,8 +234,13 @@ public static class Settings
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _skinId = SkinLibrary.DefaultId;
-        _frameMode = FrameMode.Unlimited;
-        _frameLimit = 240;
+        _frameMode = FrameMode.Limited;
+        _frameLimit = 165;
+        _frameLimitInitialized = false;
+        _volumeMaster = 0.8f;
+        _volumeMusic = 0.8f;
+        _volumeSfx = 0.8f;
+        _volumeHitSound = 0.8f;
         ChartOffsets.Clear();
     }
 
@@ -200,6 +260,11 @@ public static class Settings
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "frame_mode", (int)_frameMode);
         config.SetValue(Section, "frame_limit", _frameLimit);
+        config.SetValue(Section, "frame_limit_initialized", _frameLimitInitialized);
+        config.SetValue(Section, "volume_master", _volumeMaster);
+        config.SetValue(Section, "volume_music", _volumeMusic);
+        config.SetValue(Section, "volume_sfx", _volumeSfx);
+        config.SetValue(Section, "volume_hit", _volumeHitSound);
 
         foreach (var pair in ChartOffsets)
             config.SetValue(PerChartSection, pair.Key, pair.Value);
@@ -309,6 +374,42 @@ public static class Settings
         Save();
     }
 
+    // ---------- 音量 ----------
+
+    public static void SetVolumeMaster(float value) => SetVolumeInternal(ref _volumeMaster, value, AudioBuses.Master);
+
+    public static void SetVolumeMusic(float value) => SetVolumeInternal(ref _volumeMusic, value, AudioBuses.Music);
+
+    public static void SetVolumeSfx(float value) => SetVolumeInternal(ref _volumeSfx, value, AudioBuses.Sfx);
+
+    public static void SetVolumeHitSound(float value) => SetVolumeInternal(ref _volumeHitSound, value, AudioBuses.HitSound);
+
+    private static void SetVolumeInternal(ref float field, float value, string bus)
+    {
+        field = Math.Clamp(value, 0f, 1f);
+        AudioBuses.SetVolume(bus, field);
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>把所有音量应用到音频总线上（启动时调用一次）。</summary>
+    public static void ApplyVolumes()
+    {
+        AudioBuses.EnsureCreated();
+        AudioBuses.SetVolume(AudioBuses.Master, _volumeMaster);
+        AudioBuses.SetVolume(AudioBuses.Music, _volumeMusic);
+        AudioBuses.SetVolume(AudioBuses.Sfx, _volumeSfx);
+        AudioBuses.SetVolume(AudioBuses.HitSound, _volumeHitSound);
+    }
+
+    private static float ReadVolume(ConfigFile config, string key, float fallback)
+    {
+        var value = config.GetValue(Section, key, fallback);
+        if (value.VariantType is Variant.Type.Float or Variant.Type.Int)
+            return Math.Clamp((float)(double)value, 0f, 1f);
+        return fallback;
+    }
+
     // ---------- 帧率 ----------
 
     public static void SetFrameMode(FrameMode mode)
@@ -333,6 +434,15 @@ public static class Settings
     /// </summary>
     public static void ApplyFrameRate()
     {
+        // 首次启动：直接把帧率上限对齐到显示器刷新率
+        if (!_frameLimitInitialized && DisplayServer.GetName() != "headless")
+        {
+            _frameLimitInitialized = true;
+            _frameLimit = ScreenRefreshRate();
+            _frameMode = FrameMode.Limited;
+            Save();
+        }
+
         switch (_frameMode)
         {
             case FrameMode.Vsync:
@@ -477,6 +587,7 @@ public static class Settings
         Loc.SetLanguage(_language);
         ApplyDisplay();
         ApplyFrameRate();
+        ApplyVolumes();
     }
 
     private static Window? GetMainWindow()

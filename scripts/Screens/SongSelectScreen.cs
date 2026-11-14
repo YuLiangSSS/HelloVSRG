@@ -324,6 +324,7 @@ public sealed partial class SongSelectScreen : Screen
         _songList.Select(index);
         _songList.EnsureCurrentIsVisible();
 
+        UiSounds.Switch();
         _empty.Visible = false;
         _chartSection.Visible = true;
 

@@ -18,6 +18,7 @@ public sealed partial class SettingsScreen : Screen
     private enum Section
     {
         Display,
+        Audio,
         Gameplay,
         Keys,
         Lanes,
@@ -70,6 +71,7 @@ public sealed partial class SettingsScreen : Screen
         body.AddChild(nav);
 
         AddNav(nav, Section.Display, "settings.display");
+        AddNav(nav, Section.Audio, "settings.audio");
         AddNav(nav, Section.Gameplay, "settings.gameplay");
         AddNav(nav, Section.Keys, "settings.keys");
         AddNav(nav, Section.Lanes, "settings.lanes");
@@ -111,6 +113,9 @@ public sealed partial class SettingsScreen : Screen
             case Section.Display:
                 _content.AddChild(MakeDisplayPanel());
                 _content.AddChild(MakeLanguagePanel());
+                break;
+            case Section.Audio:
+                _content.AddChild(MakeAudioPanel());
                 break;
             case Section.Gameplay:
                 _content.AddChild(MakeGameplayPanel());
@@ -206,6 +211,27 @@ public sealed partial class SettingsScreen : Screen
         frameNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(frameNote);
 
+        // 一键匹配显示器刷新率：无限制会把帧率飙到上千，反而容易因为 GPU 满载产生微抖动
+        var matchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+        matchRow.AddThemeConstantOverride("separation", 14);
+
+        var matchButton = Ui.MakeButton(
+            Ui.T("settings.matchRefresh", Settings.ScreenRefreshRate()),
+            () =>
+            {
+                Settings.MatchScreenRefreshRate();
+                ShowSection(_section);
+            }, 16);
+        matchButton.CustomMinimumSize = new Vector2(0, 44);
+        matchRow.AddChild(matchButton);
+
+        var matchNote = Ui.MakeLabel(Ui.T("settings.matchRefreshNote"), 15, TextDim);
+        matchNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        matchNote.VerticalAlignment = VerticalAlignment.Center;
+        matchNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        matchRow.AddChild(matchNote);
+        box.AddChild(matchRow);
+
         return panel;
     }
 
@@ -255,8 +281,78 @@ public sealed partial class SettingsScreen : Screen
         return panel;
     }
 
-    // ---------- 游玩 ----------
+    // ---------- 音频 ----------
 
+    private PanelContainer MakeAudioPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.audio"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.audioNote"), 15, TextDim));
+        box.AddChild(Ui.Spacer(6));
+
+        box.AddChild(MakeVolumeRow("settings.volumeMaster",
+            Settings.VolumeMaster, Settings.SetVolumeMaster, null));
+
+        box.AddChild(MakeVolumeRow("settings.volumeMusic",
+            Settings.VolumeMusic, Settings.SetVolumeMusic, null));
+
+        box.AddChild(MakeVolumeRow("settings.volumeSfx",
+            Settings.VolumeSfx, Settings.SetVolumeSfx, UiSounds.Click));
+
+        box.AddChild(MakeVolumeRow("settings.volumeHit",
+            Settings.VolumeHitSound, Settings.SetVolumeHitSound, UiSounds.Switch));
+
+        return panel;
+    }
+
+    /// <summary>一行音量：标题 + 滑条 + 百分比 + 试听按钮。</summary>
+    private static HBoxContainer MakeVolumeRow(string titleKey, float initial,
+        Action<float> setter, Action? preview)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        row.AddThemeConstantOverride("separation", 12);
+
+        var label = Ui.MakeLabel(Ui.T(titleKey), 19, Ui.Text);
+        label.CustomMinimumSize = new Vector2(200, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var slider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1,
+            Step = 0.01,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        slider.SetValueSilent(initial);
+        row.AddChild(slider);
+
+        var value = Ui.MakeLabel($"{initial * 100:0}%", 17, Ui.Accent);
+        value.CustomMinimumSize = new Vector2(80, 0);
+        value.VerticalAlignment = VerticalAlignment.Center;
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        row.AddChild(value);
+
+        slider.ValueChanged += v =>
+        {
+            setter((float)v);
+            value.Text = $"{(float)v * 100:0}%";
+        };
+
+        if (preview != null)
+        {
+            var button = Ui.MakeButton(Ui.T("settings.preview"), preview, 15);
+            button.CustomMinimumSize = new Vector2(0, 40);
+            button.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(button);
+        }
+
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        return row;
+    }
+
+    // ---------- 游玩 ----------
     private PanelContainer MakeGameplayPanel()
     {
         var (panel, box) = MakeSection(Ui.T("settings.gameplay"));

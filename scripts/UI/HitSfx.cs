@@ -3,29 +3,52 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
+using HelloVSRG.Core;
+
 namespace HelloVSRG.UI;
 
-/// <summary>代码生成的打击音效，避免额外美术/音频资源。</summary>
+/// <summary>
+/// 打击音。优先用皮肤里的打击音（osu 约定 normal-hitnormal.wav 等），
+/// 皮肤没提供就回退到代码生成的点击音。
+/// 播放走 HitSound 总线，受「打击音」音量控制。
+/// </summary>
 public sealed class HitSfx
 {
     private readonly List<AudioStreamPlayer> _players = new();
     private int _next;
 
+    /// <summary>皮肤里的打击音；为空时用内置合成音。</summary>
+    private AudioStream? _stream;
+
     public HitSfx(Node parent, int voices = 8)
     {
-        var stream = BuildClick(880f, 0.055f, 0.35f);
+        AudioBuses.EnsureCreated();
 
         for (int i = 0; i < voices; i++)
         {
             var player = new AudioStreamPlayer
             {
-                Stream = stream,
-                VolumeDb = -6f,
-                Bus = "Master",
+                VolumeDb = 0f,
+                Bus = AudioBuses.HitSound,
             };
             parent.AddChild(player);
             _players.Add(player);
         }
+    }
+
+    /// <summary>
+    /// 按皮肤配置换打击音。会按 osu 的命名顺序找：
+    /// 先看 skin.ini 的 HitSound 设置，再退回 normal-hitnormal。
+    /// </summary>
+    public void LoadFromSkin(SkinInfo? skin)
+    {
+        _stream = null;
+        if (skin is { IsDefault: false })
+            _stream = SkinLibrary.LoadHitSound(skin);
+
+        if (_stream == null) _stream = BuildClick(880f, 0.055f, 0.35f);
+
+        foreach (var player in _players) player.Stream = _stream;
     }
 
     public void Play(float pitch = 1f)
@@ -39,7 +62,7 @@ public sealed class HitSfx
     }
 
     /// <summary>生成一段带指数衰减的 PCM16 单声道点击音。</summary>
-    private static AudioStreamWav BuildClick(float frequency, float duration, float volume)
+    public static AudioStreamWav BuildClick(float frequency, float duration, float volume)
     {
         const int rate = 44100;
         int count = Math.Max(1, (int)(rate * duration));

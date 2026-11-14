@@ -248,9 +248,14 @@ public static class SkinLibrary
         if (name.Length == 0) return false;
 
         string ext = Path.GetExtension(name).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini")) return false;
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini"
+            or ".wav" or ".ogg" or ".mp3")) return false;
 
         if (name.Equals("skin.ini", StringComparison.OrdinalIgnoreCase)) return true;
+
+        // 打击音：osu 约定是 *-hitnormal / *-hitclap 这类
+        if (ext is ".wav" or ".ogg" or ".mp3")
+            return name.Contains("hitnormal", StringComparison.OrdinalIgnoreCase);
 
         // 去掉 @2x 与动画帧后缀，拿到基础名再判断前缀
         string baseName = name[..^ext.Length].ToLowerInvariant();
@@ -337,7 +342,47 @@ public static class SkinLibrary
         return null;
     }
 
-    /// <summary>按文件名尝试若干候选，返回第一个存在的。</summary>
+    /// <summary>
+    /// 取皮肤里的打击音。按 osu 约定：优先 normal-hitnormal，其次是 soft/drum 的同类文件。
+    /// 文件存在但内容为空（很多皮肤只放 44 字节占位）时会返回 null，由调用方回退合成音。
+    /// </summary>
+    public static AudioStream? LoadHitSound(SkinInfo skin)
+    {
+        if (skin.IsDefault) return null;
+
+        foreach (var name in new[] { "normal-hitnormal", "soft-hitnormal", "drum-hitnormal", "hitnormal" })
+        {
+            if (!skin.Ini.Files.TryGetValue(name, out string? relative)) continue;
+
+            string path = Path.Combine(skin.FolderPath, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(path)) continue;
+
+            // 占位文件一般只有几十字节，直接跳过
+            if (new FileInfo(path).Length < 256) continue;
+
+            try
+            {
+                string ext = Path.GetExtension(path).ToLowerInvariant();
+                return ext switch
+                {
+                    ".wav" => AudioStreamWav.LoadFromFile(path),
+                    ".ogg" => AudioStreamOggVorbis.LoadFromFile(path),
+                    ".mp3" => AudioStreamMP3.LoadFromFile(path),
+                    _ => null,
+                };
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"皮肤打击音加载失败 {path}: {e.Message}");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 按文件名尝试若干候选，返回第一个存在的。
+    /// </summary>
     public static Texture2D? LoadFirst(SkinInfo skin, params string[] spriteNames)
     {
         foreach (string name in spriteNames)

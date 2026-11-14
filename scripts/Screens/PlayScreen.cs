@@ -118,8 +118,12 @@ public sealed partial class PlayScreen : Screen
 
     protected override void Build()
     {
+        // 打击音走 HitSound 总线，优先用皮肤里的样本
         _sfx = new HitSfx(this, 12);
-        _audio = new AudioStreamPlayer();
+        _sfx.LoadFromSkin(_skin?.Skin);
+
+        // 音乐走 Music 总线
+        _audio = new AudioStreamPlayer { Bus = AudioBuses.Music };
         AddChild(_audio);
 
         _background = ChartLibrary.LoadTexture(_chart.BackgroundPath);

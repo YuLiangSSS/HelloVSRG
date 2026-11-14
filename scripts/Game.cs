@@ -36,6 +36,9 @@ public sealed partial class Game : Control
         _notifications = new NotificationCenter();
         layer.AddChild(_notifications);
 
+        // UI 音效（按钮点击等），走 Sfx 总线
+        UiSounds.Init(this);
+
         GetWindow().FilesDropped += OnFilesDropped;
 
         ShowMainMenu();

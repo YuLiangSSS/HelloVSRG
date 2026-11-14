@@ -19,6 +19,9 @@ public abstract partial class Screen : Control
         MouseFilter = MouseFilterEnum.Ignore;
         SetProcessUnhandledKeyInput(true);
         Build();
+
+        // 构建完统一给按钮挂点击音，省得每处 new Button 都手动接线
+        UI.UiSounds.AttachToButtons(this);
     }
 
     /// <summary>子类在这里搭界面。</summary>
