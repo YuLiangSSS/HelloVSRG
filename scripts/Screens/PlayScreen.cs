@@ -1221,10 +1221,16 @@ public sealed partial class PlayScreen : Screen
                     {
                         var body = skin?.NoteBody[c] ?? skin?.Note[c];
                         if (body != null)
-                            DrawSkinStretched(body, new Rect2(x, top, w, bottom - top), alpha);
+                        {
+                            // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
+                            bool shrink = skin?.BodyShouldRepeat ?? false;
+                            DrawSkinBody(body, new Rect2(x, top, w, bottom - top), alpha, shrink);
+                        }
                         else
+                        {
                             DrawRect(new Rect2(x + w * 0.18f, top, w * 0.64f, bottom - top),
                                 ColumnColor(c) with { A = alpha });
+                        }
                     }
 
                     var tail = skin?.NoteTail[c];
@@ -1405,6 +1411,42 @@ public sealed partial class PlayScreen : Screen
         private void DrawSkinStretched(SkinTexture texture, Rect2 rect, float alpha)
         {
             DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+        }
+
+        /// <summary>
+        /// 按 osu 的「面尾缩短」机制画长条体。
+        ///
+        /// osu 皮肤用超长图（如 128x40000）实现这个效果：贴图顶部是锥形收窄段，
+        /// 下面是极长的均匀部分。同一张图配不同的长条长度时，只显示顶部那一小段
+        /// 就会呈现锥形，长条越长越接近全宽 —— 视觉上就是「面尾缩短」。
+        ///
+        /// 这里按长条实际长度决定从贴图取样多少：用 32800 作为参考高度算比例，
+        /// 再从贴图底部取对应比例的高度画出来。长条短时只取到锥形部分。
+        /// </summary>
+        private void DrawSkinBody(SkinTexture texture, Rect2 rect, float alpha, bool shrinkTail)
+        {
+            if (!shrinkTail)
+            {
+                DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+                return;
+            }
+
+            float texH = texture.Texture.GetHeight();
+            float texW = texture.Texture.GetWidth();
+            if (texH <= 0.01f || texW <= 0.01f)
+            {
+                DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+                return;
+            }
+
+            // 与 osu 一致：长条体按参考高度换算，
+            // 取源图底部那一段（长度按实际长条高度占比）
+            float ratio = Mathf.Clamp(rect.Size.Y / ManiaSkinAssets.HoldBodyReferenceHeight, 0f, 1f);
+            float srcHeight = Mathf.Max(1f, texH * ratio);
+            float srcTop = texH - srcHeight;
+
+            var src = new Rect2(0, srcTop, texW, srcHeight);
+            DrawTextureRectRegion(texture.Texture, rect, src, new Color(1, 1, 1, alpha));
         }
     }
 }

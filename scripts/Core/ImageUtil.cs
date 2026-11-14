@@ -8,16 +8,17 @@ namespace HelloVSRG.Core;
 public static class ImageUtil
 {
     /// <summary>
-    /// 保守的纹理边长上限。多数设备支持 8192~16384，取 8192 更稳。
+    /// 纹理单轴上限。与 osu!lazer 的 MaxDimensionLimitedTextureLoaderStore 保持一致（8192）。
     /// </summary>
     public const int MaxTextureSide = 8192;
 
     /// <summary>
-    /// 超过纹理上限的图等比缩小到上限内。
+    /// 限制纹理尺寸（对齐 osu!lazer 的 MaxDimensionLimitedTextureLoaderStore）。
     ///
-    /// GPU 对纹理尺寸有硬上限，皮肤里存在 128x40000 这种超长条贴图，
-    /// 直接上传会创建失败，并导致后续渲染整帧报 "uninitialized RID"。
-    /// 这些长条图本来就会被拉伸/平铺使用，缩小后观感几乎无差别。
+    /// 关键点：**逐轴独立缩到上限，不做等比缩放**。
+    /// osu 皮肤会用超长图（例如 128x40000）靠引擎的缩放机制做出「面尾缩短」效果，
+    /// 这类图依赖原始宽度；等比缩小会把短边一并压掉，渲染时两侧出现细白边。
+    /// 所以这里只压超限的那一轴，另一轴保持原像素数。
     /// </summary>
     public static Image ClampToMaxSize(Image image)
     {
@@ -25,11 +26,10 @@ public static class ImageUtil
         int h = image.GetHeight();
         if (w <= MaxTextureSide && h <= MaxTextureSide) return image;
 
-        float scale = Math.Min(MaxTextureSide / (float)w, MaxTextureSide / (float)h);
-        int newW = Math.Max(1, (int)(w * scale));
-        int newH = Math.Max(1, (int)(h * scale));
+        int newW = Math.Min(w, MaxTextureSide);
+        int newH = Math.Min(h, MaxTextureSide);
 
-        GD.PushWarning($"图片 {w}x{h} 超出纹理上限，已缩放到 {newW}x{newH}");
+        GD.PushWarning($"贴图 {w}x{h} 超出纹理上限，逐轴缩放到 {newW}x{newH}（保持宽度不被压缩）");
 
         var copy = (Image)image.Duplicate();
         copy.Resize(newW, newH, Image.Interpolation.Bilinear);

@@ -117,7 +117,7 @@ public sealed class SkinIni
             // 非 mania 段：只取少数通用字段
             if (key.Equals("Name", StringComparison.OrdinalIgnoreCase)) skin.Name = value;
             else if (key.Equals("Author", StringComparison.OrdinalIgnoreCase)) skin.Author = value;
-            else if (key.Equals("Version", StringComparison.OrdinalIgnoreCase)) skin.Version = Num(value);
+            else if (key.Equals("Version", StringComparison.OrdinalIgnoreCase)) skin.Version = ParseVersion(value);
         }
 
         Flush();
@@ -126,6 +126,17 @@ public sealed class SkinIni
 
     private static float Num(string s)
         => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0f;
+
+    /// <summary>
+    /// 解析 Version。osu 皮肤常用 "latest" / "2.5" 这类写法，
+    /// "latest" 视为最新版（&gt;= 2.5），以便启用平铺等新行为。
+    /// </summary>
+    private static float ParseVersion(string s)
+    {
+        s = s.Trim();
+        if (s.Equals("latest", StringComparison.OrdinalIgnoreCase)) return 3.0f;
+        return Num(s);
+    }
 }
 
 /// <summary>skin.ini 里单个 [Mania]（某个键数）段的配置。</summary>
@@ -153,6 +164,16 @@ public sealed class ManiaSkinConfig
 
     public float[] ColumnWidth = Array.Empty<float>();
     public float[] ColumnSpacing = Array.Empty<float>();
+
+    /// <summary>
+    /// 长条体的绘制方式（osu 的 NoteBodyStyle）。
+    /// 0=拉伸铺满；2/3/4=平铺（RepeatTop/RepeatBottom/RepeatTopAndBottom）。
+    /// 皮肤版本 ≥2.5 时默认平铺，这是「面尾缩短」类皮肤的工作机制。
+    /// </summary>
+    public int NoteBodyStyle;
+
+    /// <summary>是否已显式配置 NoteBodyStyle。</summary>
+    public bool HasNoteBodyStyle;
 
     /// <summary>最左列的起始 X（480 高逻辑坐标）。</summary>
     public float ColumnStart = 136;
@@ -183,6 +204,13 @@ public sealed class ManiaSkinConfig
             case "ColumnStart": ColumnStart = Num(value); return;
             case "ColumnRight": ColumnRight = Num(value); return;
             case "ColumnLineWidth": ColumnLineWidth = ParseArray(value); return;
+            case "NoteBodyStyle":
+                if (int.TryParse(value, out var bodyStyle))
+                {
+                    NoteBodyStyle = bodyStyle;
+                    HasNoteBodyStyle = true;
+                }
+                return;
             case "WidthForNoteHeightScale": WidthForNoteHeightScale = Num(value); return;
             case "HitPosition": HitPosition = Num(value); return;
             case "LightPosition": LightPosition = Num(value); return;

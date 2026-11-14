@@ -144,8 +144,12 @@ public sealed class ManiaSkinAssets
             // （只配了 NoteImageN、没单独配 NH/NL/NT 的皮肤非常常见）
             assets.NoteHead[i] = Sprite(skin, TryGet(assets.Config.NoteImageH, i), $"mania-note{fallback}H")
                                  ?? assets.Note[i];
+
+            // 长条体：如果皮肤里带拆分好的「面身」图（LNBodyMid / 面身纯色段），
+            // 优先用它，配合下面单独取样的面尾，得到清晰的面尾缩短效果。
             assets.NoteBody[i] = Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L")
                                  ?? assets.Note[i];
+
             assets.NoteTail[i] = Sprite(skin, TryGet(assets.Config.NoteImageT, i), $"mania-note{fallback}T")
                                  ?? assets.Note[i];
 
@@ -262,6 +266,17 @@ public sealed class ManiaSkinAssets
 
         return min is float.MaxValue or <= 0 ? 30f : min;
     }
+
+    /// <summary>是否已启用面尾缩短（皮肤版本 ≥2.5 或显式配置 NoteBodyStyle 2/3/4）。</summary>
+    public bool BodyShouldRepeat =>
+        Skin is { IsDefault: false }
+        && Config.HasNoteBodyStyle ? Config.NoteBodyStyle is 2 or 3 or 4 : Skin.Ini.Version >= 2.5f;
+
+    /// <summary>
+    /// osu 长条体的参考高度。超长图（面尾缩短类皮肤）按这个值换算长度比例，
+    /// 与 osu!lazer 的 LegacyBodyPiece 保持一致。
+    /// </summary>
+    public const float HoldBodyReferenceHeight = 32800f;
 
     // ---------- 布局（osu 480 高坐标系） ----------
 
