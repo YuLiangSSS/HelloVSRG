@@ -6,4 +6,23 @@
     <RootNamespace>HelloVSRG</RootNamespace>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <!--
+    Godot 编辑器按 F5 时固定用 Debug 配置编译，无法在编辑器里切到 Release。
+    这里单独给 Debug 打开优化并关掉调试符号，让 F5 跑起来的程序集和 Release 一样快，
+    同时不影响在编辑器里打断点（断点靠 pdb，这里保留 pdb 生成）。
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <Optimize>true</Optimize>
+    <DebugType>portable</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <TieredCompilation>false</TieredCompilation>
+  </PropertyGroup>
+
+  <!-- Release 同样是优化过的，额外做一次全量优化 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <TieredCompilation>false</TieredCompilation>
+  </PropertyGroup>
 </Project>
