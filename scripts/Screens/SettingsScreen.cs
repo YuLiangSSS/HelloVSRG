@@ -512,6 +512,22 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 轨道配色入口 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("colors.title"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var colorsNote = Ui.MakeLabel(Ui.T("colors.settingsNote"), 14, TextDim);
+        colorsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(colorsNote);
+
+        var openColors = Ui.MakeButton(Ui.T("colors.openEditor"), () =>
+            Game.Instance?.ShowColorEditor(() => Game.Instance?.ShowSettings(null)), 16);
+        openColors.CustomMinimumSize = new Vector2(0, 44);
+        openColors.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        box.AddChild(openColors);
+
+        box.AddChild(Ui.Spacer(10));
+
         // ---- 长条判定机制 ----
         box.AddChild(Ui.MakeLabel(Ui.T("settings.holdSection"), 21, Accent));
         box.AddChild(Ui.Spacer(4));

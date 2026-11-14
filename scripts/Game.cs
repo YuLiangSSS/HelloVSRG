@@ -90,6 +90,18 @@ public sealed partial class Game : Control
     public void ShowHudEditor(Action? onBack)
         => Swap(new HudEditorScreen { OnBack = onBack ?? ShowMainMenu });
 
+    /// <summary>打开全谱预览覆盖页。</summary>
+    public void ShowChartPreview(ChartInfo chart, Action? onBack)
+    {
+        var screen = new ChartPreviewScreen { OnBack = onBack ?? ShowSongSelect };
+        screen.Setup(chart);
+        Swap(screen);
+    }
+
+    /// <summary>打开轨道配色编辑。</summary>
+    public void ShowColorEditor(Action? onBack)
+        => Swap(new ColorEditorScreen { OnBack = onBack ?? ShowSongSelect });
+
     /// <summary>打开皮肤编辑器；onBack 决定返回时回到哪一屏。</summary>
     public void ShowSkinEditor(Action? onBack)
         => Swap(new SkinEditorScreen { OnBack = onBack ?? ShowSongSelect });

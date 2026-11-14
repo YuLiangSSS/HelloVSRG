@@ -1491,16 +1491,8 @@ public sealed partial class PlayScreen : Screen
         private float NoteY(double time)
             => JudgeY - (float)(time - _game._songTime) * PixelsPerMs;
 
-        private static readonly Color[] Palette =
-        {
-            new("5ad1ff"), new("ff7bb0"), new("ffd166"), new("8b7bff"),
-            new("6ee7a0"), new("ff9f6b"), new("67d7d1"), new("c78bff"),
-            new("ff6b6b"), new("b7d36b"), new("7fb2ff"), new("ffc2e2"),
-            new("9ef7d0"), new("ffd8a8"), new("b5f0ea"), new("d9c2ff"),
-            new("ffa8a8"), new("e3f08f"),
-        };
-
-        private static Color ColumnColor(int column) => Palette[column % Palette.Length];
+        /// <summary>列颜色：优先用玩家自定义配色（ColumnColors），否则内置调色板。</summary>
+        private Color ColumnColor(int column) => ColumnColors.Get(_game._keyCount, column);
 
         public override void _Draw()
         {

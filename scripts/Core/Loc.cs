@@ -258,6 +258,28 @@ public static class Loc
         ["select.countShort"] = ("{0} 首 / {1} 难度", "{0} songs / {1} charts"),
         ["select.allKeyModes"] = ("全部键数", "All Keys"),
 
+        // 全谱预览
+        ["preview.open"] = ("全谱预览", "Chart Preview"),
+        ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · {3} · 缩放 {4}%/秒",
+            "{0} notes · {1} holds · {2}K · {3} · {4}%/s"),
+        ["preview.hint"] = ("滚轮缩放 · 拖动平移 · Esc 返回", "Wheel to zoom · Drag to pan · Esc to go back"),
+
+        // 轨道配色
+        ["colors.title"] = ("轨道配色", "Track Colors"),
+        ["colors.slots"] = ("{0}K 的各列", "{0}K columns"),
+        ["colors.slotLabel"] = ("第 {0} 列", "Lane {0}"),
+        ["colors.applyHex"] = ("应用", "Apply"),
+        ["colors.hexNote"] = ("直接粘贴十六进制颜色即可，# 会自动去掉。支持 RGB / RRGGBB / RRGGBBAA。",
+            "Paste a hex color directly — a leading # is stripped. RGB / RRGGBB / RRGGBBAA supported."),
+        ["colors.badHex"] = ("这个颜色格式看不懂，试试 RRGGBB 或 RRGGBBAA。",
+            "Couldn't parse that color — try RRGGBB or RRGGBBAA."),
+        ["colors.resetOne"] = ("默认", "Default"),
+        ["colors.resetMode"] = ("清除该键数配色", "Clear This Key Mode"),
+        ["colors.resetDone"] = ("已恢复默认配色", "Reset to default colors"),
+        ["colors.settingsNote"] = ("每个键数的每一列都能单独配色，支持透明度。改了立即在游玩与全谱预览里生效。",
+            "Every lane of every key mode can have its own color, including alpha. Changes apply to gameplay and chart preview immediately."),
+        ["colors.openEditor"] = ("打开轨道配色编辑器", "Open Track Color Editor"),
+
         // 排序
         ["sort.title"] = ("按标题", "Title"),
         ["sort.artist"] = ("按作者", "Artist"),

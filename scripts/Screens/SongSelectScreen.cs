@@ -305,6 +305,11 @@ public sealed partial class SongSelectScreen : Screen
         resetOffset.CustomMinimumSize = new Vector2(0, 40);
         offsetRow.AddChild(resetOffset);
 
+        // 全谱预览入口
+        var previewBtn = Ui.MakeButton(Ui.T("preview.open"), OnOpenPreviewPressed, 15);
+        previewBtn.CustomMinimumSize = new Vector2(0, 40);
+        offsetRow.AddChild(previewBtn);
+
         // 底部：开始 / 设置 / 返回
         var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 58) };
         rowActions.AddThemeConstantOverride("separation", 12);
@@ -331,6 +336,14 @@ public sealed partial class SongSelectScreen : Screen
     {
         StopPreview();
         Game.Instance?.ShowSkinEditor(() => Game.Instance?.ShowSongSelect());
+    }
+
+    /// <summary>打开当前难度的全谱预览覆盖页。</summary>
+    private void OnOpenPreviewPressed()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        Game.Instance?.ShowChartPreview(_song.Charts[index], () => Game.Instance?.ShowSongSelect());
     }
 
     /// <summary>
