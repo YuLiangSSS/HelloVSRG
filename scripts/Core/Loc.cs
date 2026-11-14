@@ -144,6 +144,14 @@ public static class Loc
         // 皮肤编辑
         ["skin.editorTitle"] = ("皮肤编辑器", "Skin Editor"),
         ["skin.holdTrim"] = ("长条缩尾", "Hold Trim"),
+        ["skin.tailSection"] = ("面尾渲染", "Hold Tail Rendering"),
+        ["skin.alignTail"] = ("拼接自动对齐（osu 原生机制）", "Auto-align stitching (osu native)"),
+        ["skin.alignTailNote"] = ("osu 的面尾图靠底部透明留白把图形推到尾巴位置，手动加透明容易算不准。\n开启后自动检测贴图的不透明区域并对齐尾巴末端，不需要再手动加透明。",
+            "osu hold tails rely on bottom transparent padding to push the graphic into place, which is easy to get wrong by hand.\nWith this on, the opaque region is detected and aligned to the tail end automatically — no manual padding needed."),
+        ["skin.tailOffset"] = ("对齐微调 (px)", "Align Offset (px)"),
+        ["skin.tailNoImage"] = ("当前皮肤没有面尾贴图（会用面头代替）。", "This skin has no hold tail texture (the head is used instead)."),
+        ["skin.tailDiagnostics"] = ("面尾贴图 {0}：上留白 {1}px，下留白 {2}px，内容 {3}x{4}px。",
+            "Tail texture {0}: top padding {1}px, bottom padding {2}px, content {3}x{4}px."),
         ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 2.0。",
             "In column-width units: positive shortens the tail, negative lengthens it. Range -1.0 to 2.0."),
         ["skin.columnWidth"] = ("列宽比例", "Column Width"),
@@ -160,6 +168,9 @@ public static class Loc
         ["skin.previewNone"] = ("正常", "Normal"),
         ["skin.previewTrim"] = ("缩尾后", "Trimmed"),
         ["skin.previewDown"] = ("下滚", "Downscroll"),
+        ["skin.previewTail"] = ("面尾对齐", "Tail Align"),
+        ["skin.alignOn"] = ("已对齐", "Aligned"),
+        ["skin.alignOff"] = ("未对齐", "Not aligned"),
 
         // 设置
         ["settings.title"] = ("设置", "Settings"),

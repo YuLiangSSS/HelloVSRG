@@ -1578,7 +1578,7 @@ public sealed partial class PlayScreen : Screen
 
                     var tail = skin?.NoteTail[c];
                     if (tail != null)
-                        DrawSkinNote(tail, c, x, w, tailY, alpha);
+                        DrawSkinTail(tail, c, x, w, tailY, alpha);
                     else
                         DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = alpha });
 
@@ -1742,6 +1742,53 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>皮肤音符高度参考值，进入界面时算一次。</summary>
         private float _noteHeightRef = 30f;
+
+        /// <summary>
+        /// 画面尾。开启「拼接对齐」时自动检测贴图的不透明区域，
+        /// 让内容底部对齐尾巴末端，因此皮肤不需要额外添加透明留白。
+        ///
+        /// osu 原生的面尾贴图靠底部透明边把主体推到尾巴位置，
+        /// 手动加透明容易算不准；这里改成按实际内容对齐。
+        /// </summary>
+        private void DrawSkinTail(SkinTexture texture, int column, float x, float w,
+            float tailY, float alpha)
+        {
+            float reference = _noteHeightRef;
+            float height = texture.DisplayWidth <= 0.001f
+                ? reference
+                : texture.DisplayHeight * reference / texture.DisplayWidth;
+
+            if (height <= 0.5f) height = 8f;
+
+            float drawTop;
+            float drawHeight = height;
+
+            if (_game._tuning.AlignHoldTail)
+            {
+                // 把纹理里的不透明内容缩放到绘制高度，再按内容边界对齐
+                float opaqueRatio = texture.DisplayHeight <= 0.001f
+                    ? 1f
+                    : texture.OpaqueHeight / texture.DisplayHeight;
+                if (opaqueRatio <= 0.001f) opaqueRatio = 1f;
+
+                float opaqueHeight = height * opaqueRatio;
+                float bottomGap = height * (texture.OpaqueBottom / Math.Max(0.001f, texture.DisplayHeight));
+
+                // 内容底部对齐到尾巴末端（正 offset 让尾巴往外伸）
+                drawTop = tailY - opaqueHeight - bottomGap
+                          + _game._tuning.HoldTailOffset;
+                drawHeight = height;
+            }
+            else
+            {
+                // osu 原生行为：整张贴图以尾巴位置为中心
+                drawTop = tailY - height * 0.5f;
+            }
+
+            var rect = new Rect2(x, drawTop, w, drawHeight);
+            if (alpha >= 0.999f) DrawTextureRect(texture.Texture, rect, false);
+            else DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+        }
 
         /// <summary>由 PlayScreen 在皮肤/布局变化后刷新。</summary>
         public void RefreshSkinMetrics()

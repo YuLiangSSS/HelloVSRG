@@ -13,6 +13,58 @@ public sealed class SkinTexture
     public float ScaleAdjust = 1f;
 
     private bool? _fullyTransparent;
+    private Rect2I? _opaqueBounds;
+
+    /// <summary>
+    /// 不透明像素的范围（纹理像素坐标）。全透明返回高度为 0 的矩形。
+    /// 用于「自动拼接」：把带透明留白的贴图对准，避免长条出现缝隙或错位。
+    /// </summary>
+    public Rect2I OpaqueBounds
+    {
+        get
+        {
+            if (_opaqueBounds.HasValue) return _opaqueBounds.Value;
+
+            var result = new Rect2I(0, 0, 0, 0);
+            try
+            {
+                var image = Texture.GetImage();
+                if (image != null)
+                {
+                    Rect2I bounds = image.GetUsedRect();
+                    result = bounds;
+                }
+            }
+            catch
+            {
+                // 读不到就当整张都不透明
+                result = new Rect2I(0, 0, (int)Texture.GetWidth(), (int)Texture.GetHeight());
+            }
+
+            _opaqueBounds = result;
+            return result;
+        }
+    }
+
+    /// <summary>贴图顶部透明留白的逻辑像素数。</summary>
+    public float OpaqueTop => OpaqueBounds.Position.Y / ScaleAdjust;
+
+    /// <summary>贴图底部透明留白的逻辑像素数。</summary>
+    public float OpaqueBottom
+        => Math.Max(0, DisplayHeight - (OpaqueBounds.Position.Y + OpaqueBounds.Size.Y) / ScaleAdjust);
+
+    /// <summary>贴图左侧透明留白的逻辑像素数。</summary>
+    public float OpaqueLeft => OpaqueBounds.Position.X / ScaleAdjust;
+
+    /// <summary>贴图右侧透明留白的逻辑像素数。</summary>
+    public float OpaqueRight
+        => Math.Max(0, DisplayWidth - (OpaqueBounds.Position.X + OpaqueBounds.Size.X) / ScaleAdjust);
+
+    /// <summary>不透明内容的逻辑宽度。</summary>
+    public float OpaqueWidth => OpaqueBounds.Size.X / ScaleAdjust;
+
+    /// <summary>不透明内容的逻辑高度。</summary>
+    public float OpaqueHeight => OpaqueBounds.Size.Y / ScaleAdjust;
 
     /// <summary>
     /// 贴图是否全透明（皮肤里常见的空占位图）。

@@ -37,6 +37,18 @@ public sealed class SkinTuning
     /// <summary>长条尾巴纹理是否垂直翻转（下滚时用）。</summary>
     public bool FlipHoldTail { get; set; } = true;
 
+    /// <summary>
+    /// 面尾拼接渲染（osu 原生机制）。
+    ///
+    /// osu 的面尾图靠「底部透明留白」把贴图主体推到尾巴位置，
+    /// 玩家往往要手动加透明才能对准。开启后自动检测贴图的不透明区域，
+    /// 用内容边界对齐尾巴末端，因此不需要手动加透明。
+    /// </summary>
+    public bool AlignHoldTail { get; set; } = true;
+
+    /// <summary>拼接对齐的额外微调（逻辑像素，正值让尾巴往外伸）。</summary>
+    public float HoldTailOffset { get; set; }
+
     public static SkinTuning Default => new();
 
     public static SkinTuning Load(SkinInfo skin)

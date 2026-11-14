@@ -146,6 +146,35 @@ public sealed partial class SkinEditorScreen : Screen
 
         _paramBox.AddChild(Ui.Spacer(8));
 
+        // ---- 面尾拼接渲染 ----
+        _paramBox.AddChild(Ui.MakeLabel(Ui.T("skin.tailSection"), 18, Ui.Accent));
+        _paramBox.AddChild(Ui.Spacer(4));
+
+        var alignToggle = new CheckBox
+        {
+            Text = Ui.T("skin.alignTail"),
+            ButtonPressed = _tuning.AlignHoldTail,
+        };
+        alignToggle.Toggled += on => { _tuning.AlignHoldTail = on; ApplyAndPreview(); };
+        _paramBox.AddChild(alignToggle);
+
+        var alignNote = Ui.MakeLabel(Ui.T("skin.alignTailNote"), 13, TextDim);
+        alignNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(alignNote);
+
+        // 对齐微调
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.tailOffset"),
+            -60.0, 60.0, 1.0, _tuning.HoldTailOffset,
+            v => { _tuning.HoldTailOffset = (float)v; ApplyAndPreview(); }));
+
+        // 贴图留白诊断：把当前面尾图的实际透明边告诉玩家
+        var diag = Ui.MakeLabel(TailDiagnosticsText(), 13, TextDim);
+        diag.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(diag);
+
+        _paramBox.AddChild(Ui.Spacer(10));
+
         // 列宽比例
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.columnWidth"),
@@ -222,6 +251,24 @@ public sealed partial class SkinEditorScreen : Screen
         return row;
     }
 
+    /// <summary>
+    /// 面尾贴图的留白诊断：把实际透明边显示出来，
+    /// 让玩家知道开拼接对齐后会自动怎么处理。
+    /// </summary>
+    private string TailDiagnosticsText()
+    {
+        if (_skin == null || _skin.IsDefault) return "";
+
+        var assets = ManiaSkinAssets.Build(_skin, 4);
+        var tail = assets.NoteTail.Length > 0 ? assets.NoteTail[0] : null;
+        if (tail == null) return Ui.T("skin.tailNoImage");
+
+        return Ui.T("skin.tailDiagnostics",
+            $"{tail.DisplayWidth:0}x{tail.DisplayHeight:0}",
+            $"{tail.OpaqueTop:0.#}", $"{tail.OpaqueBottom:0.#}",
+            $"{tail.OpaqueWidth:0.#}", $"{tail.OpaqueHeight:0.#}");
+    }
+
     private void ApplyAndPreview()
     {
         if (_skin == null || _skin.IsDefault) return;
@@ -276,10 +323,16 @@ public sealed partial class SkinEditorScreen : Screen
             var size = Size;
             DrawRect(new Rect2(Vector2.Zero, size), new Color(0.03f, 0.04f, 0.06f, 0.9f));
 
-            float colWidth = size.X / 3f;
-            string[] titles = { Ui.T("skin.previewNone"), Ui.T("skin.previewTrim"), Ui.T("skin.previewDown") };
+            float colWidth = size.X / 4f;
+            string[] titles =
+            {
+                Ui.T("skin.previewNone"),
+                Ui.T("skin.previewTrim"),
+                Ui.T("skin.previewDown"),
+                Ui.T("skin.previewTail"),
+            };
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 float cx = colWidth * (i + 0.5f);
                 DrawColumn(cx, size.Y, i, titles[i]);
@@ -324,6 +377,46 @@ public sealed partial class SkinEditorScreen : Screen
             // 头
             DrawRect(new Rect2(left, headY - noteHeight * 0.5f, laneWidth, noteHeight), headColor);
 
+            // 尾
+            if (mode == 3)
+            {
+                // 第 4 列：演示面尾对齐。
+                // 画一条虚线表示尾巴末端，再画贴图矩形，体现「自动对齐」把内容贴到末端
+                float tailTop = tailY - noteHeight * 1.6f;
+                var tailRect = new Rect2(left, tailTop, laneWidth, noteHeight * 1.6f);
+
+                if (_tuning.AlignHoldTail)
+                {
+                    // 对齐：贴图内容紧贴尾巴末端
+                    DrawRect(new Rect2(left + laneWidth * 0.1f, tailY - noteHeight,
+                        laneWidth * 0.8f, noteHeight), headColor with { A = 0.85f });
+                }
+                else
+                {
+                    // 不对齐：整张图居中，可能露出错位
+                    DrawRect(new Rect2(left + laneWidth * 0.1f, tailTop + noteHeight * 0.3f,
+                        laneWidth * 0.8f, noteHeight), headColor with { A = 0.55f });
+                }
+
+                // 尾巴末端参考线
+                DrawRect(new Rect2(left + laneWidth * 0.04f, tailY - 1, laneWidth * 0.92f, 2),
+                    new Color(1f, 0.4f, 0.4f, 0.8f));
+
+                if (font != null)
+                {
+                    string tag = _tuning.AlignHoldTail ? Ui.T("skin.alignOn") : Ui.T("skin.alignOff");
+                    DrawString(font, new Vector2(left, height - 38), tag,
+                        HorizontalAlignment.Center, laneWidth, 12,
+                        _tuning.AlignHoldTail ? new Color(0.4f, 1f, 0.6f) : new Color(1f, 0.5f, 0.5f));
+
+                    string off = $"{_tuning.HoldTailOffset:+0;-0;0}px";
+                    DrawString(font, new Vector2(left, height - 22), off,
+                        HorizontalAlignment.Center, laneWidth, 11, new Color(1, 1, 1, 0.45f));
+                }
+
+                return;
+            }
+
             // 尾（用一条亮边表示）
             DrawRect(new Rect2(left + laneWidth * 0.06f, tailY - 2, laneWidth * 0.88f, 4),
                 new Color(0.75f, 0.88f, 1f, 0.9f));
@@ -340,6 +433,6 @@ public sealed partial class SkinEditorScreen : Screen
             }
         }
 
-        private float colWidthSafe() => Size.X / 3f;
+        private float colWidthSafe() => Size.X / 4f;
     }
 }
