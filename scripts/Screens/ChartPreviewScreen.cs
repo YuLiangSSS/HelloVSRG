@@ -16,6 +16,13 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class ChartPreviewScreen : Screen
 {
+
+    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
+    protected override void Back()
+    {
+        if (OnBack != null) { OnBack(); return; }
+        base.Back();
+    }
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
 
@@ -54,7 +61,7 @@ public sealed partial class ChartPreviewScreen : Screen
         header.AddThemeConstantOverride("separation", 12);
         column.AddChild(header);
 
-        var back = Ui.MakeButton(Ui.T("common.back"), () => OnBack?.Invoke(), 16);
+        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 16);
         back.CustomMinimumSize = new Vector2(120, 42);
         header.AddChild(back);
 
@@ -109,7 +116,7 @@ public sealed partial class ChartPreviewScreen : Screen
     {
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
         {
-            OnBack?.Invoke();
+            Back();
             AcceptEvent();
             return;
         }

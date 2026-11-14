@@ -22,7 +22,7 @@ public sealed partial class GuideScreen : Screen
 
         var header = Ui.MakeHeader(Ui.T("guide.title"), out var actions);
         column.AddChild(header);
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.ShowMainMenu(), 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         var scroll = new ScrollContainer

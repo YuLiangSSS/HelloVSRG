@@ -12,6 +12,12 @@ public abstract partial class Screen : Control
     protected static readonly Color TextColor = UI.Ui.Text;
     protected static readonly Color TextDim = UI.Ui.TextDim;
 
+    /// <summary>
+    /// 点「返回」时的行为。默认走导航栈回到上一页；
+    /// 需要特殊返回路径的页面可以覆写它。
+    /// </summary>
+    protected virtual void Back() => Game.Instance?.GoBack();
+
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

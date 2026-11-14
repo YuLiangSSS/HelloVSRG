@@ -15,6 +15,13 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class SettingsScreen : Screen
 {
+
+    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
+    protected override void Back()
+    {
+        if (OnBack != null) { OnBack(); return; }
+        base.Back();
+    }
     private enum Section
     {
         Display,
@@ -521,7 +528,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(colorsNote);
 
         var openColors = Ui.MakeButton(Ui.T("colors.openEditor"), () =>
-            Game.Instance?.ShowColorEditor(() => Game.Instance?.ShowSettings(null)), 16);
+            Game.Instance?.ShowColorEditor(), 16);
         openColors.CustomMinimumSize = new Vector2(0, 44);
         openColors.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         box.AddChild(openColors);
@@ -795,7 +802,7 @@ public sealed partial class SettingsScreen : Screen
         if (_statusTimer <= 0) _statusLabel.Text = "";
     }
 
-    private void OnBackPressed() => OnBack?.Invoke();
+    private void OnBackPressed() => Back();
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {

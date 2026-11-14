@@ -1,7 +1,9 @@
 using Godot;
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.Screens;
@@ -15,6 +17,13 @@ public sealed partial class Game : Control
     public static Game? Instance { get; private set; }
 
     private Screen? _current;
+
+    /// <summary>
+    /// 导航栈：记录来路，供各页面的「返回」使用。
+    /// 之前每处返回都写死跳主页/选歌，导致「选歌→曲库→返回」会跳回主页。
+    /// </summary>
+    private readonly List<Type> _history = new();
+
     private NotificationCenter _notifications = null!;
 
     public override void _Ready()
@@ -32,8 +41,6 @@ public sealed partial class Game : Control
         RenderingServer.SetDefaultClearColor(Ui.Bg);
 
         // 显式设置窗口标题，去掉编辑器版引擎自动追加的 "(DEBUG)" 后缀。
-        // 那个后缀是引擎构建类型的标识（编辑器版 = debug），跟 C# 的 Debug/Release
-        // 配置无关，但容易让人误以为游戏跑的是 Debug 版。
         GetWindow().Title = "HelloVSRG";
 
         // 通知层要盖在所有界面之上
@@ -60,10 +67,15 @@ public sealed partial class Game : Control
         if (Instance == this) Instance = null;
     }
 
-    private Screen Swap(Screen next)
+    // ---------- 导航 ----------
+
+    /// <summary>切换界面；pushHistory = true 时把当前页记进返回栈。</summary>
+    private Screen Swap(Screen next, bool pushHistory = false)
     {
         if (_current != null)
         {
+            if (pushHistory) _history.Add(_current.GetType());
+
             RemoveChild(_current);
             _current.QueueFree();
         }
@@ -74,45 +86,92 @@ public sealed partial class Game : Control
         return next;
     }
 
-    public void ShowMainMenu() => Swap(new MainMenuScreen());
-
-    public void ShowSongSelect() => Swap(new SongSelectScreen());
-
-    public void ShowLibrary() => Swap(new LibraryScreen());
-
-    public void ShowGuide() => Swap(new GuideScreen());
-
-    /// <summary>打开判定集编辑器；onBack 决定返回时回到哪一屏。</summary>
-    public void ShowJudgeEditor(Action? onBack)
-        => Swap(new JudgeEditorScreen { OnBack = onBack ?? ShowMainMenu });
-
-    /// <summary>打开 HUD 编辑器；onBack 决定返回时回到哪一屏。</summary>
-    public void ShowHudEditor(Action? onBack)
-        => Swap(new HudEditorScreen { OnBack = onBack ?? ShowMainMenu });
-
-    /// <summary>打开全谱预览覆盖页。</summary>
-    public void ShowChartPreview(ChartInfo chart, Action? onBack)
+    /// <summary>
+    /// 回到上一页。栈空时退回主菜单。
+    /// 用类型重建页面（页面不保存输入状态，重建最省事且不会持有失效引用）。
+    /// </summary>
+    public void GoBack()
     {
-        var screen = new ChartPreviewScreen { OnBack = onBack ?? ShowSongSelect };
-        screen.Setup(chart);
+        if (_history.Count == 0)
+        {
+            ShowMainMenu();
+            return;
+        }
+
+        var previous = _history[^1];
+        _history.RemoveAt(_history.Count - 1);
+
+        // 重建上一页时不把它再压栈
+        var screen = CreateScreen(previous);
+        if (screen == null)
+        {
+            ShowMainMenu();
+            return;
+        }
+
         Swap(screen);
     }
 
+    private static Screen? CreateScreen(Type type)
+    {
+        if (type == typeof(MainMenuScreen)) return new MainMenuScreen();
+        if (type == typeof(SongSelectScreen)) return new SongSelectScreen();
+        if (type == typeof(LibraryScreen)) return new LibraryScreen();
+        if (type == typeof(GuideScreen)) return new GuideScreen();
+        if (type == typeof(SettingsScreen)) return new SettingsScreen();
+        if (type == typeof(SkinEditorScreen)) return new SkinEditorScreen();
+        if (type == typeof(HudEditorScreen)) return new HudEditorScreen();
+        if (type == typeof(JudgeEditorScreen)) return new JudgeEditorScreen();
+        if (type == typeof(ColorEditorScreen)) return new ColorEditorScreen();
+        return null;
+    }
+
+    /// <summary>清空返回栈（回主菜单时用）。</summary>
+    private void ResetHistory() => _history.Clear();
+
+    public void ShowMainMenu()
+    {
+        ResetHistory();
+        Swap(new MainMenuScreen());
+    }
+
+    public void ShowSongSelect() => Swap(new SongSelectScreen(), pushHistory: true);
+
+    public void ShowLibrary() => Swap(new LibraryScreen(), pushHistory: true);
+
+    public void ShowGuide() => Swap(new GuideScreen(), pushHistory: true);
+
+    /// <summary>打开判定集编辑器。</summary>
+    public void ShowJudgeEditor(Action? onBack = null)
+        => Swap(new JudgeEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+
+    /// <summary>打开 HUD 编辑器。</summary>
+    public void ShowHudEditor(Action? onBack = null)
+        => Swap(new HudEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+
+    /// <summary>打开全谱预览覆盖页。</summary>
+    public void ShowChartPreview(ChartInfo chart, Action? onBack = null)
+    {
+        var screen = new ChartPreviewScreen { OnBack = onBack ?? GoBack };
+        screen.Setup(chart);
+        Swap(screen, pushHistory: true);
+    }
+
     /// <summary>打开轨道配色编辑。</summary>
-    public void ShowColorEditor(Action? onBack)
-        => Swap(new ColorEditorScreen { OnBack = onBack ?? ShowSongSelect });
+    public void ShowColorEditor(Action? onBack = null)
+        => Swap(new ColorEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
-    /// <summary>打开皮肤编辑器；onBack 决定返回时回到哪一屏。</summary>
-    public void ShowSkinEditor(Action? onBack)
-        => Swap(new SkinEditorScreen { OnBack = onBack ?? ShowSongSelect });
+    /// <summary>打开皮肤编辑器。</summary>
+    public void ShowSkinEditor(Action? onBack = null)
+        => Swap(new SkinEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
-    /// <summary>打开设置；onBack 决定返回时回到哪一屏。</summary>
-    public void ShowSettings(Action? onBack)
-        => Swap(new SettingsScreen { OnBack = onBack ?? ShowMainMenu });
+    /// <summary>打开设置。</summary>
+    public void ShowSettings(Action? onBack = null)
+        => Swap(new SettingsScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
     /// <summary>弹出右上角通知。</summary>
-    public void Notify(string message, string kind = "info")
-        => _notifications?.Notify(message, kind);
+    public void Notify(string message, string kind = "info", double life = 4.0)
+        => _notifications?.Notify(message, kind, life);
 
     public void StartPlay(ChartInfo chart)
     {
@@ -131,8 +190,6 @@ public sealed partial class Game : Control
     /// <summary>
     /// 进入自动回放模式：观看谱面，输入无效，判定按当前判定集自动计算。
     /// </summary>
-    /// <param name="chart">要回放的谱面</param>
-    /// <param name="startMs">起始时间（毫秒）——选歌界面预览到的位置</param>
     public void StartAutoplay(ChartInfo chart, double startMs)
     {
         if (chart.Notes.Length == 0)
@@ -152,30 +209,88 @@ public sealed partial class Game : Control
         Swap(play);
     }
 
-    /// <summary>任何界面拖入 .osz / .osk 都走这里。</summary>
-    private void OnFilesDropped(string[] paths)
+    // ---------- 拖拽导入 ----------
+
+    /// <summary>是否正在后台导入（避免重复触发）。</summary>
+    private bool _importing;
+
+    /// <summary>
+    /// 任何界面拖入 .osz / .osk 都走这里。
+    /// 不再跳转到曲库页，改为后台导入 + 右上角通知，玩家当前在做的事不被打断。
+    /// </summary>
+    private async void OnFilesDropped(string[] paths)
     {
-        bool any = false;
+        var targets = new List<string>();
         foreach (var path in paths)
         {
-            if (LibraryScreen.IsSupported(path)) { any = true; break; }
+            if (LibraryScreen.IsSupported(path) && File.Exists(path)) targets.Add(path);
         }
 
-        if (!any)
+        if (targets.Count == 0)
         {
             Notify(Ui.T("notify.nothing"), "error");
             return;
         }
 
-        // 游玩中不打断，只提示
+        // 游玩中不打断
         if (_current is PlayScreen)
         {
             Notify(Ui.T("notify.playBlocked"), "error");
             return;
         }
 
-        if (_current is LibraryScreen library) library.ImportDropped(paths);
-        else ((LibraryScreen)Swap(new LibraryScreen())).ImportDropped(paths);
+        if (_importing)
+        {
+            Notify(Ui.T("notify.importBusy"), "info");
+            return;
+        }
+
+        _importing = true;
+        Notify(Ui.T("notify.importStarted", targets.Count), "info", 3.0);
+
+        int songs = 0, charts = 0, skins = 0;
+        var failures = new List<string>();
+
+        foreach (var target in targets)
+        {
+            string name = Path.GetFileName(target);
+            string ext = Path.GetExtension(target).ToLowerInvariant();
+
+            try
+            {
+                if (ext == ".osk")
+                {
+                    var result = await Task.Run(() => SkinLibrary.ImportOsk(target));
+                    if (result.Ok) skins++;
+                    else failures.Add(name);
+                }
+                else
+                {
+                    var summary = await OszImporter.ImportAsync(target);
+                    songs += summary.Songs;
+                    charts += summary.Charts;
+                    if (summary.Songs == 0) failures.Add(name);
+                }
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"导入失败 {target}: {e.Message}");
+                failures.Add(name);
+            }
+        }
+
+        _importing = false;
+
+        // 完成通知
+        if (failures.Count == 0)
+        {
+            Notify(Ui.T("notify.importDone", songs, charts, skins), "success", 5.0);
+        }
+        else
+        {
+            Notify(Ui.T("notify.importDoneWithErrors", songs, charts, skins, failures.Count),
+                "error", 6.0);
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)

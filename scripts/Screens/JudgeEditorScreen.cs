@@ -16,6 +16,13 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class JudgeEditorScreen : Screen
 {
+
+    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
+    protected override void Back()
+    {
+        if (OnBack != null) { OnBack(); return; }
+        base.Back();
+    }
     public Action? OnBack { get; set; }
 
     private ItemList _setList = null!;
@@ -41,7 +48,7 @@ public sealed partial class JudgeEditorScreen : Screen
         header.AddThemeConstantOverride("separation", 14);
         column.AddChild(header);
 
-        var back = Ui.MakeButton(Ui.T("common.back"), () => OnBack?.Invoke(), 17);
+        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 17);
         back.CustomMinimumSize = new Vector2(130, 46);
         header.AddChild(back);
 
@@ -569,7 +576,7 @@ public sealed partial class JudgeEditorScreen : Screen
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
         if (key.Keycode == Key.Escape)
         {
-            OnBack?.Invoke();
+            Back();
             AcceptEvent();
         }
     }

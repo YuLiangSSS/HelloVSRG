@@ -17,6 +17,13 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class SkinEditorScreen : Screen
 {
+
+    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
+    protected override void Back()
+    {
+        if (OnBack != null) { OnBack(); return; }
+        base.Back();
+    }
     public Action? OnBack { get; set; }
 
     private SkinInfo? _skin;
@@ -41,7 +48,7 @@ public sealed partial class SkinEditorScreen : Screen
         header.AddThemeConstantOverride("separation", 14);
         column.AddChild(header);
 
-        var back = Ui.MakeButton(Ui.T("common.back"), () => OnBack?.Invoke(), 17);
+        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 17);
         back.CustomMinimumSize = new Vector2(130, 46);
         header.AddChild(back);
 
@@ -49,7 +56,7 @@ public sealed partial class SkinEditorScreen : Screen
 
         // HUD 编辑器入口（HUD 与音符皮肤同属一个皮肤体系，从这里进更有逻辑）
         var hudBtn = Ui.MakeButton(Ui.T("hud.editorTitle"), () =>
-            Game.Instance?.ShowHudEditor(() => Game.Instance?.ShowSkinEditor(OnBack)), 15);
+            Game.Instance?.ShowHudEditor(), 15);
         hudBtn.CustomMinimumSize = new Vector2(0, 44);
         header.AddChild(hudBtn);
 
@@ -295,7 +302,7 @@ public sealed partial class SkinEditorScreen : Screen
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
         if (key.Keycode == Key.Escape)
         {
-            OnBack?.Invoke();
+            Back();
             AcceptEvent();
         }
     }

@@ -96,7 +96,7 @@ public sealed partial class SongSelectScreen : Screen
         var header = Ui.MakeHeader(Ui.T("select.title"), out var actions);
         column.AddChild(header);
 
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.ShowMainMenu(), 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
         actions.AddChild(Ui.MakeButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), 17));
 
         // 皮肤选择（紧跟在曲库按钮右侧）
@@ -326,7 +326,7 @@ public sealed partial class SongSelectScreen : Screen
         settings.SizeFlagsStretchRatio = 1f;
         rowActions.AddChild(settings);
 
-        var back = Ui.MakeButton(Ui.T("select.backToMenu"), () => Game.Instance?.ShowMainMenu(), 17);
+        var back = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
         back.SizeFlagsVertical = SizeFlags.ExpandFill;
         back.SizeFlagsStretchRatio = 1f;
         rowActions.AddChild(back);
@@ -335,7 +335,7 @@ public sealed partial class SongSelectScreen : Screen
     private void OnEditSkinPressed()
     {
         StopPreview();
-        Game.Instance?.ShowSkinEditor(() => Game.Instance?.ShowSongSelect());
+        Game.Instance?.ShowSkinEditor();
     }
 
     /// <summary>打开当前难度的全谱预览覆盖页。</summary>
@@ -343,7 +343,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_song == null || _song.Charts.Count == 0) return;
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        Game.Instance?.ShowChartPreview(_song.Charts[index], () => Game.Instance?.ShowSongSelect());
+        Game.Instance?.ShowChartPreview(_song.Charts[index]);
     }
 
     /// <summary>
@@ -515,7 +515,7 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnEditJudgePressed()
     {
-        Game.Instance?.ShowJudgeEditor(() => Game.Instance?.ShowSongSelect());
+        Game.Instance?.ShowJudgeEditor();
     }
 
     /// <summary>当前选中的谱面路径；没有选中时返回空串。</summary>
@@ -815,7 +815,7 @@ public sealed partial class SongSelectScreen : Screen
     private void OnSettingsPressed()
     {
         StopPreview();
-        Game.Instance?.ShowSettings(() => Game.Instance?.ShowSongSelect());
+        Game.Instance?.ShowSettings();
     }
 
     // ---------- 预览播放 ----------
@@ -920,7 +920,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             case Key.Escape:
                 StopPreview();
-                Game.Instance?.ShowMainMenu();
+                Game.Instance?.GoBack();
                 AcceptEvent();
                 break;
 

@@ -45,7 +45,7 @@ public sealed partial class MainMenuScreen : Screen
         menu.AddChild(Ui.MakeButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary()));
         menu.AddChild(Ui.MakeButton(Ui.T("menu.guide"), () => Game.Instance?.ShowGuide()));
         menu.AddChild(Ui.MakeButton(Ui.T("common.settings"),
-            () => Game.Instance?.ShowSettings(() => Game.Instance?.ShowMainMenu())));
+            () => Game.Instance?.ShowSettings()));
         menu.AddChild(Ui.MakeButton(Ui.T("menu.quit"), () => GetTree().Quit()));
 
         // 底部状态

@@ -438,6 +438,12 @@ public static class Loc
         ["notify.songFailed"] = ("导入失败：{0}", "Import failed: {0}"),
         ["notify.skinFailed"] = ("皮肤导入失败：{0}", "Skin import failed: {0}"),
         ["notify.nothing"] = ("没有可导入的文件", "Nothing to import"),
+        ["notify.importStarted"] = ("正在导入 {0} 个文件…", "Importing {0} file(s)…"),
+        ["notify.importBusy"] = ("已有导入任务在进行中", "An import is already running"),
+        ["notify.importDone"] = ("导入完成：{0} 首歌 / {1} 个难度 / {2} 个皮肤",
+            "Import finished: {0} songs / {1} charts / {2} skins"),
+        ["notify.importDoneWithErrors"] = ("导入完成：{0} 首歌 / {1} 个难度 / {2} 个皮肤，{3} 个失败",
+            "Import finished: {0} songs / {1} charts / {2} skins, {3} failed"),
         ["notify.playBlocked"] = ("游玩中无法导入，请先退出游玩", "Can't import while playing — leave the game first"),
         ["notify.openFolderFailed"] = ("无法打开文件夹：{0}", "Couldn't open folder: {0}"),
 

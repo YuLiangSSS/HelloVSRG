@@ -39,7 +39,7 @@ public sealed partial class LibraryScreen : Screen
         var header = Ui.MakeHeader(Ui.T("library.title"), out var actions);
         column.AddChild(header);
 
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.ShowMainMenu(), 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         column.AddChild(Ui.MakeLabel(Ui.T("library.desc"), 17, TextDim));
@@ -73,7 +73,7 @@ public sealed partial class LibraryScreen : Screen
         _pickButton.SizeFlagsVertical = SizeFlags.ExpandFill;
         buttons.AddChild(_pickButton);
 
-        _backButton = Ui.MakeButton(Ui.T("select.backToMenu"), () => Game.Instance?.ShowMainMenu(), 17);
+        _backButton = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
         _backButton.SizeFlagsVertical = SizeFlags.ExpandFill;
         buttons.AddChild(_backButton);
 
@@ -439,7 +439,7 @@ public sealed partial class LibraryScreen : Screen
         if (@event is not InputEventKey key || !key.Pressed || _busy) return;
         if (key.Keycode == Key.Escape)
         {
-            Game.Instance?.ShowMainMenu();
+            Game.Instance?.GoBack();
             AcceptEvent();
         }
     }

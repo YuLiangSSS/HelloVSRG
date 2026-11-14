@@ -23,6 +23,13 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class HudEditorScreen : Screen
 {
+
+    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
+    protected override void Back()
+    {
+        if (OnBack != null) { OnBack(); return; }
+        base.Back();
+    }
     public Action? OnBack { get; set; }
 
     private SkinInfo? _skin;
@@ -74,7 +81,7 @@ public sealed partial class HudEditorScreen : Screen
         header.AddThemeConstantOverride("separation", 12);
         column.AddChild(header);
 
-        var back = Ui.MakeButton(Ui.T("common.back"), () => OnBack?.Invoke(), 16);
+        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 16);
         back.CustomMinimumSize = new Vector2(110, 42);
         header.AddChild(back);
 
@@ -378,7 +385,7 @@ public sealed partial class HudEditorScreen : Screen
         if (key.Keycode == Key.Escape)
         {
             Apply();
-            OnBack?.Invoke();
+            Back();
             AcceptEvent();
             return;
         }
