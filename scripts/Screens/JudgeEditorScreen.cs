@@ -260,6 +260,11 @@ public sealed partial class JudgeEditorScreen : Screen
         var summary = Ui.MakeLabel(JudgeSets.DescribeSummary(_editing), 14, TextDim);
         summary.VerticalAlignment = VerticalAlignment.Center;
         actions.AddChild(summary);
+
+        // ---- 长条判定机制（每个判定集各有一份）----
+        _detail.AddChild(Ui.Spacer(12));
+        _detail.AddChild(Ui.MakeLabel(Ui.T("hold.section"), 21, Accent));
+        _detail.AddChild(MakeHoldMechanicsPanel(_editing));
     }
 
     private static Label HeaderCell(string text, float width)
@@ -350,6 +355,157 @@ public sealed partial class JudgeEditorScreen : Screen
         remove.Disabled = !editable || set.Windows.Count <= 1;
         row.AddChild(remove);
 
+        return row;
+    }
+
+    /// <summary>长条判定机制配置面板 + 下方说明文字。</summary>
+    private Control MakeHoldMechanicsPanel(JudgeSet set)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 6);
+
+        var mech = set.HoldMechanics;
+        bool editable = !set.IsBuiltin;
+
+        // 机制选择（不叫 V1/V2，只说头尾结合 / 分开）
+        var kindRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        kindRow.AddThemeConstantOverride("separation", 12);
+
+        var kindLabel = Ui.MakeLabel(Ui.T("hold.mechanic"), 16, Ui.Text);
+        kindLabel.CustomMinimumSize = new Vector2(150, 0);
+        kindLabel.VerticalAlignment = VerticalAlignment.Center;
+        kindRow.AddChild(kindLabel);
+
+        var kindOption = Ui.MakeOption(15);
+        kindOption.CustomMinimumSize = new Vector2(280, 36);
+        Ui.FillOption(kindOption, Ui.T("hold.combined"), Ui.T("hold.separate"));
+        kindOption.Selected = (int)mech.Kind;
+        kindOption.Disabled = !editable;
+        kindOption.ItemSelected += index =>
+        {
+            mech.Kind = index == 1 ? HoldMechanicKind.Separate : HoldMechanicKind.Combined;
+            JudgeSets.Save();
+            RebuildDetail();   // 切换机制后说明文字要变
+        };
+        kindRow.AddChild(kindOption);
+        kindRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(kindRow);
+
+        // 面尾乘数（两种机制都用得上）
+        box.AddChild(MakeMechanicSlider(Ui.T("hold.tailMultiplier"), 0.5, 4.0, 0.05,
+            mech.TailWindowMultiplier, editable,
+            v =>
+            {
+                mech.TailWindowMultiplier = v;
+                JudgeSets.Save();
+                UpdateExplain(set, v, null);
+            }));
+
+        // 头尾分开专属：不松阈值 / 补按档位 / 补按窗口
+        if (mech.Kind == HoldMechanicKind.Separate)
+        {
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.overholdMiss"), 0, 1000, 10,
+                mech.OverholdMissMs, editable,
+                v => { mech.OverholdMissMs = v; JudgeSets.Save(); }));
+
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
+                mech.ReboundMaxTier, editable,
+                v => { mech.ReboundMaxTier = (int)Math.Round(v); JudgeSets.Save(); }));
+
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundWindow"), 0, 1000, 10,
+                mech.ReboundWindowMs, editable,
+                v => { mech.ReboundWindowMs = v; JudgeSets.Save(); }));
+        }
+
+        // 说明区：把当前参数下「实际怎么算」讲清楚
+        _explainLabel = Ui.MakeLabel(BuildExplain(set), 13, TextDim);
+        _explainLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(_explainLabel);
+
+        return box;
+    }
+
+    private Label? _explainLabel;
+    private double _lastShownMultiplier = -1;
+
+    private void UpdateExplain(JudgeSet set, double multiplier, object? _)
+    {
+        if (_explainLabel == null) return;
+        _lastShownMultiplier = multiplier;
+        _explainLabel.Text = BuildExplain(set);
+    }
+
+    /// <summary>按当前机制与参数生成一段可读的说明。</summary>
+    private static string BuildExplain(JudgeSet set)
+    {
+        var m = set.HoldMechanics;
+        int best = 0;
+        double bestWindow = set.Windows.Count > 0 ? set.Windows[best].Late : 0;
+
+        if (m.Kind == HoldMechanicKind.Combined)
+        {
+            // 举一个具体例子：头完美、尾偏 x，算出合成均值落在哪档
+            double exampleTail = 40;
+            double scaled = m.ScaleTailErrorForCombined(exampleTail);
+            double mean = (0 + Math.Abs(scaled)) * 0.5;
+
+            int tier = set.Judge(mean);
+            string tierName = set.NameOf(tier);
+
+            return Ui.T("hold.explainCombined",
+                $"{m.TailWindowMultiplier:0.00}",
+                $"{exampleTail:0}",
+                $"{scaled:0.0}",
+                $"{mean:0.0}",
+                tierName,
+                $"{bestWindow:0.#}");
+        }
+
+        return Ui.T("hold.explainSeparate",
+            $"{m.TailWindowMultiplier:0.00}",
+            $"{bestWindow:0.#}",
+            $"{bestWindow * m.TailWindowMultiplier:0.#}",
+            $"{m.OverholdMissMs:0}",
+            Ui.T("hold.tierOrdinal", m.ReboundMaxTier),
+            $"{m.ReboundWindowMs:0}");
+    }
+
+    /// <summary>一行滑条（带数值），用于机制参数。</summary>
+    private Control MakeMechanicSlider(string title, double min, double max, double step,
+        double value, bool editable, Action<double> onChange)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row.AddThemeConstantOverride("separation", 12);
+
+        var label = Ui.MakeLabel(title, 16, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var slider = new ValueSlider
+        {
+            MinValue = min,
+            MaxValue = max,
+            Step = step,
+            CustomMinimumSize = new Vector2(280, 28),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            Disabled = !editable,
+        };
+        slider.SetValueSilent(value);
+        row.AddChild(slider);
+
+        var valueLabel = Ui.MakeLabel($"{value:0.##}", 15, Ui.Accent);
+        valueLabel.CustomMinimumSize = new Vector2(64, 0);
+        valueLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(valueLabel);
+
+        slider.ValueChanged += v =>
+        {
+            valueLabel.Text = $"{v:0.##}";
+            onChange(v);
+        };
+
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         return row;
     }
 

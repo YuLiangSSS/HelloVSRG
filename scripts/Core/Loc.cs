@@ -205,18 +205,22 @@ public static class Loc
         ["settings.judgePopupNote"] = ("关闭后判定文字直接出现、静止淡出。",
             "When off, the judgement text appears at full size and only fades out."),
 
-        // 长条判定机制
-        ["hold.mechanic"] = ("长条判定机制", "Hold Mechanic"),
-        ["hold.mechV1"] = ("V1 头尾结合", "V1 Combined"),
-        ["hold.mechV2"] = ("V2 头尾分开（osu score v2）", "V2 Separate (osu score v2)"),
-        ["hold.mechNote"] = ("V1：面头面尾取均值合成一个判定。V2：面头按普通音符判，面尾用乘数扩窗，一个面产生两条判定。",
-            "V1: head and tail combine into one judgement. V2: head judges like a normal note, tail uses a multiplier window — two judgements per hold."),
-        ["hold.tailMultiplier"] = ("面尾窗口乘数", "Tail Window Multiplier"),
-        ["hold.overholdMiss"] = ("按住不松判 Miss 阈值", "Overhold Miss Threshold"),
-        ["hold.reboundTier"] = ("补按最高判定档", "Rebound Max Tier"),
+        // 长条判定机制（每个判定集各有一份）
+        ["hold.section"] = ("长条判定机制", "Hold Mechanic"),
+        ["hold.mechanic"] = ("判定方式", "Mechanic"),
+        ["hold.combined"] = ("头尾结合", "Head + Tail Combined"),
+        ["hold.separate"] = ("头尾分开", "Head + Tail Separate"),
+        ["hold.tailMultiplier"] = ("面尾乘数", "Tail Multiplier"),
+        ["hold.overholdMiss"] = ("按住不松判 Miss", "Overhold Miss"),
+        ["hold.reboundTier"] = ("补按最高档位", "Rebound Max Tier"),
         ["hold.reboundWindow"] = ("补按窗口", "Rebound Window"),
         ["hold.tierOrdinal"] = ("第 {0} 高档", "Tier {0}"),
-        ["settings.holdSection"] = ("长条判定机制", "Hold Note Mechanic"),
+        ["hold.explainCombined"] = ("头尾结合：面头与面尾的误差取加权均值，再与头误差一起逐档比较。\n面尾乘数 {0} 会把面尾误差缩小后再参与计算，乘数越大面尾越宽容。\n例如面头完美、面尾偏 {1}ms → 折算为 {2}ms → 均值为 {3}ms → 判为「{4}」（最好档窗口 {5}ms）。",
+            "Combined: head and tail error are averaged (tail scaled by the multiplier) and compared per tier along with the head error.\nA multiplier of {0} shrinks the tail error before averaging — bigger means more forgiving on the tail.\nExample: perfect head, tail off by {1}ms → scaled to {2}ms → mean {3}ms → judged \"{4}\" (best tier {5}ms)."),
+        ["hold.explainSeparate"] = ("头尾分开：面头按普通音符判定，面尾单独判定，一个面产生两条判定记录。\n面尾窗口 = 普通窗口 × {0}（最好档 {1}ms → 面尾 {2}ms）。\n按住不松超过 {3}ms 判 Miss；未到尾松手先判 Miss，{5}ms 内补按可提升到「{4}」。",
+            "Separate: the head judges like a normal note and the tail on its own — two judgements per hold.\nTail window = normal window × {0} (best tier {1}ms → tail {2}ms).\nHolding past the end by {3}ms is a Miss; releasing early starts as a Miss, but a re-press within {5}ms can raise it to \"{4}\"."),
+        ["settings.holdMovedNote"] = ("长条判定机制现在属于「判定集」——每个判定集可以有自己的面尾设置，在判定编辑器里调整。",
+            "Hold mechanics now belong to each judgement set. Edit them in the Judgement Editor."),
 
         // HUD 编辑器
         ["hud.editorTitle"] = ("HUD 编辑器", "HUD Editor"),

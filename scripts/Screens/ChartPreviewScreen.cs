@@ -20,7 +20,7 @@ public sealed partial class ChartPreviewScreen : Screen
     private ChartNote[] _notes = Array.Empty<ChartNote>();
 
     /// <summary>每秒对应多少像素高度（缩放）。</summary>
-    private float _pixelsPerSecond = 90f;
+    private float _pixelsPerSecond = 260f;
 
     /// <summary>垂直滚动偏移（像素）。</summary>
     private float _scrollY;
@@ -186,17 +186,18 @@ public sealed partial class ChartPreviewScreen : Screen
 
             int keys = Math.Max(1, _owner._chart.KeyCount);
 
-            // 轨道宽度：整屏铺开，留一点边距
-            float padding = size.X * 0.04f;
-            float trackWidth = (size.X - padding * 2) / keys;
-            float laneGap = Mathf.Min(trackWidth * 0.12f, 3f);
-            float noteW = Mathf.Max(1f, trackWidth - laneGap * 2);
+            // 轨道之间留出明显空隙，让每一列能分开看
+            float padding = size.X * 0.03f;
+            float laneSpan = (size.X - padding * 2) / keys;
+            // 空隙占列宽的 22%（至少 2px，至多 10px）
+            float gap = Mathf.Clamp(laneSpan * 0.22f, 2f, 10f);
+            float noteW = Mathf.Max(1f, laneSpan - gap);
 
-            // 先画轨道底
+            // 先画轨道底（每列一条竖向色带，列间能看出分隔）
             for (int i = 0; i < keys; i++)
             {
-                float x = padding + i * trackWidth + laneGap;
-                DrawRect(new Rect2(x, 0, noteW, size.Y), new Color(1, 1, 1, 0.03f));
+                float x = padding + i * laneSpan + gap * 0.5f;
+                DrawRect(new Rect2(x, 0, noteW, size.Y), new Color(1, 1, 1, 0.04f));
             }
 
             // 音符：时间 → Y
@@ -217,7 +218,7 @@ public sealed partial class ChartPreviewScreen : Screen
                 if (note.Time > viewEndMs) break;   // 已按时间排序，可以提前结束
 
                 float y = (float)(note.Time / 1000.0 * pps - scroll);
-                float x = padding + note.Column * trackWidth + laneGap;
+                float x = padding + note.Column * laneSpan + gap * 0.5f;
                 var color = ColumnColors.Get(keys, note.Column);
 
                 if (note.IsHold)
@@ -226,16 +227,18 @@ public sealed partial class ChartPreviewScreen : Screen
                     float top = Math.Min(y, endY);
                     float height = Math.Max(1.5f, Math.Abs(endY - y));
 
-                    // 长条体：半透明
-                    DrawRect(new Rect2(x, top, noteW, height), color with { A = 0.42f });
-                    // 头与尾：不透明细条
-                    DrawRect(new Rect2(x, y, noteW, 2f), color);
-                    DrawRect(new Rect2(x, endY, noteW, 2f), color with { A = 0.9f });
+                    // 长条体：半透明填充（比音符淡，便于区分）
+                    DrawRect(new Rect2(x + noteW * 0.15f, top, noteW * 0.7f, height),
+                        color with { A = 0.35f });
+                    // 头与尾：不透明细条，标出长条边界
+                    DrawRect(new Rect2(x, y - 1.5f, noteW, 3f), color);
+                    DrawRect(new Rect2(x, endY - 1.5f, noteW, 3f), color with { A = 0.9f });
                 }
                 else
                 {
-                    float h = Mathf.Clamp(pps * 0.012f, 1.5f, 5f);
-                    DrawRect(new Rect2(x, y, noteW, h), color);
+                    // 音符高度跟着缩放走，但压得更扁一些，避免糊成一片
+                    float h = Mathf.Clamp(pps * 0.006f, 2f, 7f);
+                    DrawRect(new Rect2(x, y - h * 0.5f, noteW, h), color);
                 }
 
                 drawn++;

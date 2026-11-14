@@ -744,7 +744,7 @@ public sealed partial class PlayScreen : Screen
             if (note.Hit && note.Holding && !note.HoldDone)
             {
                 // ---- V2 机制：按住不松 -> 超过阈值判 Miss ----
-                if (_mechanics.Kind == HoldMechanicKind.V2 && _mechanics.OverholdMissMs > 0
+                if (_mechanics.Kind == HoldMechanicKind.Separate && _mechanics.OverholdMissMs > 0
                     && _songTime > note.Data.EndTime + _mechanics.OverholdMissMs)
                 {
                     // 尾巴按「乘数扩窗后的窗口」先判一次（迟松也是一次判定），
@@ -760,7 +760,7 @@ public sealed partial class PlayScreen : Screen
                 }
 
                 // ---- V1 机制：按过头（过了尾巴还没松）----
-                if (_mechanics.Kind == HoldMechanicKind.V1 && _songTime > note.Data.EndTime)
+                if (_mechanics.Kind == HoldMechanicKind.Combined && _songTime > note.Data.EndTime)
                 {
                     note.Overheld = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
@@ -771,7 +771,7 @@ public sealed partial class PlayScreen : Screen
                 }
 
                 // ---- V2 机制：到尾即结算（不松不惩罚，等玩家松手）----
-                if (_mechanics.Kind == HoldMechanicKind.V2 && _songTime >= note.Data.EndTime)
+                if (_mechanics.Kind == HoldMechanicKind.Separate && _songTime >= note.Data.EndTime)
                 {
                     // 尾巴到了：头已判过，此时按住状态待定，等玩家松手再判尾
                     note.HoldDone = true;
@@ -779,7 +779,7 @@ public sealed partial class PlayScreen : Screen
                 }
 
                 // ---- V1 机制：中途松手 ----
-                if (_mechanics.Kind == HoldMechanicKind.V1 && !held)
+                if (_mechanics.Kind == HoldMechanicKind.Combined && !held)
                 {
                     note.HoldDone = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
@@ -790,7 +790,7 @@ public sealed partial class PlayScreen : Screen
             }
 
             // ---- V2 机制：到尾之后等松手的已结算长条 ----
-            if (_mechanics.Kind == HoldMechanicKind.V2 && note.HoldDone && note.Hit
+            if (_mechanics.Kind == HoldMechanicKind.Separate && note.HoldDone && note.Hit
                 && !note.ReleaseJudged && _songTime >= note.Data.EndTime)
             {
                 bool stillHeld = IsColumnHeld(note.Data.Column);
@@ -808,7 +808,7 @@ public sealed partial class PlayScreen : Screen
             }
 
             // ---- V2 机制：未到尾松手 -> 先判 Miss，等补按 ----
-            if (_mechanics.Kind == HoldMechanicKind.V2 && note.Hit && note.Holding
+            if (_mechanics.Kind == HoldMechanicKind.Separate && note.Hit && note.Holding
                 && !note.HoldDone && !held && _songTime < note.Data.EndTime)
             {
                 note.Holding = false;
@@ -820,7 +820,7 @@ public sealed partial class PlayScreen : Screen
             }
 
             // ---- V2 机制：补按 ----
-            if (_mechanics.Kind == HoldMechanicKind.V2 && note.AwaitingRebound)
+            if (_mechanics.Kind == HoldMechanicKind.Separate && note.AwaitingRebound)
             {
                 // 补按检测在 TryHitColumn 里做；这里负责超时放弃
                 if (_songTime > note.Data.EndTime + _mechanics.ReboundWindowMs)
@@ -840,7 +840,7 @@ public sealed partial class PlayScreen : Screen
             // 结束的清理
             if (note.Data.IsHold)
             {
-                if (_mechanics.Kind == HoldMechanicKind.V2)
+                if (_mechanics.Kind == HoldMechanicKind.Separate)
                 {
                     // V2：头没按到的长条等尾巴窗口过完再清
                     if (_songTime > note.Data.EndTime + TailWindow(note.Data.Column)) _visual.RemoveAt(i);
@@ -863,7 +863,7 @@ public sealed partial class PlayScreen : Screen
         if (column < 0 || column >= _keyCount) return;
 
         // ---- V2 机制：先看有没有等待补按的长条 ----
-        if (_mechanics.Kind == HoldMechanicKind.V2)
+        if (_mechanics.Kind == HoldMechanicKind.Separate)
         {
             foreach (var note in _visual)
             {
