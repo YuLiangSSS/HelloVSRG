@@ -66,4 +66,20 @@ public sealed partial class MainMenuScreen : Screen
             ? Ui.T("menu.empty", ChartLibrary.MapsetPath)
             : Ui.T("menu.status", songs.Count, charts);
     }
+
+    /// <summary>
+    /// Esc 直接退出游戏。是否启用由设置决定（默认开启），
+    /// 关掉后主菜单对 Esc 不做任何响应。
+    /// </summary>
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (!Settings.EscQuitsOnMainMenu) return;
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+
+        if (key.Keycode == Key.Escape)
+        {
+            GetTree().Quit();
+            AcceptEvent();
+        }
+    }
 }

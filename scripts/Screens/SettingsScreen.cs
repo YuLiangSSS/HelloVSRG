@@ -528,6 +528,24 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 界面操作 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var escToggle = new CheckBox
+        {
+            Text = Ui.T("settings.escQuit"),
+            ButtonPressed = Settings.EscQuitsOnMainMenu,
+        };
+        escToggle.Toggled += on => Settings.SetEscQuitsOnMainMenu(on);
+        box.AddChild(escToggle);
+
+        var escNote = Ui.MakeLabel(Ui.T("settings.escQuitNote"), 14, TextDim);
+        escNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(escNote);
+
+        box.AddChild(Ui.Spacer(10));
+
         // 长条判定机制已移到「判定集」里（每个判定集各有一份），这里只给入口提示
         var holdNote = Ui.MakeLabel(Ui.T("settings.holdMovedNote"), 14, TextDim);
         holdNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;

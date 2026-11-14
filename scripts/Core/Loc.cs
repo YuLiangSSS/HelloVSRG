@@ -299,6 +299,11 @@ public static class Loc
         ["group.keyMode"] = ("按键数", "By Key Mode"),
 
         // 搜索延迟设置
+        ["settings.uiSection"] = ("界面操作", "Interface"),
+        ["settings.escQuit"] = ("在主菜单按 Esc 直接退出游戏", "Esc quits the game from the main menu"),
+        ["settings.escQuitNote"] = ("关掉后主菜单不会再响应 Esc，避免误触退出。", 
+            "When off, the main menu ignores Esc so you can't quit by accident."),
+
         ["settings.searchDelaySection"] = ("搜索", "Search"),
         ["settings.searchDelayLabel"] = ("搜索延迟刷新", "Search Debounce"),
         ["settings.searchDelayEnabled"] = ("启用延迟（防止大量谱面时输入卡顿）",
