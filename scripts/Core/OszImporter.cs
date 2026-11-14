@@ -41,13 +41,14 @@ public static class OszImporter
         ".mp4", ".avi", ".mov", ".wmv", ".flv", ".webm", ".mkv",
     };
 
-    public static Task<ImportSummary> ImportAsync(string oszPath, Action<string>? onProgress = null)
+    /// <summary>进度回调：(总体比例 0~1，负值表示不确定进度, 明细文字)。</summary>
+    public static Task<ImportSummary> ImportAsync(string oszPath, Action<float, string>? onProgress = null)
         => Task.Run(() => Import(oszPath, onProgress));
 
-    private static ImportSummary Import(string oszPath, Action<string>? onProgress)
+    private static ImportSummary Import(string oszPath, Action<float, string>? onProgress)
     {
         var summary = new ImportSummary();
-        onProgress?.Invoke($"正在读取 {Path.GetFileName(oszPath)} …");
+        onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(oszPath)));
 
         ZipArchive zip;
         try
@@ -121,11 +122,16 @@ public static class OszImporter
                 titleCounts[title] = titleCounts.TryGetValue(title, out int c) ? c + 1 : 1;
             }
 
+            // 每组（= 一首歌）解包前报一次「正在处理第几首」，解包完再报一次已完成数量，
+            // 这样进度条和「3/30」都能对上，单曲包也不会卡在 0%。
             int done = 0;
+            int count = groups.Count;
+            string packName = Path.GetFileName(oszPath);
+
             foreach (var group in groups.Values)
             {
-                done++;
-                onProgress?.Invoke($"{Path.GetFileName(oszPath)}：{done}/{groups.Count} 首");
+                onProgress?.Invoke(done / (float)count,
+                    Loc.T("import.groupProgress", packName, done + 1, count));
 
                 try
                 {
@@ -139,10 +145,15 @@ public static class OszImporter
                 {
                     summary.Errors.Add($"{group[0].Info.DisplayLine}: {e.Message}");
                 }
+
+                done++;
+                onProgress?.Invoke(done / (float)count,
+                    Loc.T("import.groupProgress", packName, done, count));
             }
         }
 
-        onProgress?.Invoke("导入完成");
+        // 收尾把进度条填满，调用方随后用 FinishProgress 换成结果提示
+        onProgress?.Invoke(1f, "");
         return summary;
     }
 

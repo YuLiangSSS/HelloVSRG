@@ -422,6 +422,9 @@ public static class Loc
         ["import.summaryErrors"] = ("\n有 {0} 个文件失败：", "\n{0} files failed:"),
         ["import.noOsu"] = ("{0}: 压缩包里没有 .osu 文件", "{0}: no .osu file in the archive"),
         ["import.badZip"] = ("{0}: 不是有效的 osz/zip（{1}）", "{0}: not a valid osz/zip ({1})"),
+        ["import.reading"] = ("正在读取 {0} …", "Reading {0} …"),
+        ["import.groupProgress"] = ("{0}：第 {1}/{2} 首", "{0}: song {1}/{2}"),
+        ["import.unpacking"] = ("正在解包 {0} …", "Unpacking {0} …"),
 
         // 皮肤
         ["skin.default"] = ("默认（纯代码）", "Default (code only)"),
@@ -438,8 +441,9 @@ public static class Loc
         ["notify.songFailed"] = ("导入失败：{0}", "Import failed: {0}"),
         ["notify.skinFailed"] = ("皮肤导入失败：{0}", "Skin import failed: {0}"),
         ["notify.nothing"] = ("没有可导入的文件", "Nothing to import"),
-        ["notify.importStarted"] = ("正在导入 {0} 个文件…", "Importing {0} file(s)…"),
         ["notify.importBusy"] = ("已有导入任务在进行中", "An import is already running"),
+        ["notify.importTitle"] = ("导入中 {0}/{1}", "Importing {0}/{1}"),
+        ["notify.importTitleOne"] = ("正在导入", "Importing"),
         ["notify.importDone"] = ("导入完成：{0} 首歌 / {1} 个难度 / {2} 个皮肤",
             "Import finished: {0} songs / {1} charts / {2} skins"),
         ["notify.importDoneWithErrors"] = ("导入完成：{0} 首歌 / {1} 个难度 / {2} 个皮肤，{3} 个失败",

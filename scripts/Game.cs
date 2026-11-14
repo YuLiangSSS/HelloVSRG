@@ -173,6 +173,18 @@ public sealed partial class Game : Control
     public void Notify(string message, string kind = "info", double life = 4.0)
         => _notifications?.Notify(message, kind, life);
 
+    /// <summary>开始一条带进度条的常驻通知，返回句柄。</summary>
+    public int BeginProgress(string message, string kind = "info")
+        => _notifications?.BeginProgress(message, kind) ?? 0;
+
+    /// <summary>更新进度通知。比例 &lt; 0 表示不确定进度。</summary>
+    public void UpdateProgress(int id, float ratio, string? detail = null, string? message = null)
+        => _notifications?.UpdateProgress(id, ratio, detail, message);
+
+    /// <summary>结束进度通知，换成结果提示。</summary>
+    public void FinishProgress(int id, string message, string kind = "success", double life = 5.0)
+        => _notifications?.FinishProgress(id, message, kind, life);
+
     public void StartPlay(ChartInfo chart)
     {
         if (chart.Notes.Length == 0)
@@ -246,27 +258,50 @@ public sealed partial class Game : Control
         }
 
         _importing = true;
-        Notify(Ui.T("notify.importStarted", targets.Count), "info", 3.0);
+
+        // 进度条常驻通知：总进度按文件数摊，单个文件内部的进度用回调顶替这一份额度
+        int total = targets.Count;
+        int progressId = BeginProgress(
+            total > 1 ? Ui.T("notify.importTitle", 0, total) : Ui.T("notify.importTitleOne"));
 
         int songs = 0, charts = 0, skins = 0;
         var failures = new List<string>();
 
-        foreach (var target in targets)
+        for (int i = 0; i < total; i++)
         {
+            var target = targets[i];
             string name = Path.GetFileName(target);
             string ext = Path.GetExtension(target).ToLowerInvariant();
+            string headline = total > 1 ? Ui.T("notify.importTitle", i + 1, total) : Ui.T("notify.importTitleOne");
+
+            // 文件内进度映射到 [i, i+1) 这一段；明细文字由导入器给出（已含文件名）
+            int index = i;
+            void OnFileProgress(float ratio, string detail)
+            {
+                if (ratio < 0)
+                {
+                    UpdateProgress(progressId, -1f, detail, headline);
+                    return;
+                }
+
+                float overall = (index + Mathf.Clamp(ratio, 0, 1)) / total;
+                UpdateProgress(progressId, overall, detail, headline);
+            }
 
             try
             {
                 if (ext == ".osk")
                 {
+                    UpdateProgress(progressId, i / (float)total,
+                        Loc.T("import.unpacking", name), headline);
+
                     var result = await Task.Run(() => SkinLibrary.ImportOsk(target));
                     if (result.Ok) skins++;
                     else failures.Add(name);
                 }
                 else
                 {
-                    var summary = await OszImporter.ImportAsync(target);
+                    var summary = await OszImporter.ImportAsync(target, OnFileProgress);
                     songs += summary.Songs;
                     charts += summary.Charts;
                     if (summary.Songs == 0) failures.Add(name);
@@ -277,19 +312,22 @@ public sealed partial class Game : Control
                 GD.PushWarning($"导入失败 {target}: {e.Message}");
                 failures.Add(name);
             }
+
+            UpdateProgress(progressId, (i + 1) / (float)total, name, headline);
         }
 
         _importing = false;
 
-        // 完成通知
+        // 完成通知：把进度条换成一句话结果
         if (failures.Count == 0)
         {
-            Notify(Ui.T("notify.importDone", songs, charts, skins), "success", 5.0);
+            FinishProgress(progressId,
+                Ui.T("notify.importDone", songs, charts, skins), "success", 5.0);
         }
         else
         {
-            Notify(Ui.T("notify.importDoneWithErrors", songs, charts, skins, failures.Count),
-                "error", 6.0);
+            FinishProgress(progressId,
+                Ui.T("notify.importDoneWithErrors", songs, charts, skins, failures.Count), "error", 6.0);
         }
     }
 
