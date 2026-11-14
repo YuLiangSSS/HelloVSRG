@@ -10,7 +10,28 @@ namespace HelloVSRG.Screens;
 /// <summary>选歌界面：左边曲目列表，右边歌曲信息 + 难度列表。</summary>
 public sealed partial class SongSelectScreen : Screen
 {
+    /// <summary>完整曲库（扫描结果，不受筛选影响）。</summary>
     private readonly List<SongSet> _songs = new();
+
+    /// <summary>当前筛选/排序结果里可见的歌（列表按这个显示）。</summary>
+    private readonly List<SongSet> _visible = new();
+
+    /// <summary>筛选引擎（后台计算，避免大数据量卡 UI）。</summary>
+    private SongFilterEngine? _filter;
+
+    /// <summary>搜索/筛选参数。</summary>
+    private string _query = "";
+    private int _keyFilter;
+    private SongSort _sort = SongSort.Title;
+    private SongGroup _group;
+
+    /// <summary>搜索延迟计时（0 = 立即）。</summary>
+    private double _searchDelayTimer;
+    private bool _searchPending;
+
+    private LineEdit _searchBox = null!;
+    private Label _loadingLabel = null!;
+    private Label _countLabel = null!;
 
     private ItemList _songList = null!;
     private ItemList _chartList = null!;
@@ -45,7 +66,11 @@ public sealed partial class SongSelectScreen : Screen
         LoadLibrary();
         BuildLayout();
 
-        if (_songs.Count > 0) SelectSong(0);
+        // 筛选引擎：后台计算，结果回主线程刷新列表
+        _filter = new SongFilterEngine();
+        _filter.Completed += OnFilterCompleted;
+
+        if (_songs.Count > 0) RequestFilter();
         else ShowEmptyState();
 
         // 判定集下拉与预览与歌曲无关，末了统一刷一次
@@ -96,20 +121,44 @@ public sealed partial class SongSelectScreen : Screen
         body.AddThemeConstantOverride("separation", 28);
         column.AddChild(body);
 
-        // 左：曲目列表
-        _songList = new ItemList
+        // 左：搜索/筛选/排序工具条 + 曲目列表
+        var leftColumn = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(440, 0),
+            CustomMinimumSize = new Vector2(470, 0),
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 0.8f,
+            SizeFlagsStretchRatio = 0.85f,
+        };
+        leftColumn.AddThemeConstantOverride("separation", 8);
+        body.AddChild(leftColumn);
+
+        BuildToolbar(leftColumn);
+
+        // 列表区（含「加载中」提示，覆盖在列表上）
+        var listHolder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
+        leftColumn.AddChild(listHolder);
+
+        _songList = new ItemList
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             AllowReselect = true,
             AutoHeight = false,
         };
-        foreach (var song in _songs) _songList.AddItem(SongLine(song));
         _songList.ItemSelected += OnSongSelected;
         _songList.ItemActivated += _ => StartSelected();
-        body.AddChild(ListFactory.Wrap(_songList));
+        var wrapped = ListFactory.Wrap(_songList);
+        Ui.Fill(wrapped);
+        listHolder.AddChild(wrapped);
+
+        // 加载中提示（筛选计算中显示，避免用户以为卡死）
+        _loadingLabel = Ui.MakeLabel(Ui.T("select.loading"), 18, Ui.Accent);
+        _loadingLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _loadingLabel.VerticalAlignment = VerticalAlignment.Center;
+        Ui.Fill(_loadingLabel);
+        _loadingLabel.Visible = false;
+        _loadingLabel.MouseFilter = MouseFilterEnum.Ignore;
+        listHolder.AddChild(_loadingLabel);
 
         // 右：信息面板（上：曲绘 + 元数据；中：难度列表；下：操作）
         var info = new VBoxContainer
@@ -528,17 +577,185 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongSelected(long index)
     {
-        if (index < 0 || index >= _songs.Count) return;
-        SelectSong((int)index);
+        int visibleIndex = ItemToVisibleIndex((int)index);
+        if (visibleIndex < 0) return;   // 点到分组标题
+        if (visibleIndex >= _visible.Count) return;
+        SelectSong(visibleIndex);
     }
+
+    // ---------- 搜索 / 筛选 / 排序 / 分组 ----------
+
+    private void BuildToolbar(VBoxContainer parent)
+    {
+        // 第一行：搜索框 + 计数
+        var row1 = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row1.AddThemeConstantOverride("separation", 10);
+        parent.AddChild(row1);
+
+        _searchBox = new LineEdit
+        {
+            PlaceholderText = Ui.T("select.searchPlaceholder"),
+            CustomMinimumSize = new Vector2(0, 38),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClearButtonEnabled = true,
+        };
+        _searchBox.TextChanged += OnSearchTextChanged;
+        row1.AddChild(_searchBox);
+
+        _countLabel = Ui.MakeLabel("", 13, TextDim);
+        _countLabel.CustomMinimumSize = new Vector2(100, 0);
+        _countLabel.VerticalAlignment = VerticalAlignment.Center;
+        _countLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        row1.AddChild(_countLabel);
+
+        // 第二行：键数筛选 + 排序 + 分组
+        var row2 = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+        row2.AddThemeConstantOverride("separation", 8);
+        parent.AddChild(row2);
+
+        var keyOption = Ui.MakeOption(14);
+        keyOption.CustomMinimumSize = new Vector2(96, 34);
+        var keyLabels = new List<string> { Ui.T("select.allKeyModes") };
+        foreach (int k in KeyBindings.KeyModes) keyLabels.Add($"{k}K");
+        Ui.FillOption(keyOption, keyLabels.ToArray());
+        keyOption.ItemSelected += index =>
+        {
+            _keyFilter = index <= 0
+                ? 0
+                : KeyBindings.KeyModes[Mathf.Clamp((int)index - 1, 0, KeyBindings.KeyModes.Length - 1)];
+            RequestFilter();
+        };
+        row2.AddChild(keyOption);
+
+        var sortOption = Ui.MakeOption(14);
+        sortOption.CustomMinimumSize = new Vector2(140, 34);
+        Ui.FillOption(sortOption,
+            Ui.T("sort.title"), Ui.T("sort.artist"), Ui.T("sort.recentPlayed"),
+            Ui.T("sort.recentAdded"), Ui.T("sort.keyMode"), Ui.T("sort.duration"));
+        sortOption.Selected = (int)_sort;
+        sortOption.ItemSelected += index =>
+        {
+            _sort = (SongSort)Mathf.Clamp((int)index, 0, 5);
+            RequestFilter();
+        };
+        row2.AddChild(sortOption);
+
+        var groupOption = Ui.MakeOption(14);
+        groupOption.CustomMinimumSize = new Vector2(120, 34);
+        Ui.FillOption(groupOption,
+            Ui.T("group.none"), Ui.T("group.folder"), Ui.T("group.initial"), Ui.T("group.keyMode"));
+        groupOption.Selected = (int)_group;
+        groupOption.ItemSelected += index =>
+        {
+            _group = (SongGroup)Mathf.Clamp((int)index, 0, 3);
+            RequestFilter();
+        };
+        row2.AddChild(groupOption);
+    }
+
+    /// <summary>搜索框输入：按设置延迟触发刷新，避免大数据量下每字符都重算。</summary>
+    private void OnSearchTextChanged(string text)
+    {
+        _query = text;
+
+        if (!Settings.SearchDelayEnabled || Settings.SearchDelaySeconds <= 0.001)
+        {
+            RequestFilter();
+            return;
+        }
+
+        _searchDelayTimer = Settings.SearchDelaySeconds;
+        _searchPending = true;
+    }
+
+    /// <summary>发起后台筛选。</summary>
+    private void RequestFilter()
+    {
+        _searchPending = false;
+        _searchDelayTimer = 0;
+
+        if (_filter == null) return;
+
+        _filter.Request(_songs, _query, _keyFilter, _sort, _group);
+        if (_filter.IsBusy) _loadingLabel.Visible = true;
+    }
+
+    /// <summary>筛选结果回到主线程后刷新列表。</summary>
+    private void OnFilterCompleted(LibraryView view)
+    {
+        _loadingLabel.Visible = false;
+
+        var previous = _song;
+
+        _visible.Clear();
+        _songList.Clear();
+
+        foreach (var (header, list) in view.Groups)
+        {
+            if (header.Length > 0) _songList.AddItem($"— {header} ({list.Count}) —");
+            foreach (var song in list)
+            {
+                _songList.AddItem(SongLine(song));
+                _visible.Add(song);
+            }
+        }
+
+        _countLabel.Text = Ui.T("select.countShort", view.TotalSongs, view.TotalCharts);
+
+        if (_visible.Count == 0)
+        {
+            ShowEmptyState();
+            return;
+        }
+
+        int index = previous != null ? _visible.IndexOf(previous) : -1;
+        if (index < 0) index = 0;
+        SelectSong(index);
+    }
+
+    /// <summary>把 _visible 下标映射到 ItemList 行号（跳过分组标题行）。</summary>
+    private int VisibleToItemIndex(int visibleIndex)
+    {
+        int seen = 0;
+        for (int i = 0; i < _songList.ItemCount; i++)
+        {
+            if (IsHeaderRow(i)) continue;
+            if (seen == visibleIndex) return i;
+            seen++;
+        }
+        return -1;
+    }
+
+    /// <summary>把 ItemList 行号映射回 _visible 下标（分组标题返回 -1）。</summary>
+    private int ItemToVisibleIndex(int itemIndex)
+    {
+        if (IsHeaderRow(itemIndex)) return -1;
+
+        int seen = 0;
+        for (int i = 0; i < itemIndex && i < _songList.ItemCount; i++)
+        {
+            if (IsHeaderRow(i)) continue;
+            seen++;
+        }
+        return seen;
+    }
+
+    private bool IsHeaderRow(int itemIndex)
+        => itemIndex >= 0 && itemIndex < _songList.ItemCount
+           && _songList.GetItemText(itemIndex).StartsWith("— ", StringComparison.Ordinal);
 
     private void SelectSong(int index)
     {
-        if (index < 0 || index >= _songs.Count) return;
+        if (index < 0 || index >= _visible.Count) return;
 
-        _song = _songs[index];
-        _songList.Select(index);
-        _songList.EnsureCurrentIsVisible();
+        _song = _visible[index];
+
+        int itemIndex = VisibleToItemIndex(index);
+        if (itemIndex >= 0)
+        {
+            _songList.Select(itemIndex);
+            _songList.EnsureCurrentIsVisible();
+        }
 
         UiSounds.Switch();
         _empty.Visible = false;
@@ -625,6 +842,16 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _Process(double delta)
     {
+        // 搜索延迟计时
+        if (_searchPending)
+        {
+            _searchDelayTimer -= delta;
+            if (_searchDelayTimer <= 0) RequestFilter();
+        }
+
+        // 后台筛选结果回收（主线程）
+        _filter?.Poll();
+
         if (_preview == null || !_preview.Playing) return;
 
         _previewTimer += delta;
@@ -666,6 +893,7 @@ public sealed partial class SongSelectScreen : Screen
     public override void _ExitTree()
     {
         StopPreview();
+        _filter?.Dispose();
         base._ExitTree();
     }
 
@@ -713,9 +941,10 @@ public sealed partial class SongSelectScreen : Screen
 
     private void MoveSong(int delta)
     {
-        if (_songs.Count == 0) return;
-        int index = _song == null ? 0 : _songs.IndexOf(_song);
-        SelectSong(Math.Clamp(index + delta, 0, _songs.Count - 1));
+        if (_visible.Count == 0) return;
+        int index = _song == null ? 0 : _visible.IndexOf(_song);
+        if (index < 0) index = 0;
+        SelectSong(Math.Clamp(index + delta, 0, _visible.Count - 1));
     }
 
     private void MoveChart(int delta)

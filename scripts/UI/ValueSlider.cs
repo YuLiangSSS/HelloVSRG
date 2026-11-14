@@ -24,6 +24,26 @@ public sealed partial class ValueSlider : Control
     /// <summary>用户开始/结束拖动时触发（拖动中 = true）。</summary>
     public event Action<bool>? DragEnded;
 
+    private bool _disabled;
+
+    /// <summary>禁用后不响应输入，绘制也变暗。</summary>
+    public bool Disabled
+    {
+        get => _disabled;
+        set
+        {
+            _disabled = value;
+            QueueRedraw();
+        }
+    }
+
+    /// <summary>设置面板里可能用 Enabled 语义，两者等价。</summary>
+    public bool Enabled
+    {
+        get => !_disabled;
+        set => Disabled = !value;
+    }
+
     private const float TrackHeight = 8;
     private const float GrabberRadius = 9;
 
@@ -66,6 +86,8 @@ public sealed partial class ValueSlider : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (_disabled) return;
+
         if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
         {
             if (mb.Pressed)
@@ -124,13 +146,14 @@ public sealed partial class ValueSlider : Control
 
     public override void _Draw()
     {
+        var dim = _disabled ? 0.4f : 1f;
         float y = TrackY;
         float left = TrackLeft;
         float right = TrackRight;
         float gx = GrabberX;
 
         // 槽
-        DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight), new Color("39465a"));
+        DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight), new Color("39465a") with { A = dim });
 
         // 已填充部分
         if (gx > left)

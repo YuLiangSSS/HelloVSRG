@@ -1,5 +1,6 @@
 using Godot;
 
+using System;
 using System.Collections.Generic;
 
 namespace HelloVSRG.Core;
@@ -34,6 +35,9 @@ public sealed class ChartInfo
     public double OverallDifficulty = 8;
     public double PreviewTime = -1;
 
+    /// <summary>音频总时长（秒），扫描时读取，未知为 0。</summary>
+    public double AudioLength;
+
     /// <summary>音频绝对路径，未找到时为空串。</summary>
     public string AudioPath = "";
 
@@ -59,5 +63,39 @@ public sealed class SongSet
     public string BackgroundPath = "";
     public List<ChartInfo> Charts = new();
 
+    /// <summary>最近一次游玩的时间（UTC，未玩过为 0）。</summary>
+    public DateTime LastPlayedUtc;
+
+    /// <summary>注册/导入时间（UTC，用于「最近导入」排序）。</summary>
+    public DateTime AddedUtc;
+
+    /// <summary>来源文件夹（显示用：Mapset 或某个外部文件夹）。</summary>
+    public string SourceRoot = "";
+
     public string DisplayName => string.IsNullOrEmpty(Artist) ? Title : $"{Artist} - {Title}";
+
+    /// <summary>标题首字母（用于按字母分组，非字母归到 #）。</summary>
+    public string TitleInitial
+    {
+        get
+        {
+            string t = Title.TrimStart();
+            if (t.Length == 0) return "#";
+
+            char c = char.ToUpperInvariant(t[0]);
+            // 只保留 A-Z；中文/数字/符号统一归到 #
+            return c >= 'A' && c <= 'Z' ? c.ToString() : "#";
+        }
+    }
+
+    /// <summary>该歌里所有难度支持的键数集合。</summary>
+    public HashSet<int> KeyModes
+    {
+        get
+        {
+            var set = new HashSet<int>();
+            foreach (var c in Charts) set.Add(c.KeyCount);
+            return set;
+        }
+    }
 }

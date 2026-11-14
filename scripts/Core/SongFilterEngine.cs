@@ -1,0 +1,267 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace HelloVSRG.Core;
+
+/// <summary>按什么分组。</summary>
+public enum SongGroup
+{
+    None = 0,
+    Folder = 1,
+    Initial = 2,
+    KeyMode = 3,
+}
+
+/// <summary>排序方式。</summary>
+public enum SongSort
+{
+    Title = 0,
+    Artist = 1,
+    RecentlyPlayed = 2,
+    RecentlyAdded = 3,
+    KeyMode = 4,
+    Duration = 5,
+}
+
+/// <summary>谱面库视图：筛选 + 排序 + 分组的结果。</summary>
+public sealed class LibraryView
+{
+    /// <summary>分组标题 → 该组的歌（保持排序结果）。</summary>
+    public readonly List<(string Header, List<SongSet> Songs)> Groups = new();
+
+    public int TotalSongs;
+    public int TotalCharts;
+
+    public bool IsEmpty => Groups.Count == 0;
+}
+
+/// <summary>
+/// 谱面库筛选/排序/分组的异步引擎。
+///
+/// 谱面量大时每次输入都同步重算会卡住 UI，所以：
+/// - 计算放到线程池，不阻塞主线程
+/// - 每次请求递增版本号，算完若版本已过期就丢弃（避免旧结果覆盖新结果）
+/// - 同一时刻只保留一个在途任务，新请求取消旧的
+///
+/// 用法：Request(...) 之后每帧调 Poll()，算完会通过 Completed 回调交回主线程。
+/// </summary>
+public sealed class SongFilterEngine : IDisposable
+{
+    /// <summary>计算完成回调（**在主线程的 Poll 中调用**，可安全操作 UI）。</summary>
+    public event Action<LibraryView>? Completed;
+
+    private int _version;
+    private CancellationTokenSource? _cts;
+    private Task<LibraryView?>? _pending;
+    private bool _disposed;
+
+    /// <summary>当前是否有在途计算（UI 用来显示「加载中」）。</summary>
+    public bool IsBusy => _pending is { IsCompleted: false };
+
+    /// <summary>请求一次筛选（可频繁调用，旧的会被取消）。</summary>
+    public void Request(List<SongSet> songs, string query, int keyFilter,
+        SongSort sort, SongGroup group)
+    {
+        if (_disposed) return;
+
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _version++;
+
+        // 快照：后台线程不碰可能被主线程改动的集合
+        var snapshot = new List<SongSet>(songs);
+
+        _pending = Task.Run(() => Compute(snapshot, query, keyFilter, sort, group, token), token);
+    }
+
+    /// <summary>在主线程每帧调用；有结果就触发 Completed。</summary>
+    public void Poll()
+    {
+        if (_disposed || _pending == null || !_pending.IsCompleted) return;
+
+        var task = _pending;
+        _pending = null;
+
+        if (task.IsCanceled || task.IsFaulted) return;
+        var view = task.Result;
+        if (view == null) return;
+
+        Completed?.Invoke(view);
+    }
+
+    private static LibraryView? Compute(List<SongSet> songs, string query, int keyFilter,
+        SongSort sort, SongGroup group, CancellationToken token)
+    {
+        var view = new LibraryView();
+        string q = query.Trim();
+
+        // ---- 筛选 ----
+        var filtered = new List<SongSet>();
+
+        for (int i = 0; i < songs.Count; i++)
+        {
+            if ((i & 63) == 0 && token.IsCancellationRequested) return null;
+
+            var song = songs[i];
+
+            // 键数过滤：任一难度匹配就保留
+            if (keyFilter > 0)
+            {
+                bool any = false;
+                foreach (var c in song.Charts)
+                {
+                    if (c.KeyCount == keyFilter) { any = true; break; }
+                }
+                if (!any) continue;
+            }
+
+            if (q.Length > 0 && !Matches(song, q)) continue;
+
+            filtered.Add(song);
+        }
+
+        if (token.IsCancellationRequested) return null;
+
+        // ---- 排序 ----
+        filtered.Sort(Comparator(sort));
+
+        if (token.IsCancellationRequested) return null;
+
+        // ---- 统计 ----
+        view.TotalSongs = filtered.Count;
+        foreach (var s in filtered)
+        {
+            if (keyFilter > 0)
+            {
+                foreach (var c in s.Charts)
+                    if (c.KeyCount == keyFilter) view.TotalCharts++;
+            }
+            else
+            {
+                view.TotalCharts += s.Charts.Count;
+            }
+        }
+
+        // ---- 分组 ----
+        if (group == SongGroup.None)
+        {
+            view.Groups.Add(("", filtered));
+            return view;
+        }
+
+        var order = new List<string>();
+        var map = new Dictionary<string, List<SongSet>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var song in filtered)
+        {
+            string header = group switch
+            {
+                SongGroup.Folder => FolderHeader(song),
+                SongGroup.Initial => song.TitleInitial,
+                SongGroup.KeyMode => KeyModeHeader(song, keyFilter),
+                _ => "",
+            };
+
+            if (!map.TryGetValue(header, out var list))
+            {
+                map[header] = list = new List<SongSet>();
+                order.Add(header);
+            }
+            list.Add(song);
+        }
+
+        if (group == SongGroup.KeyMode)
+            order.Sort((a, b) => ParseKeyMode(a).CompareTo(ParseKeyMode(b)));
+        else if (group == SongGroup.Initial)
+            order.Sort((a, b) =>
+            {
+                if (a == "#") return 1;
+                if (b == "#") return -1;
+                return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+            });
+        else
+            order.Sort(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var header in order)
+            view.Groups.Add((header, map[header]));
+
+        return view;
+    }
+
+    private static Comparison<SongSet> Comparator(SongSort sort) => sort switch
+    {
+        SongSort.Title => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+        SongSort.Artist => (a, b) =>
+        {
+            int r = string.Compare(a.Artist, b.Artist, StringComparison.OrdinalIgnoreCase);
+            return r != 0 ? r : string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
+        },
+        SongSort.RecentlyPlayed => (a, b) => b.LastPlayedUtc.CompareTo(a.LastPlayedUtc),
+        SongSort.RecentlyAdded => (a, b) => b.AddedUtc.CompareTo(a.AddedUtc),
+        SongSort.KeyMode => (a, b) =>
+        {
+            int ka = a.Charts.Count > 0 ? a.Charts[0].KeyCount : 0;
+            int kb = b.Charts.Count > 0 ? b.Charts[0].KeyCount : 0;
+            int r = ka.CompareTo(kb);
+            return r != 0 ? r : string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
+        },
+        SongSort.Duration => (a, b) =>
+        {
+            double da = a.Charts.Count > 0 ? a.Charts[0].AudioLength : 0;
+            double db = b.Charts.Count > 0 ? b.Charts[0].AudioLength : 0;
+            return db.CompareTo(da);
+        },
+        _ => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+    };
+
+    private static int ParseKeyMode(string header)
+    {
+        int i = header.IndexOf('K');
+        return i > 0 && int.TryParse(header[..i], out int k) ? k : 0;
+    }
+
+    private static string FolderHeader(SongSet song)
+    {
+        string root = song.SourceRoot;
+        if (string.IsNullOrEmpty(root)) return "?";
+
+        string name = System.IO.Path.GetFileName(root.TrimEnd('/', '\\'));
+        return name.Length > 0 ? name : root;
+    }
+
+    private static string KeyModeHeader(SongSet song, int keyFilter)
+    {
+        if (keyFilter > 0) return $"{keyFilter}K";
+        int k = song.Charts.Count > 0 ? song.Charts[0].KeyCount : 0;
+        return $"{k}K";
+    }
+
+    private static bool Matches(SongSet song, string query)
+    {
+        if (song.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (song.Artist.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (song.FolderName.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+
+        foreach (var c in song.Charts)
+        {
+            if (c.Version.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+    }
+}

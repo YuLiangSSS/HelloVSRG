@@ -458,6 +458,60 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 搜索延迟 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.searchDelaySection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var delayToggle = new CheckBox
+        {
+            Text = Ui.T("settings.searchDelayEnabled"),
+            ButtonPressed = Settings.SearchDelayEnabled,
+        };
+        delayToggle.Toggled += on => Settings.SetSearchDelayEnabled(on);
+        box.AddChild(delayToggle);
+
+        var delayRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        delayRow.AddThemeConstantOverride("separation", 12);
+
+        var delayLabel = Ui.MakeLabel(Ui.T("settings.searchDelaySeconds"), 16, Ui.Text);
+        delayLabel.CustomMinimumSize = new Vector2(200, 0);
+        delayLabel.VerticalAlignment = VerticalAlignment.Center;
+        delayRow.AddChild(delayLabel);
+
+        var delaySlider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1.0,
+            Step = 0.01,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        delaySlider.SetValueSilent(Settings.SearchDelaySeconds);
+        delaySlider.Enabled = Settings.SearchDelayEnabled;
+        delayRow.AddChild(delaySlider);
+
+        var delayValue = Ui.MakeLabel($"{Settings.SearchDelaySeconds:0.00} s", 16, Accent);
+        delayValue.CustomMinimumSize = new Vector2(72, 0);
+        delayValue.VerticalAlignment = VerticalAlignment.Center;
+        delayRow.AddChild(delayValue);
+        delayRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(delayRow);
+
+        var delayNote = Ui.MakeLabel(Ui.T("settings.searchDelayNote", $"{Settings.SearchDelaySeconds:0.00}"), 14, TextDim);
+        delayNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(delayNote);
+
+        delaySlider.ValueChanged += v =>
+        {
+            Settings.SetSearchDelaySeconds(v);
+            delayValue.Text = $"{v:0.00} s";
+            delayNote.Text = Ui.T("settings.searchDelayNote", $"{v:0.00}");
+        };
+
+        delayToggle.Toggled += on => delaySlider.Enabled = on;
+
+        box.AddChild(Ui.Spacer(10));
+
         // ---- 长条判定机制 ----
         box.AddChild(Ui.MakeLabel(Ui.T("settings.holdSection"), 21, Accent));
         box.AddChild(Ui.Spacer(4));

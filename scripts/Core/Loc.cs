@@ -253,6 +253,33 @@ public static class Loc
         // 选歌自动回放与预览
         ["select.autoplay"] = ("自动回放", "Autoplay"),
         ["select.preview"] = ("预览", "Preview"),
+        ["select.searchPlaceholder"] = ("搜索标题 / 作者 / 难度…", "Search title / artist / difficulty…"),
+        ["select.loading"] = ("加载中…", "Loading…"),
+        ["select.countShort"] = ("{0} 首 / {1} 难度", "{0} songs / {1} charts"),
+        ["select.allKeyModes"] = ("全部键数", "All Keys"),
+
+        // 排序
+        ["sort.title"] = ("按标题", "Title"),
+        ["sort.artist"] = ("按作者", "Artist"),
+        ["sort.recentPlayed"] = ("最近游玩", "Recently Played"),
+        ["sort.recentAdded"] = ("最近导入", "Recently Added"),
+        ["sort.keyMode"] = ("按键数", "Key Mode"),
+        ["sort.duration"] = ("按时长", "Duration"),
+
+        // 分组
+        ["group.none"] = ("不分组", "No Group"),
+        ["group.folder"] = ("按文件夹", "By Folder"),
+        ["group.initial"] = ("按首字母", "By Initial"),
+        ["group.keyMode"] = ("按键数", "By Key Mode"),
+
+        // 搜索延迟设置
+        ["settings.searchDelaySection"] = ("搜索", "Search"),
+        ["settings.searchDelayLabel"] = ("搜索延迟刷新", "Search Debounce"),
+        ["settings.searchDelayEnabled"] = ("启用延迟（防止大量谱面时输入卡顿）",
+            "Enable debounce (prevents stutter with large libraries)"),
+        ["settings.searchDelaySeconds"] = ("延迟时长", "Delay"),
+        ["settings.searchDelayNote"] = ("输入停止 {0} 秒后才刷新列表。0 表示每次输入立即刷新。",
+            "The list refreshes {0}s after you stop typing. 0 means refresh on every keystroke."),
 
         // 歌曲文件夹系统
         ["folders.title"] = ("歌曲文件夹", "Song Folders"),

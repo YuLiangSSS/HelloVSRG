@@ -63,6 +63,12 @@ public static class Settings
     /// <summary>判定文字是否播放 pop 放大动画。</summary>
     private static bool _judgePopup = true;
 
+    /// <summary>选歌界面搜索的延迟刷新开关。</summary>
+    private static bool _searchDelayEnabled = true;
+
+    /// <summary>搜索延迟秒数（0~1，0.01 精度）。</summary>
+    private static double _searchDelaySeconds = 0.25;
+
     /// <summary>游玩中按偏移快捷键时，是否同时改全局偏移。</summary>
     private static bool _offsetAffectsGlobal;
 
@@ -89,6 +95,10 @@ public static class Settings
 
     /// <summary>判定文字是否播 pop 动画。</summary>
     public static bool JudgePopupEnabled => _judgePopup;
+
+    public static bool SearchDelayEnabled => _searchDelayEnabled;
+
+    public static double SearchDelaySeconds => _searchDelaySeconds;
 
     /// <summary>帧率模式。</summary>
     public enum FrameMode
@@ -189,6 +199,8 @@ public static class Settings
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
+        _searchDelayEnabled = (bool)config.GetValue(Section, "search_delay_enabled", true);
+        _searchDelaySeconds = Math.Clamp((double)config.GetValue(Section, "search_delay_seconds", 0.25), 0, 1);
 
         int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
         _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
@@ -250,6 +262,8 @@ public static class Settings
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
+        _searchDelayEnabled = true;
+        _searchDelaySeconds = 0.25;
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;
@@ -276,6 +290,8 @@ public static class Settings
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);
+        config.SetValue(Section, "search_delay_enabled", _searchDelayEnabled);
+        config.SetValue(Section, "search_delay_seconds", _searchDelaySeconds);
         config.SetValue(Section, "frame_mode", (int)_frameMode);
         config.SetValue(Section, "frame_limit", _frameLimit);
         config.SetValue(Section, "frame_limit_initialized", _frameLimitInitialized);
@@ -404,6 +420,22 @@ public static class Settings
     public static void SetJudgePopupEnabled(bool enabled)
     {
         _judgePopup = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>开关搜索延迟刷新。</summary>
+    public static void SetSearchDelayEnabled(bool enabled)
+    {
+        _searchDelayEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置搜索延迟秒数（0~1）。</summary>
+    public static void SetSearchDelaySeconds(double seconds)
+    {
+        _searchDelaySeconds = Math.Clamp(seconds, 0, 1);
         MarkModified();
         Save();
     }

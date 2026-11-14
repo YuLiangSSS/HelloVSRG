@@ -66,7 +66,8 @@ public static class ChartLibrary
                     var song = LoadSong(folder);
                     if (song != null && song.Charts.Count > 0)
                     {
-                        // 标记来源，选歌界面不区分显示，但避免与 Mapset 重复
+                        // 分组用：标记来源根目录
+                        song.SourceRoot = root;
                         songs.Add(song);
                     }
                     continue;
@@ -77,7 +78,11 @@ public static class ChartLibrary
                 {
                     if (!seenFolders.Add(sub)) continue;
                     var song = LoadSong(sub);
-                    if (song != null && song.Charts.Count > 0) songs.Add(song);
+                    if (song != null && song.Charts.Count > 0)
+                    {
+                        song.SourceRoot = root;
+                        songs.Add(song);
+                    }
                 }
             }
 
@@ -152,7 +157,27 @@ public static class ChartLibrary
         if (song.BackgroundPath.Length == 0)
             song.BackgroundPath = FindFirstImage(folder);
 
+        // 元数据：最近游玩 / 导入时间 / 来源根目录 / 音频时长
+        song.LastPlayedUtc = LibraryMeta.GetLastPlayed(folder);
+        song.AddedUtc = LibraryMeta.GetAdded(folder);
+        song.SourceRoot = AppPaths.DataRoot;
+
+        // 音频时长：只读第一首的音频（同一首歌的难度共用音频）
+        if (song.Charts.Count > 0 && song.Charts[0].AudioLength <= 0)
+        {
+            double len = ReadAudioLength(song.Charts[0].AudioPath);
+            foreach (var c in song.Charts) c.AudioLength = len;
+        }
+
         return song;
+    }
+
+    /// <summary>读音频时长（秒）。读不到返回 0。</summary>
+    private static double ReadAudioLength(string audioPath)
+    {
+        if (string.IsNullOrEmpty(audioPath)) return 0;
+        var stream = LoadAudio(audioPath);
+        return stream?.GetLength() ?? 0;
     }
 
     /// <summary>osu 里的音频常见为 mp3/ogg，Godot 的 LoadFromFile 能直接读；找不到就退回同目录第一个音频文件。</summary>
