@@ -86,6 +86,10 @@ public sealed partial class Game : Control
     public void ShowJudgeEditor(Action? onBack)
         => Swap(new JudgeEditorScreen { OnBack = onBack ?? ShowMainMenu });
 
+    /// <summary>打开 HUD 编辑器；onBack 决定返回时回到哪一屏。</summary>
+    public void ShowHudEditor(Action? onBack)
+        => Swap(new HudEditorScreen { OnBack = onBack ?? ShowMainMenu });
+
     /// <summary>打开皮肤编辑器；onBack 决定返回时回到哪一屏。</summary>
     public void ShowSkinEditor(Action? onBack)
         => Swap(new SkinEditorScreen { OnBack = onBack ?? ShowSongSelect });

@@ -47,6 +47,12 @@ public sealed partial class SkinEditorScreen : Screen
 
         header.AddChild(Ui.MakeLabel(Ui.T("skin.editorTitle"), 28, Colors.White));
 
+        // HUD 编辑器入口（HUD 与音符皮肤同属一个皮肤体系，从这里进更有逻辑）
+        var hudBtn = Ui.MakeButton(Ui.T("hud.editorTitle"), () =>
+            Game.Instance?.ShowHudEditor(() => Game.Instance?.ShowSkinEditor(OnBack)), 15);
+        hudBtn.CustomMinimumSize = new Vector2(0, 44);
+        header.AddChild(hudBtn);
+
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _statusLabel = Ui.MakeLabel("", 15, Accent);
