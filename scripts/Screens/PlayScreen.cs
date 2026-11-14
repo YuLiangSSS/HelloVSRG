@@ -1423,17 +1423,24 @@ public sealed partial class PlayScreen : Screen
         /// 这里按长条实际长度决定从贴图取样多少：用 32800 作为参考高度算比例，
         /// 再从贴图底部取对应比例的高度画出来。长条短时只取到锥形部分。
         /// </summary>
+        /// <summary>
+        /// 按 osu 的「面尾缩短」机制画长条体。
+        ///
+        /// 若皮肤提供了独立的「面身」小图（如拆分出来的纯色段），直接平铺拉伸即可，
+        /// 颜色均匀且不浪费纹理；否则回退到 osu 的 32800 参考高度取样方式。
+        /// </summary>
         private void DrawSkinBody(SkinTexture texture, Rect2 rect, float alpha, bool shrinkTail)
         {
-            if (!shrinkTail)
+            float texH = texture.Texture.GetHeight();
+            float texW = texture.Texture.GetWidth();
+            if (texH <= 0.01f || texW <= 0.01f)
             {
                 DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
                 return;
             }
 
-            float texH = texture.Texture.GetHeight();
-            float texW = texture.Texture.GetWidth();
-            if (texH <= 0.01f || texW <= 0.01f)
+            // 小尺寸图（如 128x8 的纯色面身）直接拉伸铺满，避免取样偏移导致颜色不均
+            if (!shrinkTail || texH <= 32f)
             {
                 DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
                 return;
