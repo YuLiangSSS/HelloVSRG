@@ -1,0 +1,266 @@
+using System;
+using System.Collections.Generic;
+
+namespace HelloVSRG.Core;
+
+/// <summary>
+/// 极简本地化表。界面文案统一走 key，加新语言只要往表里补一列。
+/// 之所以不用 Godot 的 TranslationServer：界面全是代码构建的，重建/刷新比自动翻译更好控。
+/// 以后要迁到 CSV/翻译文件，只需换掉 Table 的来源。
+/// </summary>
+public static class Loc
+{
+    public const string ZhCn = "zh_CN";
+    public const string En = "en";
+
+    /// <summary>当前语言。</summary>
+    public static string Current { get; private set; } = ZhCn;
+
+    public static bool IsEnglish => Current == En;
+
+    private static readonly Dictionary<string, (string Zh, string En)> Table = new(StringComparer.Ordinal)
+    {
+        // 说明页
+        ["guide.title"] = ("游玩说明", "How to Play"),
+        ["guide.section.basic"] = ("基本玩法", "Basics"),
+        ["guide.section.keys"] = ("键位", "Controls"),
+        ["guide.section.feel"] = ("落速与偏移", "Scroll Speed & Offset"),
+        ["guide.section.library"] = ("曲库与皮肤", "Library & Skins"),
+        ["guide.section.libraryOnly"] = ("曲库", "Library"),
+        ["guide.section.skin"] = ("皮肤", "Skins"),
+        ["guide.section.settings"] = ("设置", "Settings"),
+        ["guide.section.hotkeys"] = ("当前快捷键", "Current Hotkeys"),
+
+        ["guide.basic"] = ("音符从上方落到判定线，在判定线附近按下对应列的键即可。判定分 PERFECT / GREAT / GOOD / MISS 四档，长条需要按住到末尾。\n" +
+            "游玩中 {0} 键（默认 {1}）暂停 / 继续，{2} 键（默认 {3}）重试。",
+            "Notes fall toward the judgement line — press the matching lane key as they arrive. " +
+            "Judgements are PERFECT / GREAT / GOOD / MISS; hold notes must be held to the end.\n" +
+            "{0} (default {1}) pauses/resumes; {2} (default {3}) retries."),
+
+        ["guide.keys"] = ("4K 默认键位：{0} {1} {2} {3}。其他键数（{0} 之外）在「设置 → 游玩按键」里按 1~18K 分别绑定。",
+            "Default 4K keys: {0} {1} {2} {3}. Other key counts (1/2/3/5/6/7/8/9/10/12/14/16/18K) are configured under Settings → Play Keys."),
+
+        ["guide.keysCustom"] = ("支持的键数：{0}。每列都可以单独改键，同键数内不能重复，也不会和快捷键冲突。",
+            "Supported key counts: {0}. Each lane is rebindable; keys must be unique within a mode and cannot clash with hotkeys."),
+
+        ["guide.scroll"] = ("落速：{0} 变慢 / {1} 变快，每次 1ms，范围 {2}~{3}ms。数值是音符从出现到判定线所需的时间，越小下落越快。\n" +
+            "调整时屏幕正中央会弹出 1 秒提示。",
+            "Scroll speed: {0} slower / {1} faster, 1 ms per press, range {2}–{3} ms. " +
+            "The value is the note travel time — smaller falls faster.\nA 1-second toast pops in the center when you adjust it."),
+
+        ["guide.offset"] = ("偏移：{0} 减小 / {1} 增大，每次 1ms。觉得音符整体偏早或偏晚时用它校准。\n" +
+            "默认只改当前谱面的偏移；想同时改全局偏移，可在「设置 → 游玩」里切换。选歌界面右侧也能直接拖谱面偏移。",
+            "Offset: {0} decrease / {1} increase, 1 ms per press. Use it when notes feel consistently early or late.\n" +
+            "By default it only adjusts the current chart; switch it to also affect the global offset under Settings → Gameplay. " +
+            "The song select screen also has a per-chart offset slider."),
+
+        ["guide.library"] = ("把 .osz 谱面包或 .osk 皮肤包拖到窗口任意位置即可导入，也可以从「曲库」页面选择文件。\n" +
+            "导入成功后右上角会弹出通知。谱面解包到 Mapset/，皮肤解包到 Skins/。",
+            "Drag .osz chart packs or .osk skins anywhere onto the window to import, or use the Library screen.\n" +
+            "A notification appears in the top-right when it finishes. Charts unpack to Mapset/, skins to Skins/."),
+
+        ["guide.skin"] = ("在选歌界面标题栏的下拉框里切换 osu! 皮肤。目前读取 osu!mania 的 skin.ini：\n" +
+            "· 音符 / 长条头 / 长条体 / 长条尾（NoteImageN、NH、NL、NT）\n" +
+            "· 按键（mania-key1/2/S 与按下态 D）\n" +
+            "· 判定图（mania-hit300g/300/200/100/0）\n" +
+            "· 列底色与按键光（ColourN、ColourLightN）\n" +
+            "皮肤没有覆盖到的部分会回退到内置的纯代码绘制。",
+            "Switch osu! skins from the dropdown in the song select header. Currently reads osu!mania skin.ini:\n" +
+            "· notes / hold head / hold body / hold tail (NoteImageN, NH, NL, NT)\n" +
+            "· keys (mania-key1/2/S plus the pressed D variants)\n" +
+            "· judgements (mania-hit300g/300/200/100/0)\n" +
+            "· column background and key light (ColourN, ColourLightN)\n" +
+            "Anything the skin doesn't cover falls back to the built-in code-drawn look."),
+
+        ["guide.settings"] = ("设置分四块：显示（分辨率 / 窗口模式 / 语言）、游玩（落速 / 全局偏移）、快捷键、游玩按键。\n" +
+            "分辨率会影响实际渲染像素，配置不高的机器可以把分辨率调低、用全屏拉伸来减轻显卡负担。",
+            "Settings has four sections: Display (resolution / window mode / language), Gameplay (scroll speed / global offset), " +
+            "Key Bindings, and Play Keys.\nResolution changes the real render resolution — lower it and stretch to fullscreen if your GPU struggles."),
+
+        ["guide.hotkeyHint"] = ("以上按键都可以在「设置 → 快捷键」里改，改动立即生效。",
+            "All of these can be changed under Settings → Key Bindings; changes apply immediately."),
+
+        // 通用
+        ["common.back"] = ("← 返回", "← Back"),
+        ["common.settings"] = ("设置", "Settings"),
+
+        // 主菜单
+        ["menu.subtitle"] = ("纯代码的垂直下落式音游", "a code-only vertical scrolling rhythm game"),
+        ["menu.play"] = ("开始游戏", "Play"),
+        ["menu.library"] = ("曲库", "Library"),
+        ["menu.guide"] = ("游玩说明", "How to Play"),
+        ["menu.quit"] = ("退出", "Quit"),
+        ["menu.status"] = ("曲库：{0} 首歌 / {1} 个难度", "Library: {0} songs / {1} charts"),
+        ["menu.empty"] = ("Mapset 为空，先导入 osz\n{0}", "Mapset is empty — import an .osz first\n{0}"),
+
+        // 选歌
+        ["select.title"] = ("选歌", "Song Select"),
+        ["select.hint"] = ("↑/↓ 选歌   ←/→ 切难度   Enter 开始", "↑/↓ song   ←/→ difficulty   Enter play"),
+        ["select.empty"] = ("还没有谱面。\n\n点「曲库」把 .osz 导入进来，\n也可以直接把 .osz 拖到窗口上。",
+            "No charts yet.\n\nUse \"Library\" to add an .osz,\nor drag .osz files onto the window."),
+        ["select.difficulties"] = ("难度", "Difficulties"),
+        ["select.chartSettings"] = ("谱面设置", "Chart Settings"),
+        ["select.chartOffset"] = ("谱面偏移", "Chart Offset"),
+        ["select.reset"] = ("归零", "Reset"),
+        ["select.chartCount"] = ("{0} 个难度", "{0} charts"),
+        ["select.chartCountOne"] = ("{0} 个难度", "{0} chart"),
+        ["select.play"] = ("开始游戏   (Enter)", "Play   (Enter)"),
+        ["select.backToMenu"] = ("返回主菜单", "Main Menu"),
+        ["select.skin"] = ("皮肤", "Skin"),
+
+        // 设置
+        ["settings.title"] = ("设置", "Settings"),
+        ["settings.display"] = ("显示", "Display"),
+        ["settings.gameplay"] = ("游玩", "Gameplay"),
+        ["settings.keys"] = ("快捷键", "Key Bindings"),
+        ["settings.resolution"] = ("分辨率", "Resolution"),
+        ["settings.frameRate"] = ("帧率", "Frame Rate"),
+        ["settings.frameVsync"] = ("垂直同步", "V-Sync"),
+        ["settings.frameUnlimited"] = ("无限制", "Unlimited"),
+        ["settings.frameLimited"] = ("限制", "Limited"),
+        ["settings.frameLimit"] = ("帧率上限", "FPS Limit"),
+        ["settings.frameNote"] = ("垂直同步跟随显示器刷新率。若出现卡顿或帧时间不稳，改用「无限制」或手动限制帧率。",
+            "V-Sync follows your monitor's refresh rate. If the game stutters or frame times are unstable, switch to Unlimited or set a manual cap."),
+        ["settings.windowMode"] = ("窗口模式", "Window Mode"),
+        ["settings.fullscreen"] = ("全屏", "Fullscreen"),
+        ["settings.windowed"] = ("窗口化", "Windowed"),
+        ["settings.language"] = ("语言", "Language"),
+        ["settings.langZh"] = ("简体中文", "简体中文"),
+        ["settings.langEn"] = ("English", "English"),
+        ["settings.noteWindowed"] = ("渲染分辨率 {0}，窗口大小与之一致；手动拉大窗口画面会等比放大变糊。",
+            "Renders at {0}, window matches it. Stretching the window afterwards will blur the image."),
+        ["settings.noteClamped"] = ("选定 {0}，超出屏幕可用范围，实际按 {1} 显示。",
+            "Chose {0}, exceeds the usable screen area; using {1} instead."),
+        ["settings.noteFullscreen"] = ("全屏渲染分辨率 {0}，等比缩放铺满 {1} 的屏幕，比例不同会留黑边。",
+            "Renders at {0} in fullscreen, scaled to fit a {1} screen (letterboxed if the ratio differs)."),
+        ["settings.noteFullscreenLow"] = ("全屏渲染分辨率 {0}，等比缩放铺满 {1} 的屏幕，比例不同会留黑边。调低可减轻显卡负担。",
+            "Renders at {0} in fullscreen, scaled to fit a {1} screen (letterboxed if the ratio differs). Lower it to reduce GPU load."),
+
+        ["settings.scroll"] = ("滚动速度", "Scroll Speed"),
+        ["settings.scrollNote"] = ("音符从出现到判定线所用时间 {0} ms，数值越小下落越快。",
+            "Note travel time {0} ms — smaller means faster falling."),
+        ["settings.globalOffset"] = ("全局音频偏移", "Global Audio Offset"),
+        ["settings.globalOffsetNote"] = ("正值让音符整体延后 {0} ms；谱面偏移会在此基础上叠加。",
+            "Positive values delay notes by {0} ms; per-chart offsets stack on top of this."),
+        ["settings.offsetTarget"] = ("游玩中偏移快捷键调整", "In-game offset hotkey adjusts"),
+        ["settings.offsetTargetChart"] = ("仅谱面偏移", "Per-chart offset only"),
+        ["settings.offsetTargetGlobal"] = ("同时调整全局偏移", "Global offset as well"),
+        ["settings.offsetTargetNote"] = ("选「仅谱面」时，游玩中按偏移键只改当前谱面，不动全局设置。",
+            "With \"per-chart only\", offset hotkeys in game affect the current chart but not the global value."),
+
+        ["settings.keysTitle"] = ("快捷键", "Key Bindings"),
+        ["settings.keysNote"] = ("点按钮后按下新键即可绑定，Esc 取消。改动立即生效。",
+            "Click a button, then press a key to bind it. Esc cancels. Changes apply immediately."),
+        ["settings.keysReset"] = ("恢复默认", "Restore Defaults"),
+        ["settings.keysResetOne"] = ("恢复默认", "Reset"),
+        ["settings.keysHint"] = ("游戏内提示：落速与偏移调整会在屏幕中央弹出 1 秒提示。",
+            "In game, scroll-speed and offset changes pop a 1-second toast in the screen center."),
+
+        ["settings.lanes"] = ("游玩按键", "Play Keys"),
+        ["settings.lanesTitle"] = ("游玩按键", "Play Keys"),
+        ["settings.lanesNote"] = ("选择键数后逐个设置各列按键。同一键数内不能重复，也不会与上方快捷键冲突。",
+            "Pick a key mode, then set each lane. Keys must be unique within a mode and cannot clash with the shortcuts above."),
+        ["settings.lanesMode"] = ("键数", "Key Mode"),
+        ["settings.laneLabel"] = ("第 {0} 列", "Lane {0}"),
+
+        // 按键动作
+        ["bind.scrollSlower"] = ("落速：变慢", "Scroll: Slower"),
+        ["bind.scrollFaster"] = ("落速：变快", "Scroll: Faster"),
+        ["bind.offsetDecrease"] = ("偏移：减小", "Offset: Decrease"),
+        ["bind.offsetIncrease"] = ("偏移：增大", "Offset: Increase"),
+        ["bind.pause"] = ("暂停 / 继续", "Pause / Resume"),
+        ["bind.retry"] = ("重试", "Retry"),
+        ["bind.waiting"] = ("按下按键…", "Press a key…"),
+        ["bind.conflict"] = ("该键已被「{0}」占用", "Already used by \"{0}\""),
+        ["bind.conflictLane"] = ("该键已是 {0}K 第 {1} 列的游玩按键", "Already the {0}K lane {1} play key"),
+        ["bind.conflictLaneSame"] = ("第 {0} 列已使用该键", "Lane {0} already uses this key"),
+        ["bind.none"] = ("无效按键", "Invalid key"),
+
+        // 游戏内提示
+        ["toast.scroll"] = ("滚动速度", "Scroll Speed"),
+        ["toast.offsetChart"] = ("谱面偏移", "Chart Offset"),
+        ["toast.offsetGlobal"] = ("全局偏移", "Global Offset"),
+        ["toast.offsetBoth"] = ("谱面偏移（并调整全局）", "Chart Offset (+ Global)"),
+        ["toast.vsyncFallback"] = ("垂直同步异常，已切换为「无限制」", "V-Sync was unstable — switched to Unlimited"),
+
+        // 曲库（原导入页）
+        ["library.title"] = ("曲库", "Library"),
+        ["library.desc"] = ("把 .osz 谱面包 或 .osk 皮肤包 拖到窗口任意位置即可导入，也可以点下面的按钮选择。",
+            "Drag .osz chart packs or .osk skins anywhere onto the window to import, or pick them below."),
+        ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skins 下。",
+            ".osz packs are grouped by audio into song folders under Mapset; .osk skins unpack under Skins."),
+        ["library.mapset"] = ("谱面目录：{0}", "Charts: {0}"),
+        ["library.skins"] = ("皮肤目录：{0}", "Skins: {0}"),
+        ["library.hint"] = ("把 .osz / .osk 文件拖到窗口上，或点下面的按钮选择。",
+            "Drag .osz / .osk files onto the window, or pick them below."),
+        ["library.pick"] = ("选择文件…", "Choose files…"),
+        ["library.rescan"] = ("重新扫描曲库", "Rescan library"),
+        ["library.library"] = ("当前曲库：{0} 首歌 / {1} 个难度", "Library: {0} songs / {1} charts"),
+        ["library.noFiles"] = ("没有可导入的文件（需要 .osz / .osk / .zip）。", "No importable files (.osz / .osk / .zip)."),
+        ["library.progress"] = ("导入中 {0}/{1}：{2}", "Importing {0}/{1}: {2}"),
+        ["library.done"] = ("完成：{0} 首歌 / {1} 个难度", "Done: {0} songs / {1} charts"),
+        ["library.doneWithErrors"] = ("完成：{0} 首歌 / {1} 个难度，{2} 个错误", "Done: {0} songs / {1} charts, {2} errors"),
+        ["library.allDone"] = ("全部完成：{0} 首歌，{1} 个难度，{2} 个皮肤。", "All done: {0} songs, {1} charts, {2} skins."),
+        ["library.goSelect"] = ("回到选歌界面即可看到新谱面。", "Open Song Select to play them."),
+
+        // 导入摘要（OszImporter 使用）
+        ["import.summary"] = ("导入完成：{0} 首歌 / {1} 个难度", "Imported: {0} songs / {1} charts"),
+        ["import.summarySkipped"] = ("，跳过 {0} 个非 mania 谱面", ", skipped {0} non-mania charts"),
+        ["import.summaryErrors"] = ("\n有 {0} 个文件失败：", "\n{0} files failed:"),
+        ["import.noOsu"] = ("{0}: 压缩包里没有 .osu 文件", "{0}: no .osu file in the archive"),
+        ["import.badZip"] = ("{0}: 不是有效的 osz/zip（{1}）", "{0}: not a valid osz/zip ({1})"),
+
+        // 皮肤
+        ["skin.default"] = ("默认（纯代码）", "Default (code only)"),
+        ["skin.imported"] = ("皮肤导入完成，共 {0} 个文件。", "Skin imported ({0} files)."),
+        ["skin.emptyArchive"] = ("压缩包里没有可用文件。", "No usable files in the archive."),
+        ["skin.badArchive"] = ("不是有效的 osk/zip（{0}）", "Not a valid osk/zip ({0})"),
+        ["skin.none"] = ("当前皮肤没有对应键数的配置，这几项会用默认绘制。",
+            "This skin has no config for the current key count; those parts fall back to defaults."),
+
+        // 通知
+        ["notify.songImported"] = ("成功导入 {0} 首歌 / {1} 个难度", "Imported {0} songs / {1} charts"),
+        ["notify.skinImported"] = ("成功导入皮肤", "Skin imported"),
+        ["notify.songFailed"] = ("导入失败：{0}", "Import failed: {0}"),
+        ["notify.skinFailed"] = ("皮肤导入失败：{0}", "Skin import failed: {0}"),
+        ["notify.nothing"] = ("没有可导入的文件", "Nothing to import"),
+        ["notify.playBlocked"] = ("游玩中无法导入，请先退出游玩", "Can't import while playing — leave the game first"),
+
+        // 游玩
+        ["play.ready"] = ("准备…", "Ready…"),
+        ["play.pause"] = ("暂停", "Paused"),
+        ["play.resume"] = ("继续游戏   (Esc)", "Resume   (Esc)"),
+        ["play.retry"] = ("重试   (R)", "Retry   (R)"),
+        ["play.backToSelect"] = ("返回选歌", "Song Select"),
+        ["play.od"] = ("OD {0}   {1}K", "OD {0}   {1}K"),
+
+        // 结算
+        ["result.header"] = ("结算", "RESULT"),
+        ["result.score"] = ("分数", "Score"),
+        ["result.accuracy"] = ("准确率", "Accuracy"),
+        ["result.maxCombo"] = ("最大连击", "Max Combo"),
+        ["result.retry"] = ("重试   (R)", "Retry   (R)"),
+        ["result.back"] = ("返回选歌   (Esc)", "Song Select   (Esc)"),
+    };
+
+    public static void SetLanguage(string locale)
+        => Current = locale == En ? En : ZhCn;
+
+    /// <summary>取当前语言的文案；缺 key 时直接返回 key，便于发现漏翻。</summary>
+    public static string T(string key)
+        => Table.TryGetValue(key, out var entry) ? (IsEnglish ? entry.En : entry.Zh) : key;
+
+    public static string T(string key, params object[] args)
+    {
+        if (!Table.TryGetValue(key, out var entry)) return key;
+        string format = IsEnglish ? entry.En : entry.Zh;
+        try
+        {
+            return string.Format(format, args);
+        }
+        catch (FormatException)
+        {
+            return format;
+        }
+    }
+}

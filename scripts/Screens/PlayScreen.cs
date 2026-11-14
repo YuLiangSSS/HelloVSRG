@@ -1,0 +1,1151 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+
+using HelloVSRG.Core;
+using HelloVSRG.UI;
+
+namespace HelloVSRG.Screens;
+
+/// <summary>
+/// 游玩界面：竖向下落式，任意键数（1~10），支持单点与长条。
+/// 时间轴以音频播放位置为准。
+/// </summary>
+public sealed partial class PlayScreen : Screen
+{
+    private enum Judgement
+    {
+        Perfect,
+        Great,
+        Good,
+        Miss,
+    }
+
+    // 判定窗口（毫秒）
+    private const double WindowPerfect = 26;
+    private const double WindowGreat = 52;
+    private const double WindowGood = 92;
+    private const double WindowMiss = 130;
+
+    private const double JudgeLineRatio = 0.84;
+    private ChartInfo _chart = null!;
+    private ChartNote[] _notes = Array.Empty<ChartNote>();
+    private int _keyCount = 4;
+    private Key[] _keys = Array.Empty<Key>();
+
+    private readonly List<RuntimeNote> _visual = new();
+    private int _nextIndex;
+
+    private AudioStreamPlayer _audio = null!;
+    private HitSfx _sfx = null!;
+
+    /// <summary>音符从出现到判定线的时间（毫秒），运行时可从设置里调整。</summary>
+    private double _scrollMs = 700;
+
+    /// <summary>当前生效的音频偏移（全局 + 谱面）。</summary>
+    private double _offsetMs;
+
+    private Toast _toast = null!;
+
+    private double _songTime;         // 歌曲时间（毫秒），可为负（准备阶段）
+    private double _startDelay = 900; // 准备阶段时长
+    private bool _started;
+    private bool _finished;
+
+    private int _score;
+    private int _combo;
+    private int _maxCombo;
+    private int _perfect, _great, _good, _miss;
+    private double _accuracySum;
+    private int _accuracyCount;
+
+    private int _mouseColumn = -1;
+    private readonly bool[] _keyHeld = new bool[18];
+
+    private Texture2D? _background;
+
+    /// <summary>当前皮肤按键数解析好的资产；默认皮肤时为 null（全部走内置绘制）。</summary>
+    private ManiaSkinAssets? _skin;
+
+    private PlayArea _area = null!;
+    private Label _scoreLabel = null!;
+    private Label _comboLabel = null!;
+    private Label _judgeLabel = null!;
+    private TextureRect _judgeSprite = null!;
+    private Label _accuracyLabel = null!;
+    private Label _readyLabel = null!;
+    private CanvasLayer _pauseLayer = null!;
+    private Control _pauseRoot = null!;
+    private ResultPanel? _result;
+
+    private double _judgeTimer;
+    private double _judgeHold;
+    private Judgement _lastJudge;
+    private double _goTimer;
+
+    private bool _paused;
+
+    private sealed class RuntimeNote
+    {
+        public ChartNote Data;
+        public bool Hit;
+        public bool Missed;
+        public bool Holding;
+        public bool HoldDone;
+    }
+
+    public void Setup(ChartInfo chart)
+    {
+        _chart = chart;
+        _notes = chart.Notes;
+        _keyCount = Mathf.Clamp(chart.KeyCount, 1, 18);
+
+        // 轨道按键来自设置页，可按键数自行绑定
+        _keys = KeyBindings.GetLanes(_keyCount);
+
+        // 从设置里取手感参数，进游戏时即生效
+        _scrollMs = Settings.ScrollMs;
+        _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
+
+        // 皮肤：按当前谱面键数解析，默认皮肤不加载任何贴图
+        var skinInfo = Settings.ResolveSkin();
+        _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
+
+        if (_notes.Length == 0)
+            GD.PushWarning($"谱面没有音符：{chart.ChartPath}");
+    }
+
+    protected override void Build()
+    {
+        _sfx = new HitSfx(this, 12);
+        _audio = new AudioStreamPlayer();
+        AddChild(_audio);
+
+        _background = ChartLibrary.LoadTexture(_chart.BackgroundPath);
+        if (_background != null)
+        {
+            var bg = new TextureRect
+            {
+                Texture = _background,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+                Modulate = new Color(0.30f, 0.30f, 0.36f, 1f),
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            Ui.Fill(bg);
+            AddChild(bg);
+        }
+
+        _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(_area);
+        AddChild(_area);
+
+        BuildHud();
+        BuildPauseLayer();
+
+        _toast = new Toast();
+        AddChild(_toast);
+
+        var stream = ChartLibrary.LoadAudio(_chart.AudioPath);
+        if (stream == null) GD.PushWarning($"音频缺失，静音游玩：{_chart.AudioPath}");
+        else _audio.Stream = stream;
+
+        // 准备阶段：给第一个音符留出下落时间
+        _startDelay = _scrollMs * 0.9;
+        _songTime = -_startDelay;
+        _started = false;
+
+        ComputeLastNoteTime();
+        UpdateHud();
+        _readyLabel.Text = Ui.T("play.ready");
+
+        // 缓存按键名与皮肤尺寸，避免每帧计算
+        _area.RefreshKeyLabels();
+        _area.RefreshSkinMetrics();
+    }
+
+    private void BuildHud()
+    {
+        var hud = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(hud);
+        AddChild(hud);
+
+        var topLeft = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        topLeft.SetAnchorsPreset(LayoutPreset.TopLeft);
+        topLeft.Position = new Vector2(40, 24);
+        hud.AddChild(topLeft);
+
+        _scoreLabel = Ui.MakeLabel("0000000", 36, Colors.White);
+        topLeft.AddChild(_scoreLabel);
+
+        var title = Ui.MakeLabel($"{_chart.DisplayLine}   {_chart.DiffTag}", 16, TextDim);
+        title.AutowrapMode = TextServer.AutowrapMode.Off;
+        topLeft.AddChild(title);
+
+        var topRight = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        topRight.SetAnchorsPreset(LayoutPreset.TopRight);
+        topRight.Position = new Vector2(-360, 24);
+        topRight.CustomMinimumSize = new Vector2(320, 0);
+        hud.AddChild(topRight);
+
+        _accuracyLabel = Ui.MakeLabel("100.00%", 30, Accent);
+        _accuracyLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        topRight.AddChild(_accuracyLabel);
+
+        var od = Ui.MakeLabel(Ui.T("play.od", $"{_chart.OverallDifficulty:0.#}", _keyCount), 16, TextDim);
+        od.HorizontalAlignment = HorizontalAlignment.Right;
+        topRight.AddChild(od);
+
+        // 中央连击与判定
+        _comboLabel = Ui.MakeLabel("", 60, Colors.White);
+        _comboLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _comboLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _comboLabel.Position = new Vector2(-200, 100);
+        _comboLabel.CustomMinimumSize = new Vector2(400, 0);
+        hud.AddChild(_comboLabel);
+
+        _judgeLabel = Ui.MakeLabel("", 30, Accent);
+        _judgeLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _judgeLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _judgeLabel.Position = new Vector2(-200, 170);
+        _judgeLabel.CustomMinimumSize = new Vector2(400, 0);
+        hud.AddChild(_judgeLabel);
+
+        // 皮肤判定图叠在文字位置
+        _judgeSprite = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _judgeSprite.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _judgeSprite.Position = new Vector2(200, 200);
+        hud.AddChild(_judgeSprite);
+
+        _readyLabel = Ui.MakeLabel("", 34, Colors.White);
+        _readyLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _readyLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _readyLabel.Position = new Vector2(-200, 250);
+        _readyLabel.CustomMinimumSize = new Vector2(400, 0);
+        hud.AddChild(_readyLabel);
+    }
+
+    private void BuildPauseLayer()
+    {
+        _pauseLayer = new CanvasLayer { Visible = false };
+        AddChild(_pauseLayer);
+        _pauseRoot = new Control { MouseFilter = MouseFilterEnum.Stop };
+        Ui.Fill(_pauseRoot);
+        _pauseLayer.AddChild(_pauseRoot);
+
+        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.75f) };
+        Ui.Fill(dim);
+        _pauseRoot.AddChild(dim);
+
+        var center = new CenterContainer();
+        Ui.Fill(center);
+        _pauseRoot.AddChild(center);
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) };
+        box.AddThemeConstantOverride("separation", 14);
+        center.AddChild(box);
+
+        var label = Ui.MakeLabel(Ui.T("play.pause"), 40, Colors.White);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(label);
+
+        box.AddChild(Ui.MakeButton(Ui.T("play.resume"), Resume));
+        box.AddChild(Ui.MakeButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart)));
+        box.AddChild(Ui.MakeButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect()));
+
+        // 暂停时也能看到当前的落速与偏移，方便校准
+        _pauseInfo = Ui.MakeLabel("", 16, TextDim);
+        _pauseInfo.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(_pauseInfo);
+    }
+
+    private Label _pauseInfo = null!;
+
+    private void RefreshPauseInfo()
+    {
+        if (_pauseInfo == null) return;
+        _pauseInfo.Text =
+            $"{Ui.T("toast.scroll")} {_scrollMs:0} ms   ·   " +
+            $"{Ui.T("toast.offsetChart")} {Settings.GetChartOffset(_chart.ChartPath):+0;-0;0} ms   ·   " +
+            $"{Ui.T("toast.offsetGlobal")} {Settings.GlobalOffsetMs:+0;-0;0} ms";
+    }
+
+    // ---------- 生命周期 ----------
+
+    public override void _ExitTree()
+    {
+        _audio?.Stop();
+        base._ExitTree();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_paused) return;
+
+        UpdateTime(delta);
+        UpdateNotes(delta);
+        UpdateJudgeLabel(delta);
+        UpdateHud();
+
+        _area.QueueRedraw();
+
+        // 垂直同步在某些机器上会掉到个位数帧率，检测到就自动降级并提示
+        _vsyncCheckTimer += delta;
+        if (_vsyncCheckTimer > 1.5)
+        {
+            _vsyncCheckTimer = 0;
+            if (Settings.GuardVsyncHealth())
+                _toast?.Show(Ui.T("toast.vsyncFallback"));
+        }
+
+        if (!_finished && _started && _songTime > _lastNoteTime + 1600)
+            Finish();
+    }
+
+    private double _vsyncCheckTimer;
+
+    /// <summary>最后一个音符的结束时间，进入界面时算一次即可。</summary>
+    private double _lastNoteTime;
+
+    private void ComputeLastNoteTime()
+    {
+        double last = 0;
+        foreach (var n in _notes) last = Math.Max(last, n.EndTime);
+        _lastNoteTime = last;
+    }
+
+    private void UpdateTime(double delta)
+    {
+        if (!_started)
+        {
+            _songTime += delta * 1000.0;
+            if (_songTime >= 0)
+            {
+                _started = true;
+                if (_audio.Stream != null) _audio.Play();
+                _songTime = 0;
+                _goTimer = 0.5;
+            }
+            else
+            {
+                _readyLabel.Text = _songTime > -300 ? "GO!" : Ui.T("play.ready");
+            }
+            return;
+        }
+
+        if (_goTimer > 0)
+        {
+            _goTimer -= delta;
+            _readyLabel.Text = _goTimer > 0 ? "GO!" : "";
+        }
+
+        if (_audio.Stream != null && _audio.Playing)
+        {
+            // 减去输出延迟，让判定对齐「听到的声音」而不是混音器进度
+            double latency = AudioServer.GetOutputLatency() * 1000.0;
+            // 再叠加音频偏移：正偏移时音符整体延后，等价于把「歌曲时间」往回拨。
+            _songTime = _audio.GetPlaybackPosition() * 1000.0 - latency - _offsetMs;
+        }
+        else
+        {
+            _songTime += delta * 1000.0;
+        }
+    }
+
+    // ---------- 手感调整（快捷键） ----------
+
+    /// <summary>调整滚动速度，并弹出提示。</summary>
+    private void ChangeScroll(double deltaMs)
+    {
+        _scrollMs = Math.Clamp(_scrollMs + deltaMs, Settings.MinScrollMs, Settings.MaxScrollMs);
+        Settings.SetScrollMs(_scrollMs);
+        _toast.Show($"{Ui.T("toast.scroll")}  {_scrollMs:0} ms");
+    }
+
+    /// <summary>
+    /// 调整偏移。默认只改当前谱面；若设置里勾了「同时调整全局偏移」，两处一起改。
+    /// 返回新的生效偏移。
+    /// </summary>
+    private void ChangeOffset(double deltaMs)
+    {
+        var chart = _chart;
+        bool alsoGlobal = Settings.OffsetAffectsGlobal;
+
+        if (alsoGlobal)
+        {
+            Settings.SetGlobalOffsetMs(Settings.GlobalOffsetMs + deltaMs);
+            Settings.SetChartOffset(chart.ChartPath, Settings.GetChartOffset(chart.ChartPath) + deltaMs);
+        }
+        else
+        {
+            Settings.SetChartOffset(chart.ChartPath, Settings.GetChartOffset(chart.ChartPath) + deltaMs);
+        }
+
+        _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
+
+        string title = alsoGlobal ? Ui.T("toast.offsetBoth") : Ui.T("toast.offsetChart");
+        _toast.Show($"{title}  {Settings.GetChartOffset(chart.ChartPath):+0;-0;0} ms",
+            $"{Ui.T("toast.offsetGlobal")}  {Settings.GlobalOffsetMs:+0;-0;0} ms   ·   合计 {_offsetMs:+0;-0;0} ms");
+    }
+
+    // ---------- 音符处理 ----------
+
+    private bool IsColumnHeld(int column)
+        => _keyHeld[column] || _mouseColumn == column;
+
+    private void UpdateNotes(double delta)
+    {
+        // 进入可视区
+        while (_nextIndex < _notes.Length && _notes[_nextIndex].Time - _songTime <= _scrollMs)
+        {
+            _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
+            _nextIndex++;
+        }
+
+        for (int i = _visual.Count - 1; i >= 0; i--)
+        {
+            var note = _visual[i];
+            bool held = IsColumnHeld(note.Data.Column);
+
+            // 正在按着的长条：等到尾端结算，中途松手算断
+            if (note.Hit && note.Holding && !note.HoldDone)
+            {
+                if (_songTime >= note.Data.EndTime)
+                {
+                    note.HoldDone = true;
+                    AddJudgement(Judgement.Perfect);
+                    _visual.RemoveAt(i);
+                    continue;
+                }
+
+                if (!held)
+                {
+                    note.HoldDone = true;
+                    // 在尾巴附近松手算及格，否则算断
+                    AddJudgement(_songTime >= note.Data.EndTime - WindowGood
+                        ? Judgement.Perfect
+                        : Judgement.Miss);
+                    _visual.RemoveAt(i);
+                    continue;
+                }
+            }
+
+            // 漏掉的头判 Miss
+            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + WindowMiss)
+            {
+                note.Missed = true;
+                AddJudgement(Judgement.Miss);
+            }
+
+            // 结束的清理
+            if (note.Data.IsHold)
+            {
+                // 没击中或没按完的长条，等它整条滑过判定线后再移除
+                if (_songTime > note.Data.EndTime + 300) _visual.RemoveAt(i);
+            }
+            else if (note.Hit || note.Missed)
+            {
+                _visual.RemoveAt(i);
+            }
+        }
+    }
+
+    private void TryHitColumn(int column)
+    {
+        if (_finished || column < 0 || column >= _keyCount) return;
+
+        RuntimeNote? target = null;
+        foreach (var note in _visual)
+        {
+            if (note.Hit || note.Missed) continue;
+            if (note.Data.Column != column) continue;
+
+            double dt = Math.Abs(note.Data.Time - _songTime);
+            if (dt > WindowMiss) continue;
+
+            if (target == null || note.Data.Time < target.Data.Time) target = note;
+        }
+
+        if (target == null) return;
+
+        double offset = Math.Abs(target.Data.Time - _songTime);
+        var judge = JudgeOf(offset);
+        target.Hit = true;
+
+        if (target.Data.IsHold)
+        {
+            target.Holding = true;
+        }
+
+        AddJudgement(judge);
+        _sfx.Play(1f + column * 0.03f);
+    }
+
+    private static Judgement JudgeOf(double offset)
+    {
+        if (offset <= WindowPerfect) return Judgement.Perfect;
+        if (offset <= WindowGreat) return Judgement.Great;
+        if (offset <= WindowGood) return Judgement.Good;
+        return Judgement.Miss;
+    }
+
+    private void AddJudgement(Judgement judge)
+    {
+        switch (judge)
+        {
+            case Judgement.Perfect:
+                _perfect++;
+                _combo++;
+                _score += 300;
+                _accuracySum += 1.0;
+                break;
+            case Judgement.Great:
+                _great++;
+                _combo++;
+                _score += 200;
+                _accuracySum += 0.7;
+                break;
+            case Judgement.Good:
+                _good++;
+                _combo++;
+                _score += 100;
+                _accuracySum += 0.4;
+                break;
+            default:
+                _miss++;
+                _combo = 0;
+                break;
+        }
+
+        _accuracyCount++;
+        _maxCombo = Math.Max(_maxCombo, _combo);
+        _lastJudge = judge;
+        _judgeTimer = 0.45;
+        _judgeHold = 0;
+
+        _judgeLabel.Text = JudgeText(judge);
+        _judgeLabel.AddThemeColorOverride("font_color", JudgeColor(judge));
+        _judgeLabel.Modulate = Colors.White;
+
+        // 有皮肤判定图就显示贴图，否则用文字
+        UpdateJudgeSprite(judge);
+    }
+
+    /// <summary>判定图（mania-hit300g / 300 / 200 / 100 / 0）。</summary>
+    private void UpdateJudgeSprite(Judgement judge)
+    {
+        if (_judgeSprite == null) return;
+
+        var texture = _skin?.Judgement.Length > 0
+            ? _skin.Judgement[JudgeSpriteIndex(judge)]
+            : null;
+
+        if (texture == null)
+        {
+            _judgeSprite.Visible = false;
+            _judgeLabel.Visible = true;
+            return;
+        }
+
+        _judgeSprite.Texture = texture.Texture;
+        _judgeSprite.Visible = true;
+        // 判定图按纹理原始逻辑尺寸画，不做拉伸（osu 行为）
+        _judgeSprite.Size = texture.DisplaySize;
+        _judgeSprite.PivotOffset = texture.DisplaySize / 2;
+        _judgeSprite.Position = new Vector2(-texture.DisplaySize.X / 2, -texture.DisplaySize.Y / 2);
+        _judgeSprite.Modulate = Colors.White;
+
+        // 有了贴图就不再画文字，避免重叠
+        _judgeLabel.Visible = false;
+    }
+
+    private static int JudgeSpriteIndex(Judgement judge) => judge switch
+    {
+        Judgement.Perfect => 0,
+        Judgement.Great => 1,
+        Judgement.Good => 2,
+        _ => 4,
+    };
+
+    private static string JudgeText(Judgement judge) => judge switch
+    {
+        Judgement.Perfect => "PERFECT",
+        Judgement.Great => "GREAT",
+        Judgement.Good => "GOOD",
+        _ => "MISS",
+    };
+
+    private static Color JudgeColor(Judgement judge) => judge switch
+    {
+        Judgement.Perfect => new Color("7fe7ff"),
+        Judgement.Great => new Color("9dff9d"),
+        Judgement.Good => new Color("ffd166"),
+        _ => new Color("ff6b6b"),
+    };
+
+    private void UpdateJudgeLabel(double delta)
+    {
+        if (_judgeTimer <= 0) return;
+
+        _judgeTimer -= delta;
+        _judgeHold += delta;
+        float alpha = Mathf.Clamp((float)(_judgeTimer / 0.45f), 0, 1);
+
+        _judgeLabel.Modulate = new Color(1, 1, 1, alpha);
+
+        if (_judgeSprite != null && _judgeSprite.Visible)
+        {
+            _judgeSprite.Modulate = new Color(1, 1, 1, alpha);
+            float scale = _judgeHold < 0.08 ? Mathf.Lerp(1.15f, 1f, (float)(_judgeHold / 0.08)) : 1f;
+            _judgeSprite.Scale = Vector2.One * scale;
+        }
+
+        if (_judgeHold < 0.08)
+            _judgeLabel.Scale = Vector2.One * 1.15f;
+        else
+            _judgeLabel.Scale = Vector2.One;
+    }
+
+    private void UpdateHud()
+    {
+        // 只在数值真的变化时才写 Label，避免每帧触发文本重排与主题查找
+        if (_shownScore != _score)
+        {
+            _shownScore = _score;
+            _scoreLabel.Text = _score.ToString("0000000");
+        }
+
+        if (_shownCombo != _combo)
+        {
+            _shownCombo = _combo;
+            _comboLabel.Text = _combo >= 2 ? _combo.ToString() : "";
+
+            bool accent = _combo >= 50;
+            if (accent != _comboAccent)
+            {
+                _comboAccent = accent;
+                _comboLabel.AddThemeColorOverride("font_color", accent ? Accent : Colors.White);
+            }
+        }
+
+        // 准确率显示到小数点后两位，同一数值不重复赋值
+        double acc = _accuracyCount == 0 ? 1.0 : _accuracySum / _accuracyCount;
+        int accKey = (int)Math.Round(acc * 10000);
+        if (accKey != _shownAccuracy)
+        {
+            _shownAccuracy = accKey;
+            _accuracyLabel.Text = $"{acc * 100:0.00}%";
+        }
+    }
+
+    private int _shownScore = -1;
+    private int _shownCombo = -1;
+    private bool _comboAccent;
+    private int _shownAccuracy = -1;
+
+    // ---------- 输入 ----------
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey key) return;
+
+        if (key.Echo) { HandleKeyHeld(key); return; }
+
+        if (key.Pressed)
+        {
+            // 快捷键优先处理：即使暂停中也能调落速 / 偏移
+            if (HandleBinding(key.Keycode))
+            {
+                AcceptEvent();
+                return;
+            }
+
+            if (_finished || _paused) return;
+
+            int column = ColumnOfKey(key.Keycode);
+            if (column >= 0)
+            {
+                _keyHeld[column] = true;
+                TryHitColumn(column);
+                AcceptEvent();
+            }
+        }
+        else
+        {
+            int column = ColumnOfKey(key.Keycode);
+            if (column >= 0)
+            {
+                _keyHeld[column] = false;
+                AcceptEvent();
+            }
+        }
+    }
+
+    /// <summary>处理可自定义的快捷键，命中返回 true。</summary>
+    private bool HandleBinding(Key keycode)
+    {
+        if (keycode == KeyBindings.Get(BindAction.ScrollSlower)) { ChangeScroll(Settings.ScrollStep); return true; }
+        if (keycode == KeyBindings.Get(BindAction.ScrollFaster)) { ChangeScroll(-Settings.ScrollStep); return true; }
+        if (keycode == KeyBindings.Get(BindAction.OffsetDecrease)) { ChangeOffset(-Settings.OffsetStep); return true; }
+        if (keycode == KeyBindings.Get(BindAction.OffsetIncrease)) { ChangeOffset(Settings.OffsetStep); return true; }
+
+        if (keycode == KeyBindings.Get(BindAction.Retry))
+        {
+            Game.Instance?.StartPlay(_chart);
+            return true;
+        }
+
+        if (keycode == KeyBindings.Get(BindAction.Pause))
+        {
+            if (_finished) Game.Instance?.ShowSongSelect();
+            else TogglePause();
+            return true;
+        }
+
+        return false;
+    }
+
+    private void HandleKeyHeld(InputEventKey key)
+    {
+        if (_paused || _finished) return;
+        int column = ColumnOfKey(key.Keycode);
+        if (column >= 0) _keyHeld[column] = true;
+    }
+
+    private int ColumnOfKey(Key keycode)
+    {
+        for (int i = 0; i < _keys.Length; i++)
+            if (_keys[i] == keycode) return i;
+        return -1;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_paused || _finished) return;
+
+        if (@event is InputEventMouseButton mb)
+        {
+            if (mb.ButtonIndex != MouseButton.Left) return;
+            int column = _area.ColumnAt(mb.Position);
+            if (column < 0) return;
+
+            if (mb.Pressed)
+            {
+                _mouseColumn = column;
+                TryHitColumn(column);
+            }
+            else if (_mouseColumn == column)
+            {
+                _mouseColumn = -1;
+            }
+
+            AcceptEvent();
+            return;
+        }
+    }
+
+    // ---------- 暂停 / 结算 ----------
+
+    private void TogglePause()
+    {
+        if (_paused) Resume();
+        else Pause();
+    }
+
+    private void Pause()
+    {
+        _paused = true;
+        _pauseLayer.Visible = true;
+        _audio.StreamPaused = true;
+        RefreshPauseInfo();
+    }
+
+    private void Resume()
+    {
+        _paused = false;
+        _pauseLayer.Visible = false;
+        if (_audio.Stream != null && _started) _audio.StreamPaused = false;
+    }
+
+    private void Finish()
+    {
+        _finished = true;
+        _readyLabel.Text = "";
+
+        double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
+
+        _result = new ResultPanel
+        {
+            Title = _chart.Title,
+            Subtitle = $"{_chart.Artist}   {_chart.DiffTag}",
+            Score = _score,
+            MaxCombo = _maxCombo,
+            Accuracy = acc,
+            Perfect = _perfect,
+            Great = _great,
+            Good = _good,
+            Miss = _miss,
+        };
+
+        AddChild(_result);
+        Ui.Fill(_result);
+        _result.RetryPressed += () => Game.Instance?.StartPlay(_chart);
+        _result.BackPressed += () => Game.Instance?.ShowSongSelect();
+    }
+
+    // ---------- 绘制区 ----------
+
+    /// <summary>轨道与音符的绘制。直接读 PlayScreen 的状态。</summary>
+    private sealed partial class PlayArea : Control
+    {
+        private readonly PlayScreen _game;
+
+        public PlayArea(PlayScreen game)
+        {
+            _game = game;
+            ClipContents = true;
+            MouseFilter = MouseFilterEnum.Ignore;
+        }
+
+        private float JudgeY => Size.Y * (float)JudgeLineRatio;
+        private float PlayWidth => Math.Min(Size.X * 0.52f, 760f);
+        private float PlayLeft => (Size.X - PlayWidth) * 0.5f;
+        private float PixelsPerMs => JudgeY / (float)_game._scrollMs;
+
+        /// <summary>
+        /// 缓存的每列几何：左边界与宽度。列布局只依赖画布尺寸、键数与皮肤，
+        /// 不需要每帧重算（原来每次调用都会分配数组并多次求和）。
+        /// </summary>
+        private float[] _colLeft = Array.Empty<float>();
+        private float[] _colWidth = Array.Empty<float>();
+        private Vector2 _layoutCacheSize = Vector2.Zero;
+        private int _layoutCacheKeys = -1;
+        private ulong _layoutCacheSkin;
+
+        private void EnsureLayout()
+        {
+            ulong skinId = _game._skin == null ? 0UL : (ulong)_game._skin.Skin.Id.GetHashCode();
+
+            if (_colLeft.Length == _game._keyCount
+                && _layoutCacheSize == Size
+                && _layoutCacheKeys == _game._keyCount
+                && _layoutCacheSkin == skinId)
+            {
+                return;
+            }
+
+            _layoutCacheSize = Size;
+            _layoutCacheKeys = _game._keyCount;
+            _layoutCacheSkin = skinId;
+
+            int keys = _game._keyCount;
+            _colLeft = new float[keys];
+            _colWidth = new float[keys];
+
+            var weights = ColumnWeights();
+            if (weights == null)
+            {
+                float lane = PlayWidth / keys;
+                for (int i = 0; i < keys; i++)
+                {
+                    _colLeft[i] = PlayLeft + i * lane;
+                    _colWidth[i] = lane;
+                }
+                return;
+            }
+
+            float total = 0;
+            foreach (var w in weights) total += w;
+            if (total <= 0.01f)
+            {
+                float lane = PlayWidth / keys;
+                for (int i = 0; i < keys; i++)
+                {
+                    _colLeft[i] = PlayLeft + i * lane;
+                    _colWidth[i] = lane;
+                }
+                return;
+            }
+
+            float cursor = PlayLeft;
+            for (int i = 0; i < keys; i++)
+            {
+                _colLeft[i] = cursor;
+                _colWidth[i] = PlayWidth * (weights[i] / total);
+                cursor += _colWidth[i];
+            }
+        }
+
+        /// <summary>
+        /// 皮肤里各列宽度的比例。没有皮肤（或宽度未配置）时返回 null，走平均分配。
+        /// osu 允许每列不同宽（例如 12K 的窄边列），这里按比例映射到 PlayWidth。
+        /// </summary>
+        private float[]? ColumnWeights()
+        {
+            var skin = _game._skin;
+            if (skin is not { HasKeyModeConfig: true }) return null;
+
+            var weights = new float[_game._keyCount];
+            float sum = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                weights[i] = skin.ColumnWidth(i);
+                sum += weights[i];
+            }
+
+            return sum <= 0.01f ? null : weights;
+        }
+
+        /// <summary>第 c 列的左边界（相对画布）。</summary>
+        private float ColumnLeft(int column)
+        {
+            EnsureLayout();
+            return column >= 0 && column < _colLeft.Length ? _colLeft[column] : PlayLeft;
+        }
+
+        /// <summary>第 c 列的宽度。</summary>
+        private float ColumnWidth(int column)
+        {
+            EnsureLayout();
+            return column >= 0 && column < _colWidth.Length
+                ? _colWidth[column]
+                : PlayWidth / Math.Max(1, _game._keyCount);
+        }
+
+        /// <summary>
+        /// 皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
+        /// 我们的画布更高，所以按判定线高度 / 480 整体等比缩放一次。
+        /// </summary>
+        private float SkinScale() => JudgeY / 480f;
+
+        public int ColumnAt(Vector2 position)
+        {
+            EnsureLayout();
+            float x = position.X - PlayLeft;
+            if (x < 0 || x >= PlayWidth) return -1;
+
+            for (int c = 0; c < _colLeft.Length; c++)
+            {
+                if (position.X >= _colLeft[c] && position.X < _colLeft[c] + _colWidth[c]) return c;
+            }
+
+            return _game._keyCount - 1;
+        }
+
+        private float NoteY(double time)
+            => JudgeY - (float)(time - _game._songTime) * PixelsPerMs;
+
+        private static readonly Color[] Palette =
+        {
+            new("5ad1ff"), new("ff7bb0"), new("ffd166"), new("8b7bff"),
+            new("6ee7a0"), new("ff9f6b"), new("67d7d1"), new("c78bff"),
+            new("ff6b6b"), new("b7d36b"), new("7fb2ff"), new("ffc2e2"),
+            new("9ef7d0"), new("ffd8a8"), new("b5f0ea"), new("d9c2ff"),
+            new("ffa8a8"), new("e3f08f"),
+        };
+
+        private static Color ColumnColor(int column) => Palette[column % Palette.Length];
+
+        public override void _Draw()
+        {
+            // 整条绘制路径都不创建 StyleBox：new StyleBoxFlat 实测约 3µs/个，
+            // 每帧几十个就吃掉毫秒级预算，用 DrawRect 拼出同样的观感更快。
+            EnsureLayout();
+
+            float judgeY = JudgeY;
+            float playLeft = PlayLeft;
+            float playWidth = PlayWidth;
+            int keys = _game._keyCount;
+
+            // 轨道区背板
+            DrawRect(new Rect2(playLeft - 8, 0, playWidth + 16, Size.Y), new Color(0.02f, 0.03f, 0.05f, 0.78f));
+
+            for (int c = 0; c < keys; c++)
+            {
+                float x = _colLeft[c];
+                float w = _colWidth[c];
+                bool held = _game.IsColumnHeld(c);
+
+                DrawLane(c, x, w, judgeY, held);
+                DrawKeyArea(c, x, w, judgeY, held);
+            }
+
+            // 判定线
+            DrawRect(new Rect2(playLeft, judgeY - 2, playWidth, 4), new Color(1, 1, 1, 0.85f));
+            DrawRect(new Rect2(playLeft, judgeY - 8, playWidth, 16), new Color(1, 1, 1, 0.06f));
+
+            // 音符
+            var skin = _game._skin;
+            var visual = _game._visual;
+            for (int i = 0; i < visual.Count; i++)
+            {
+                var note = visual[i];
+                int c = Mathf.Clamp(note.Data.Column, 0, keys - 1);
+                float x = _colLeft[c];
+                float w = _colWidth[c];
+                float y = NoteY(note.Data.Time);
+
+                if (note.Data.IsHold)
+                {
+                    float tailY = NoteY(note.Data.EndTime);
+                    float top = Math.Max(tailY, -20);
+                    float bottom = note.Hit ? Math.Min(y, judgeY) : y;
+
+                    if (bottom > top)
+                    {
+                        var body = skin?.NoteBody[c] ?? skin?.Note[c];
+                        if (body != null)
+                            DrawSkinStretched(body, new Rect2(x, top, w, bottom - top), note.Missed ? 0.25f : 0.9f);
+                        else
+                            DrawRect(new Rect2(x + w * 0.18f, top, w * 0.64f, bottom - top),
+                                ColumnColor(c) with { A = note.Missed ? 0.25f : 0.55f });
+                    }
+
+                    var tail = skin?.NoteTail[c];
+                    if (tail != null)
+                        DrawSkinNote(tail, c, x, w, tailY);
+                    else if (!note.Missed)
+                        DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = 0.7f });
+
+                    if (!note.Hit && !note.Missed)
+                    {
+                        var head = skin?.NoteHead[c] ?? skin?.Note[c];
+                        if (head != null) DrawSkinNote(head, c, x, w, y);
+                        else DrawFallbackNote(c, x, w, y);
+                    }
+                }
+                else if (!note.Missed)
+                {
+                    var tex = skin?.Note[c];
+                    if (tex != null) DrawSkinNote(tex, c, x, w, y);
+                    else DrawFallbackNote(c, x, w, y);
+                }
+            }
+
+            // 按键提示文字（缓存字符串，避免每帧调用 OS.GetKeycodeString）
+            var font = GetThemeDefaultFont();
+            if (font != null && _keyLabels != null)
+            {
+                for (int c = 0; c < keys && c < _keyLabels.Length; c++)
+                {
+                    string text = _keyLabels[c];
+                    if (text.Length == 0) continue;
+                    DrawString(font, new Vector2(_colLeft[c], judgeY + 96), text,
+                        HorizontalAlignment.Center, _colWidth[c], 16, new Color(1, 1, 1, 0.75f));
+                }
+            }
+        }
+
+        /// <summary>按键名缓存，键位改动时重建。</summary>
+        private string[]? _keyLabels;
+        private ulong _keyLabelsStamp;
+
+        /// <summary>由 PlayScreen 在键位变化后调用。</summary>
+        public void RefreshKeyLabels()
+        {
+            _keyLabels = new string[_game._keys.Length];
+            for (int i = 0; i < _game._keys.Length; i++)
+                _keyLabels[i] = OS.GetKeycodeString(_game._keys[i]);
+            _keyLabelsStamp++;
+            QueueRedraw();
+        }
+
+        /// <summary>轨道底色：直接用 DrawRect 拼，不建 StyleBox。</summary>
+        private void DrawLane(int column, float x, float w, float judgeY, bool held)
+        {
+            var skin = _game._skin;
+            Color fill;
+            Color edge;
+
+            if (skin is { HasKeyModeConfig: true })
+            {
+                var bg = skin.ColumnBackground(column);
+                if (bg.R + bg.G + bg.B < 0.05f) bg = new Color(0.06f, 0.07f, 0.09f, 1f);
+                fill = bg with { A = held ? 0.85f : 0.55f };
+                edge = skin.ColumnLight(column) with { A = held ? 0.9f : 0.25f };
+            }
+            else
+            {
+                var baseColor = ColumnColor(column);
+                fill = baseColor with { A = held ? 0.22f : 0.07f };
+                edge = baseColor with { A = held ? 0.85f : 0.3f };
+            }
+
+            DrawRect(new Rect2(x + 1, 0, w - 2, judgeY + 40), fill);
+            DrawRect(new Rect2(x + 1, 0, 1, judgeY + 40), edge);
+            DrawRect(new Rect2(x + w - 2, 0, 1, judgeY + 40), edge);
+        }
+
+        /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
+        private void DrawFallbackNote(int column, float x, float w, float y)
+        {
+            var color = ColumnColor(column);
+            DrawRect(new Rect2(x, y - 8, w, 16), color);
+            DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f));
+            DrawRect(new Rect2(x, y + 5, w, 3), color with { A = 0.55f });
+        }
+
+        /// <summary>按键区：有皮肤贴图就画贴图（只横向拉伸，高度保持皮肤比例），否则画内置方块。</summary>
+        private void DrawKeyArea(int column, float x, float w, float judgeY, bool held)
+        {
+            var texture = held ? _game._skin?.KeyDown[column] : _game._skin?.KeyUp[column];
+            if (texture != null)
+            {
+                float height = texture.DisplayHeight * SkinScale();
+                DrawTextureRect(texture.Texture, new Rect2(x, judgeY + 52, w, height), false);
+                return;
+            }
+
+            var color = ColumnColor(column);
+            var box = new Rect2(x + 1, judgeY + 52, w - 2, 34);
+            DrawRect(box, color with { A = held ? 0.45f : 0.12f });
+            // 边框用四条细矩形拼，避免新建 StyleBox
+            var edge = color with { A = held ? 1f : 0.4f };
+            DrawRect(new Rect2(box.Position, new Vector2(box.Size.X, 1)), edge);
+            DrawRect(new Rect2(box.Position + new Vector2(0, box.Size.Y - 1), new Vector2(box.Size.X, 1)), edge);
+            DrawRect(new Rect2(box.Position, new Vector2(1, box.Size.Y)), edge);
+            DrawRect(new Rect2(box.Position + new Vector2(box.Size.X - 1, 0), new Vector2(1, box.Size.Y)), edge);
+        }
+
+        /// <summary>
+        /// 画一张皮肤音符：横向铺满列宽，高度 = 纹理高 × (WidthForNoteHeightScale / 纹理宽) × 皮肤缩放。
+        /// 与 osu 一致：改列宽只改宽度，改 WidthForNoteHeightScale 才改高度。
+        /// </summary>
+        private void DrawSkinNote(SkinTexture texture, int column, float x, float w, float centerY)
+        {
+            var skin = _game._skin!;
+            // NoteHeightReference() 与 SkinScale() 每帧都会用到，缓存成字段避免重复计算
+            float reference = _noteHeightRef;
+            float height = texture.DisplayWidth <= 0.001f
+                ? reference
+                : texture.DisplayHeight * reference / texture.DisplayWidth;
+
+            if (height <= 0.5f) height = 8f;
+
+            DrawTextureRect(texture.Texture, new Rect2(x, centerY - height * 0.5f, w, height), false);
+        }
+
+        /// <summary>皮肤音符高度参考值，进入界面时算一次。</summary>
+        private float _noteHeightRef = 30f;
+
+        /// <summary>由 PlayScreen 在皮肤/布局变化后刷新。</summary>
+        public void RefreshSkinMetrics()
+        {
+            _noteHeightRef = _game._skin == null ? 30f : _game._skin.NoteHeightReference() * SkinScale();
+            QueueRedraw();
+        }
+
+        /// <summary>长条体/尾巴这类需要拉伸的贴图。</summary>
+        private void DrawSkinStretched(SkinTexture texture, Rect2 rect, float alpha)
+        {
+            DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+        }
+    }
+}

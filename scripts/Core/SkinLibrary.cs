@@ -1,0 +1,315 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+
+namespace HelloVSRG.Core;
+
+/// <summary>一个已安装的皮肤。</summary>
+public sealed class SkinInfo
+{
+    /// <summary>皮肤文件夹绝对路径。</summary>
+    public string FolderPath = "";
+
+    /// <summary>文件夹名，用作唯一标识。</summary>
+    public string Id = "";
+
+    public string Name = "";
+    public string Author = "";
+
+    public SkinIni Ini = new();
+
+    /// <summary>是否是内置的三无默认皮肤（纯代码绘制）。</summary>
+    public bool IsDefault;
+
+    public string DisplayName => IsDefault
+        ? Loc.T("skin.default")
+        : (Name.Length > 0 ? Name : Id);
+}
+
+/// <summary>
+/// 皮肤库：Skins/&lt;皮肤文件夹&gt;/skin.ini + 贴图。
+/// 与 Mapset 一样放在游戏目录下并加 .gdignore，贴图走运行时 Image.LoadFromFile。
+/// </summary>
+public static class SkinLibrary
+{
+    public const string SkinDirName = "Skins";
+
+    /// <summary>内置默认皮肤的 Id。</summary>
+    public const string DefaultId = "";
+
+    private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+
+    public static string SkinsPath => Path.Combine(ProjectSettings.GlobalizePath("res://"), SkinDirName);
+
+    private static readonly Dictionary<string, ImageTexture> TextureCache = new();
+    private static readonly Dictionary<string, bool> ExistsCache = new();
+
+    // ---------- 扫描 ----------
+
+    /// <summary>扫描所有皮肤，第一项永远是内置默认皮肤。</summary>
+    public static List<SkinInfo> Scan()
+    {
+        var list = new List<SkinInfo>
+        {
+            new() { Id = DefaultId, IsDefault = true, Name = Loc.T("skin.default") },
+        };
+
+        string root = SkinsPath;
+        Directory.CreateDirectory(root);
+
+        foreach (var folder in Directory.GetDirectories(root))
+        {
+            var skin = LoadSkin(folder);
+            if (skin != null) list.Add(skin);
+        }
+
+        list.Sort((a, b) =>
+        {
+            if (a.IsDefault) return -1;
+            if (b.IsDefault) return 1;
+            return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+        });
+
+        // 默认皮肤排在最前，其余按名字
+        return list;
+    }
+
+    private static SkinInfo? LoadSkin(string folder)
+    {
+        string iniPath = Path.Combine(folder, "skin.ini");
+
+        var fileNames = new List<string>();
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            fileNames.Add(Path.GetRelativePath(folder, file).Replace('\\', '/'));
+
+        string text = "";
+        if (File.Exists(iniPath))
+        {
+            try
+            {
+                text = File.ReadAllText(iniPath, Encoding.UTF8);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"skin.ini 读取失败 {iniPath}: {e.Message}");
+            }
+        }
+
+        var skin = new SkinInfo
+        {
+            FolderPath = folder,
+            Id = Path.GetFileName(folder),
+            Ini = SkinIni.Parse(text, fileNames),
+        };
+
+        skin.Name = skin.Ini.Name.Length > 0 ? skin.Ini.Name : skin.Id;
+        skin.Author = skin.Ini.Author;
+        return skin;
+    }
+
+    public static SkinInfo? Find(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        foreach (var skin in Scan())
+            if (skin.Id == id) return skin;
+        return null;
+    }
+
+    // ---------- 导入 osk ----------
+
+    public sealed class SkinImportResult
+    {
+        public bool Ok;
+        public string Message = "";
+        public string SkinId = "";
+    }
+
+    /// <summary>
+    /// 导入 .osk（本质是 zip）。解压到 Skins/&lt;名字&gt;/，同名则加序号。
+    /// </summary>
+    public static SkinImportResult ImportOsk(string oskPath)
+    {
+        var result = new SkinImportResult();
+
+        string baseName = Path.GetFileNameWithoutExtension(oskPath).Trim();
+        if (baseName.Length == 0) baseName = "Skin";
+
+        try
+        {
+            using var zip = ZipFile.OpenRead(oskPath);
+
+            // 先读 skin.ini 拿到皮肤名，用作文件夹名
+            string iniText = "";
+            var entries = new List<ZipArchiveEntry>();
+            foreach (var entry in zip.Entries)
+            {
+                if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+                entries.Add(entry);
+
+                if (Path.GetFileName(entry.FullName).Equals("skin.ini", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var reader = new StreamReader(entry.Open(), Encoding.UTF8, true);
+                    iniText = reader.ReadToEnd();
+                }
+            }
+
+            if (entries.Count == 0)
+            {
+                result.Message = Loc.T("skin.emptyArchive");
+                return result;
+            }
+
+            var parsed = SkinIni.Parse(iniText, Array.Empty<string>());
+            string folderName = Sanitize(parsed.Name.Length > 0 ? parsed.Name : baseName);
+
+            string root = SkinsPath;
+            Directory.CreateDirectory(root);
+
+            string folder = Path.Combine(root, folderName);
+
+            // 重复导入同一个皮肤：复用已有文件夹并覆盖，避免出现 "xxx (2)(3)(4)"
+            bool reuse = Directory.Exists(folder) && LooksLikeSameSkin(folder, baseName, entries);
+
+            if (!reuse)
+            {
+                int n = 2;
+                while (Directory.Exists(folder))
+                    folder = Path.Combine(root, $"{folderName} ({n++})");
+            }
+
+            Directory.CreateDirectory(folder);
+
+            int extracted = 0;
+            foreach (var entry in entries)
+            {
+                string ext = Path.GetExtension(entry.FullName).ToLowerInvariant();
+                // 只保留贴图与配置，音频/视频很大且这里用不到
+                if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini")) continue;
+
+                string relative = entry.FullName.Replace('\\', '/').TrimStart('/');
+                string dest = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    entry.ExtractToFile(dest, true);
+                    extracted++;
+                }
+                catch (Exception e)
+                {
+                    GD.PushWarning($"皮肤文件解包失败 {entry.FullName}: {e.Message}");
+                }
+            }
+
+            ExistsCache.Clear();
+            TextureCache.Clear();
+
+            result.Ok = true;
+            result.SkinId = Path.GetFileName(folder);
+            result.Message = Loc.T("skin.imported", extracted);
+            return result;
+        }
+        catch (Exception e)
+        {
+            result.Message = Loc.T("skin.badArchive", e.Message);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// 目标文件夹里已经有同名贴图时，认定是同一个皮肤的重复导入。
+    /// </summary>
+    private static bool LooksLikeSameSkin(string folder, string baseName,
+        List<ZipArchiveEntry> entries)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            existing.Add(Path.GetFileName(file));
+
+        foreach (var entry in entries)
+        {
+            string name = Path.GetFileName(entry.FullName);
+            if (name.Length > 0 && existing.Contains(name)) return true;
+        }
+
+        // 没有重合文件时，文件夹名就等于包名也视为同一个
+        return string.Equals(Path.GetFileName(folder), baseName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Sanitize(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name) sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+        string s = sb.ToString().Trim().TrimEnd('.');
+        if (s.Length == 0) s = "Skin";
+        if (s.Length > 80) s = s[..80].TrimEnd();
+        return s;
+    }
+
+    // ---------- 贴图 ----------
+
+    /// <summary>
+    /// 按 osu 的精灵命名规则找一张贴图：先试 name@2x，再试 name（lazer 的优先级）。
+    /// 找不到返回 null。
+    /// </summary>
+    public static Texture2D? LoadSprite(SkinInfo skin, string spriteName)
+    {
+        if (skin.IsDefault || spriteName.Length == 0) return null;
+
+        foreach (string candidate in new[] { spriteName + "@2x", spriteName })
+        {
+            if (!skin.Ini.Files.TryGetValue(candidate.ToLowerInvariant(), out string? relative)) continue;
+
+            string path = Path.Combine(skin.FolderPath, relative.Replace('/', Path.DirectorySeparatorChar));
+            var texture = LoadTexture(path);
+            if (texture != null) return texture;
+        }
+
+        return null;
+    }
+
+    /// <summary>按文件名尝试若干候选，返回第一个存在的。</summary>
+    public static Texture2D? LoadFirst(SkinInfo skin, params string[] spriteNames)
+    {
+        foreach (string name in spriteNames)
+        {
+            var texture = LoadSprite(skin, name);
+            if (texture != null) return texture;
+        }
+        return null;
+    }
+
+    /// <summary>贴图是否真的存在（不构造纹理，用于挑选候选名）。</summary>
+    public static bool HasSprite(SkinInfo skin, string spriteName)
+    {
+        if (skin.IsDefault || spriteName.Length == 0) return false;
+        return skin.Ini.Files.ContainsKey(spriteName.ToLowerInvariant())
+               || skin.Ini.Files.ContainsKey((spriteName + "@2x").ToLowerInvariant());
+    }
+
+    private static Texture2D? LoadTexture(string path)
+    {
+        if (!File.Exists(path)) return null;
+        if (TextureCache.TryGetValue(path, out var cached) && GodotObject.IsInstanceValid(cached)) return cached;
+
+        try
+        {
+            var image = Image.LoadFromFile(path);
+            if (image == null) return null;
+
+            var texture = ImageTexture.CreateFromImage(image);
+            TextureCache[path] = texture;
+            return texture;
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"皮肤贴图加载失败 {path}: {e.Message}");
+            return null;
+        }
+    }
+}

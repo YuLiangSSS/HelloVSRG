@@ -1,0 +1,26 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# .NET 构建产物
+bin/
+obj/
+
+# Rider / Visual Studio 本机配置
+.idea/
+.vs/
+
+# 导入的歌曲与谱面（运行时数据，不入库）
+/Mapset/*
+!/Mapset/.gdignore
+!/Mapset/README.txt
+
+# 导入的皮肤（运行时数据，不入库）
+/Skins/*
+!/Skins/.gdignore
+!/Skins/README.txt
+
+# Godot 导出的构建产物
+/build/
+/export/
+*.tmp

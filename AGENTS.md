@@ -1,0 +1,51 @@
+# AGENTS.md
+
+## 每次改完之后都要提交 Git
+
+完成任何改动后，直接 `git add -A && git commit`，不要等用户提醒。
+
+## 项目
+
+Godot 4.7 (.NET) + C# 的纯代码 VSRG（osu!mania 风格）。界面、音符、音效全部由代码生成，不依赖美术资源。**主语言是 C#，不要用 GDScript。**
+
+## 构建与验证
+
+```bash
+dotnet build                                    # 构建
+"/d/Godot Engine - .NET/Godot_v4.7.2-stable_mono_win64_console.exe" \
+  --headless --path . --quit-after N res://scenes/Xxx.tscn   # 跑一次性自检场景
+```
+
+验证方式：写临时场景 + 反射读私有字段，跑完 `GetTree().Quit()`，**验证完删掉**（`scripts/Dev/` 与对应 tscn 不进仓库）。
+
+## 关键目录
+
+```
+scenes/Main.tscn     主场景，只挂 Game 节点
+scripts/Game.cs      根节点：界面切换、全局拖拽导入、右上角通知
+scripts/Core/        谱面解析、曲库、osz/osk 导入、皮肤、设置、快捷键、本地化
+scripts/Screens/     主菜单 / 选歌 / 曲库 / 说明 / 设置 / 游玩 / 结算
+scripts/UI/          主题、控件工厂、自绘滑条、Toast、通知、打击音效
+Mapset/              曲库（.gdignore，运行时读文件）
+Skins/               osu 皮肤（同上）
+```
+
+## 硬性约定
+
+- **所有界面代码构建**，`Ui` 里统一配色与内边距（`PadPanel` / `ScreenMarginX` 等），别硬编码边距。
+- **文案一律走 `Loc.T("key")`**，`scripts/Core/Loc.cs` 是 key → (中文, English) 表，缺 key 会直接显示 key 名。
+- **不要用 `HSlider`**：纯代码主题下 `slider_width` 常量覆盖不掉，槽画不出来。用自绘的 `ValueSlider`。
+- **`ItemList` 的项不受 panel 样式内边距影响**，要内边距就用 `ListFactory.Wrap()`。
+- **性能敏感处不要每帧 `new StyleBoxFlat`**（实测 3µs/个），用 `CanvasItem.DrawRect`；HUD 只在数值变化时写 Label。
+- **`Mapset/` 与 `Skins/` 必须保留 `.gdignore`**，否则编辑器会导入几 GB 资源。
+
+## 已知坑
+
+- **垂直同步是性能杀手**：本机开启后掉到约 5FPS，`project.godot` 已设 `window/vsync/vsync_mode=0`，设置默认「无限制」。别改回去。
+- **改渲染分辨率必须设 `Window.ContentScaleSize`**，只调 `WindowSetSize` 在 stretch 模式下不改变渲染分辨率。
+- **osu 皮肤语义**：`ColourN`/`ColourLightN` 是 1 基且指泳道底色与按键光（不是音符色）；`NoteImageN/NH/NL/NT` = 音符/头/体/尾；列索引默认表 4K=`1221`、5K=`12S21`、7K=`121S121`；`@2x` 优先且逻辑尺寸除以 2。
+- **截图验证 UI 时必须给场景挂 `Ui.BuildTheme()`**，否则截到的是 Godot 默认主题。
+
+## 不要提交
+
+`Mapset/`、`Skins/` 下的实际内容（已在 `.gitignore` 排除，只留 `.gdignore` 与 `README.txt`）。

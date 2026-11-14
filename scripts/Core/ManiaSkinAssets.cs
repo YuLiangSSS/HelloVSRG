@@ -1,0 +1,209 @@
+using Godot;
+
+using System;
+
+namespace HelloVSRG.Core;
+
+/// <summary>一张皮肤贴图，附带 osu @2x 的显示尺寸换算。</summary>
+public sealed class SkinTexture
+{
+    public Texture2D Texture;
+
+    /// <summary>@2x 图为 2（逻辑尺寸 = 像素尺寸 / 2），普通图为 1。</summary>
+    public float ScaleAdjust = 1f;
+
+    /// <summary>osu 语义下的逻辑尺寸（@2x 已除以 2）。</summary>
+    public Vector2 DisplaySize => Texture.GetSize() / ScaleAdjust;
+
+    public float DisplayWidth => Texture.GetSize().X / ScaleAdjust;
+
+    public float DisplayHeight => Texture.GetSize().Y / ScaleAdjust;
+
+    public SkinTexture(Texture2D texture, float scaleAdjust)
+    {
+        Texture = texture;
+        ScaleAdjust = scaleAdjust;
+    }
+}
+
+/// <summary>
+/// 把某个键数的皮肤配置解析成可直接绘制的资产。
+/// 命名规则与回退链都对齐 osu!lazer：
+/// - 音符 / 长条头 / 长条体 / 长条尾：NoteImageN、NoteImageNH、NoteImageNL、NoteImageNT，
+///   未配置时按 DefaultColumnIndex 取 mania-note{1|2|S}；长条尾回退到头部，再回退到普通音符。
+/// - 按键：KeyImageN / KeyImageND，未配置时用 mania-key{1|2|S} 与 mania-key{1|2|S}D。
+/// - 判定：mania-hit300g / 300 / 200 / 100 / 50 / 0，skin.ini 里的 Hit* 可改名。
+/// </summary>
+public sealed class ManiaSkinAssets
+{
+    public SkinInfo Skin = null!;
+    public ManiaSkinConfig Config = null!;
+
+    public int KeyCount;
+
+    /// <summary>皮肤里是否有该键数的 [Mania] 段（没有则整体退回默认绘制）。</summary>
+    public bool HasKeyModeConfig;
+
+    public SkinTexture?[] Note = Array.Empty<SkinTexture?>();
+    public SkinTexture?[] NoteHead = Array.Empty<SkinTexture?>();
+    public SkinTexture?[] NoteBody = Array.Empty<SkinTexture?>();
+    public SkinTexture?[] NoteTail = Array.Empty<SkinTexture?>();
+    public SkinTexture?[] KeyUp = Array.Empty<SkinTexture?>();
+    public SkinTexture?[] KeyDown = Array.Empty<SkinTexture?>();
+
+    /// <summary>判定图，按 Perfect/Great/Good/Bad/Miss 顺序。</summary>
+    public SkinTexture?[] Judgement = Array.Empty<SkinTexture?>();
+
+    /// <summary>mania-stage-light（按下时的那束光）。</summary>
+    public SkinTexture? StageLight;
+
+    public bool AnyNoteImage;
+    public bool AnyKeyImage;
+    public bool AnyJudgement;
+
+    public static ManiaSkinAssets Build(SkinInfo skin, int keyCount)
+    {
+        var assets = new ManiaSkinAssets
+        {
+            Skin = skin,
+            KeyCount = keyCount,
+            Config = skin.Ini.ForKeys(keyCount),
+        };
+
+        assets.HasKeyModeConfig = !skin.IsDefault && skin.Ini.Mania.ContainsKey(keyCount);
+
+        assets.Note = new SkinTexture?[keyCount];
+        assets.NoteHead = new SkinTexture?[keyCount];
+        assets.NoteBody = new SkinTexture?[keyCount];
+        assets.NoteTail = new SkinTexture?[keyCount];
+        assets.KeyUp = new SkinTexture?[keyCount];
+        assets.KeyDown = new SkinTexture?[keyCount];
+
+        if (skin.IsDefault)
+        {
+            assets.Judgement = new SkinTexture?[5];
+            return assets;
+        }
+
+        for (int i = 0; i < keyCount; i++)
+        {
+            string fallback = ManiaSkinConfig.DefaultColumnIndex(keyCount, i);
+
+            assets.Note[i] = Sprite(skin, TryGet(assets.Config.NoteImage, i), $"mania-note{fallback}");
+            assets.NoteHead[i] = Sprite(skin, TryGet(assets.Config.NoteImageH, i), $"mania-note{fallback}H")
+                                 ?? assets.Note[i];
+            assets.NoteBody[i] = Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L");
+            // 长条尾：NT → 头部 → 普通音符（lazer 的回退链）
+            assets.NoteTail[i] = Sprite(skin, TryGet(assets.Config.NoteImageT, i), $"mania-note{fallback}T")
+                                 ?? assets.NoteHead[i];
+
+            assets.KeyUp[i] = Sprite(skin, TryGet(assets.Config.KeyImage, i), $"mania-key{fallback}");
+            assets.KeyDown[i] = Sprite(skin, TryGet(assets.Config.KeyImageD, i), $"mania-key{fallback}D")
+                                ?? assets.KeyUp[i];
+
+            assets.AnyNoteImage |= assets.Note[i] != null;
+            assets.AnyKeyImage |= assets.KeyUp[i] != null;
+        }
+
+        assets.StageLight = Sprite(skin, null, "mania-stage-light");
+
+        // 判定图：skin.ini 可改名，缺省用 mania-hit*；并没有退到普通模式的 hit*
+        assets.Judgement = new SkinTexture?[5];
+        assets.Judgement[0] = Sprite(skin, TryGet(assets.Config.HitImages, "300g"), "mania-hit300g");
+        assets.Judgement[1] = Sprite(skin, TryGet(assets.Config.HitImages, "300"), "mania-hit300");
+        assets.Judgement[2] = Sprite(skin, TryGet(assets.Config.HitImages, "200"), "mania-hit200");
+        assets.Judgement[3] = Sprite(skin, TryGet(assets.Config.HitImages, "100"), "mania-hit100");
+        assets.Judgement[4] = Sprite(skin, TryGet(assets.Config.HitImages, "0"), "mania-hit0");
+
+        foreach (var judge in assets.Judgement) assets.AnyJudgement |= judge != null;
+
+        return assets;
+    }
+
+    private static string? TryGet(System.Collections.Generic.Dictionary<int, string> map, int index)
+        => map.TryGetValue(index, out var value) ? value : null;
+
+    private static string? TryGet(System.Collections.Generic.Dictionary<string, string> map, string key)
+        => map.TryGetValue(key, out var value) ? value : null;
+
+    /// <summary>先按 ini 里配置的名字找，找不到再按约定名找。</summary>
+    private static SkinTexture? Sprite(SkinInfo skin, string? configured, string conventional)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var texture = LoadWithScale(skin, configured!);
+            if (texture != null) return texture;
+        }
+
+        return LoadWithScale(skin, conventional);
+    }
+
+    private static SkinTexture? LoadWithScale(SkinInfo skin, string name)
+    {
+        // 先试 @2x（lazer: 优先高清图），再试普通图
+        foreach (var (candidate, scale) in new[] { (name + "@2x", 2f), (name, 1f) })
+        {
+            var texture = SkinLibrary.LoadSprite(skin, candidate);
+            if (texture != null) return new SkinTexture(texture, scale);
+        }
+
+        return null;
+    }
+
+    // ---------- 尺寸计算（对齐 osu 的规则） ----------
+
+    /// <summary>某列的目标宽度：ColumnWidth 缺项时用 30（osu 默认）。</summary>
+    public float ColumnWidth(int column)
+    {
+        var widths = Config.ColumnWidth;
+        if (widths.Length == 0) return 30f;
+        if (column < widths.Length && widths[column] > 0) return widths[column];
+        return widths[0] > 0 ? widths[0] : 30f;
+    }
+
+    public float ColumnSpacing(int column)
+    {
+        var spacing = Config.ColumnSpacing;
+        if (column < 0 || column >= spacing.Length) return 0f;
+        return spacing[column];
+    }
+
+    public Color ColumnBackground(int column)
+    {
+        // ColourN 是 1 基，且表示泳道底色而不是音符颜色
+        if (Config.Colour.TryGetValue(column + 1, out var color)) return color;
+        return new Color(0f, 0f, 0f, 1f);
+    }
+
+    public Color ColumnLight(int column)
+    {
+        if (Config.ColourLight.TryGetValue(column + 1, out var color)) return color;
+        return Colors.White;
+    }
+
+    /// <summary>
+    /// 音符绘制高度：高度 = 纹理高 × WidthForNoteHeightScale / 纹理宽。
+    /// 也就是说改列宽只改音符宽度，改 WidthForNoteHeightScale 才改高度。
+    /// </summary>
+    public float NoteHeight(int column, SkinTexture texture)
+    {
+        float reference = NoteHeightReference();
+        if (texture.DisplayWidth <= 0.001f) return reference;
+        return texture.DisplayHeight * reference / texture.DisplayWidth;
+    }
+
+    /// <summary>WidthForNoteHeightScale 未设（或 ≤0）时用最小列宽作参考宽。</summary>
+    public float NoteHeightReference()
+    {
+        if (Config.WidthForNoteHeightScale > 0) return Config.WidthForNoteHeightScale;
+
+        float min = float.MaxValue;
+        for (int i = 0; i < KeyCount; i++)
+        {
+            float w = ColumnWidth(i);
+            if (w > 0) min = Mathf.Min(min, w);
+        }
+
+        return min is float.MaxValue or <= 0 ? 30f : min;
+    }
+}

@@ -1,0 +1,311 @@
+using Godot;
+
+using System;
+
+using HelloVSRG.Core;
+
+namespace HelloVSRG.UI;
+
+/// <summary>纯代码 UI 的公共外观：配色、字体、控件工厂。</summary>
+public static class Ui
+{
+    public static readonly Color Bg = new("0b0d12");
+    public static readonly Color Panel = new("151a23");
+    public static readonly Color PanelLight = new("1d2430");
+    public static readonly Color Accent = new("4fd6ff");
+    public static readonly Color AccentDim = new("2a7f99");
+    public static readonly Color Pink = new("ff5fa2");
+    public static readonly Color Text = new("e6ecf5");
+    public static readonly Color TextDim = new("8b95a8");
+    public static readonly Color Danger = new("ff6b6b");
+
+    // 统一的内边距，避免文字贴边
+    public const int PadPanel = 26;
+    public const int PadButtonX = 26;
+    public const int PadButtonY = 13;
+    public const int PadList = 18;
+    public const int ScreenMarginX = 64;
+    public const int ScreenMarginY = 40;
+
+    public static Theme BuildTheme()
+    {
+        var font = new SystemFont
+        {
+            FontNames = new[] { "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC", "sans-serif" },
+            AllowSystemFallback = true,
+        };
+
+        var theme = new Theme
+        {
+            DefaultFont = font,
+            DefaultFontSize = 18,
+        };
+
+        // ---- Button ----
+        // OptionButton 右侧有下拉箭头，右侧内边距要留够，否则文字顶到箭头上
+        var normal = Style(0, new Color("1f2836"), new Color("39465a"), 1, 10, PadButtonX, PadButtonY);
+        var hover = Style(0, new Color("2b3849"), Accent, 1, 10, PadButtonX, PadButtonY);
+        var pressed = Style(0, new Color("0f1620"), Accent, 2, 10, PadButtonX, PadButtonY);
+        var disabled = Style(0, new Color("141922"), new Color("2a2f38"), 1, 10, PadButtonX, PadButtonY);
+        var focus = Style(0, new Color(0, 0, 0, 0), Accent, 1, 10, PadButtonX, PadButtonY);
+
+        // 下拉框背景要比面板更亮一档，否则看不出是控件
+        var optionNormal = Style(0, new Color("232c3a"), AccentDim, 1, 8, PadButtonX, PadButtonY);
+        optionNormal.ContentMarginRight = PadButtonX + 24;
+        var optionHover = Style(0, new Color("2c3849"), Accent, 1, 8, PadButtonX, PadButtonY);
+        optionHover.ContentMarginRight = PadButtonX + 24;
+        var optionPressed = Style(0, new Color("18202b"), Accent, 2, 8, PadButtonX, PadButtonY);
+        optionPressed.ContentMarginRight = PadButtonX + 24;
+        var optionFocus = Style(0, new Color(0, 0, 0, 0), Accent, 1, 8, PadButtonX, PadButtonY);
+        optionFocus.ContentMarginRight = PadButtonX + 24;
+        var optionDisabled = Style(0, new Color("171c24"), new Color("2a2f38"), 1, 8, PadButtonX, PadButtonY);
+        optionDisabled.ContentMarginRight = PadButtonX + 24;
+
+        foreach (var type in new[] { "Button", "CheckButton", "CheckBox" })
+        {
+            theme.SetStylebox("normal", type, normal);
+            theme.SetStylebox("hover", type, hover);
+            theme.SetStylebox("pressed", type, pressed);
+            theme.SetStylebox("disabled", type, disabled);
+            theme.SetStylebox("focus", type, focus);
+            theme.SetColor("font_color", type, Text);
+            theme.SetColor("font_hover_color", type, Colors.White);
+            theme.SetColor("font_pressed_color", type, Accent);
+            theme.SetColor("font_disabled_color", type, TextDim);
+            theme.SetColor("font_focus_color", type, Colors.White);
+            theme.SetFontSize("font_size", type, 20);
+            theme.SetConstant("outline_size", type, 0);
+            theme.SetConstant("h_separation", type, 10);
+        }
+
+        theme.SetStylebox("normal", "OptionButton", optionNormal);
+        theme.SetStylebox("hover", "OptionButton", optionHover);
+        theme.SetStylebox("pressed", "OptionButton", optionPressed);
+        theme.SetStylebox("disabled", "OptionButton", optionDisabled);
+        theme.SetStylebox("focus", "OptionButton", optionFocus);
+        foreach (var color in new[] { "font_color", "font_focus_color", "font_hover_color", "font_pressed_color" })
+            theme.SetColor(color, "OptionButton", color == "font_color" ? Text : Colors.White);
+        theme.SetColor("font_disabled_color", "OptionButton", TextDim);
+        theme.SetFontSize("font_size", "OptionButton", 20);
+        theme.SetConstant("arrow_margin", "OptionButton", 16);
+        theme.SetConstant("h_separation", "OptionButton", 10);
+
+        // ---- Panel ----
+        foreach (var type in new[] { "PanelContainer", "Panel" })
+            theme.SetStylebox("panel", type, Style(PadPanel, Panel, new Color(1, 1, 1, 0.07f), 1, 12));
+
+        // ---- Label ----
+        theme.SetColor("font_color", "Label", Text);
+
+        // ---- ItemList ----
+        // 外框和内外边距都由 ListFactory.Wrap 的容器负责，这里只保留选中/悬停配色。
+        theme.SetStylebox("panel", "ItemList", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 0, 0));
+        theme.SetStylebox("selected", "ItemList",
+            Style(0, new Color("1b3442"), Accent, 1, 6, 14, 7));
+        theme.SetStylebox("selected_focus", "ItemList",
+            Style(0, new Color("1b3442"), Accent, 1, 6, 14, 7));
+        theme.SetStylebox("hovered", "ItemList",
+            Style(0, new Color("18222d"), new Color(1, 1, 1, 0.05f), 1, 6, 14, 7));
+        theme.SetStylebox("focus", "ItemList",
+            Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 6, 0, 0));
+        theme.SetStylebox("cursor", "ItemList", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 0, 0));
+        theme.SetStylebox("cursor_unfocused", "ItemList", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 0, 0));
+        theme.SetColor("font_color", "ItemList", Text);
+        theme.SetColor("font_selected_color", "ItemList", Colors.White);
+        theme.SetConstant("v_separation", "ItemList", 6);
+        theme.SetConstant("line_separation", "ItemList", 6);
+        theme.SetConstant("h_separation", "ItemList", 10);
+        theme.SetConstant("icon_margin", "ItemList", 10);
+        theme.SetFontSize("font_size", "ItemList", 18);
+
+        // ---- LineEdit ----
+        theme.SetStylebox("normal", "LineEdit", Style(0, new Color("10141b"), AccentDim, 1, 6, 14, 10));
+        theme.SetStylebox("focus", "LineEdit", Style(0, new Color("10141b"), Accent, 1, 6, 14, 10));
+        theme.SetColor("font_color", "LineEdit", Text);
+        theme.SetFontSize("font_size", "LineEdit", 18);
+
+        // ---- PopupMenu（OptionButton 的下拉） ----
+        theme.SetStylebox("panel", "PopupMenu", Style(10, Panel, new Color(1, 1, 1, 0.1f), 1, 10));
+        theme.SetStylebox("hover", "PopupMenu", Style(0, new Color("1b3442"), new Color(0, 0, 0, 0), 0, 6, 12, 8));
+        theme.SetColor("font_color", "PopupMenu", Text);
+        theme.SetColor("font_hover_color", "PopupMenu", Colors.White);
+        theme.SetFontSize("font_size", "PopupMenu", 18);
+        theme.SetConstant("v_separation", "PopupMenu", 8);
+
+        // ---- ScrollContainer ----
+        theme.SetStylebox("panel", "ScrollContainer", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0));
+
+        // ---- ProgressBar ----
+        theme.SetStylebox("background", "ProgressBar", Style(0, new Color("10141b"), new Color(1, 1, 1, 0.06f), 1, 6, 0, 0));
+        theme.SetStylebox("fill", "ProgressBar", Style(0, Accent, Accent, 0, 6, 0, 0));
+
+        // ---- HSlider / VSlider ----
+        // Godot 默认滑条是亮灰色，在暗色主题里非常突兀；槽要比面板亮一档才看得见
+        var sliderTrack = Style(0, new Color("39465a"), new Color(0, 0, 0, 0), 0, 4, 0, 0);
+        var sliderFill = Style(0, AccentDim, new Color(0, 0, 0, 0), 0, 4, 0, 0);
+        var sliderFillHover = Style(0, Accent, new Color(0, 0, 0, 0), 0, 4, 0, 0);
+
+        theme.SetStylebox("slider", "HSlider", sliderTrack);
+        theme.SetStylebox("grabber_area", "HSlider", sliderFill);
+        theme.SetStylebox("grabber_area_highlight", "HSlider", sliderFillHover);
+        // slider_width 控制槽的粗细，继承来的值可能是 0，导致槽完全看不见
+        theme.SetConstant("slider_width", "HSlider", 8);
+        theme.SetConstant("center_grabber", "HSlider", 0);
+
+        theme.SetStylebox("slider", "VSlider", sliderTrack);
+        theme.SetStylebox("grabber_area", "VSlider", sliderFill);
+        theme.SetStylebox("grabber_area_highlight", "VSlider", sliderFillHover);
+        theme.SetConstant("slider_width", "VSlider", 8);
+        theme.SetConstant("center_grabber", "VSlider", 0);
+
+        return theme;
+    }
+
+    /// <summary>
+    /// 生成一个 StyleBoxFlat。paddingX/paddingY 为内容内边距（0 表示不留白）；
+    /// 传 -1 时使用 margin 作为四边等距内边距。
+    /// </summary>
+    public static StyleBoxFlat Style(int margin, Color bg, Color border, int borderWidth, int radius,
+        int paddingX = -1, int paddingY = -1)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = bg,
+            BorderColor = border,
+            CornerRadiusTopLeft = radius,
+            CornerRadiusTopRight = radius,
+            CornerRadiusBottomLeft = radius,
+            CornerRadiusBottomRight = radius,
+        };
+
+        if (borderWidth > 0)
+        {
+            sb.BorderWidthLeft = borderWidth;
+            sb.BorderWidthTop = borderWidth;
+            sb.BorderWidthRight = borderWidth;
+            sb.BorderWidthBottom = borderWidth;
+        }
+
+        int px = paddingX >= 0 ? paddingX : margin;
+        int py = paddingY >= 0 ? paddingY : margin;
+
+        sb.ContentMarginLeft = px;
+        sb.ContentMarginRight = px;
+        sb.ContentMarginTop = py;
+        sb.ContentMarginBottom = py;
+
+        return sb;
+    }
+
+    public static Label MakeLabel(string text, int fontSize = 18, Color? color = null)
+    {
+        var label = new Label { Text = text };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        if (color.HasValue) label.AddThemeColorOverride("font_color", color.Value);
+        return label;
+    }
+
+    public static Button MakeButton(string text, Action onPressed, int fontSize = 20)
+    {
+        var button = new Button { Text = text, CustomMinimumSize = new Vector2(0, 48) };
+        button.AddThemeFontSizeOverride("font_size", fontSize);
+        button.Pressed += onPressed;
+        return button;
+    }
+
+    /// <summary>下拉选择框，宽度按最长选项自适应。</summary>
+    public static OptionButton MakeOption(int fontSize = 18)
+    {
+        var option = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(260, 48),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        option.AddThemeFontSizeOverride("font_size", fontSize);
+        return option;
+    }
+
+    /// <summary>设置页的每个设置项都是「左边标题 + 右边控件」一行。</summary>
+    public static HBoxContainer MakeSettingRow(string title, Control control, float labelWidth = 200)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        row.AddThemeConstantOverride("separation", 20);
+
+        var label = MakeLabel(title, 19, Text);
+        label.CustomMinimumSize = new Vector2(labelWidth, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        control.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(control);
+        return row;
+    }
+
+    public static Control Spacer(float height)
+        => new() { CustomMinimumSize = new Vector2(0, height) };
+
+    public static Control HSpacer(float width)
+        => new() { CustomMinimumSize = new Vector2(width, 0) };
+
+    public static PanelContainer MakePanel(Color? bg = null, int padding = PadPanel)
+    {
+        var panel = new PanelContainer();
+        panel.AddThemeStyleboxOverride("panel", Style(padding, bg ?? Panel, new Color(1, 1, 1, 0.07f), 1, 12));
+        return panel;
+    }
+
+    public static void Fill(Control control)
+    {
+        control.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+    }
+
+    /// <summary>屏幕统一的外边距容器。</summary>
+    public static MarginContainer MakeScreenMargin(int x = ScreenMarginX, int y = ScreenMarginY)
+    {
+        var margin = new MarginContainer();
+        Fill(margin);
+        margin.AddThemeConstantOverride("margin_left", x);
+        margin.AddThemeConstantOverride("margin_right", x);
+        margin.AddThemeConstantOverride("margin_top", y);
+        margin.AddThemeConstantOverride("margin_bottom", y);
+        return margin;
+    }
+
+    /// <summary>标题栏：左边是一组按钮，右边放提示文字。</summary>
+    public static HBoxContainer MakeHeader(string title, out HBoxContainer actions)
+    {
+        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
+        header.AddThemeConstantOverride("separation", 12);
+
+        var titleLabel = Ui.MakeLabel(title, 32, Colors.White);
+        titleLabel.VerticalAlignment = VerticalAlignment.Center;
+        header.AddChild(titleLabel);
+
+        actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", 10);
+        header.AddChild(actions);
+        return header;
+    }
+
+    /// <summary>下拉框里按顺序填入文案，并返回选中项的下标。</summary>
+    public static int FillOption(OptionButton option, params string[] items)
+    {
+        option.Clear();
+        foreach (var item in items) option.AddItem(item);
+        if (items.Length > 0) option.Selected = 0;
+        return 0;
+    }
+
+    /// <summary>把控件从父节点上摘掉并释放。</summary>
+    public static void Destroy(Node? node)
+    {
+        if (node == null || !GodotObject.IsInstanceValid(node)) return;
+        node.GetParent()?.RemoveChild(node);
+        node.QueueFree();
+    }
+
+    /// <summary>取当前语言的文案。</summary>
+    public static string T(string key) => Loc.T(key);
+
+    public static string T(string key, params object[] args) => Loc.T(key, args);
+}

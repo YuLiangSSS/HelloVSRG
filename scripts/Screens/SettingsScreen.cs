@@ -1,0 +1,603 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+
+using HelloVSRG.Core;
+using HelloVSRG.UI;
+
+namespace HelloVSRG.Screens;
+
+/// <summary>
+/// 设置界面。左上角返回，返回目标由打开它的界面决定。
+/// 左侧导航切换分区（显示 / 游玩 / 快捷键），右侧是内容。
+/// 分区切换用重建实现，代码简单且不会漏刷新。
+/// </summary>
+public sealed partial class SettingsScreen : Screen
+{
+    private enum Section
+    {
+        Display,
+        Gameplay,
+        Keys,
+        Lanes,
+    }
+
+    /// <summary>点返回时执行的动作，由打开设置的界面提供。</summary>
+    public Action? OnBack { get; set; }
+
+    private Section _section = Section.Display;
+
+    private VBoxContainer _content = null!;
+    private readonly Dictionary<Section, Button> _navButtons = new();
+    private Label _statusLabel = null!;
+
+    private double _statusTimer;
+
+    protected override void Build()
+    {
+        var margin = Ui.MakeScreenMargin();
+        AddChild(margin);
+
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 20);
+        margin.AddChild(column);
+
+        // 顶栏
+        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
+        header.AddThemeConstantOverride("separation", 16);
+        column.AddChild(header);
+
+        var back = Ui.MakeButton(Ui.T("common.back"), OnBackPressed, 18);
+        back.CustomMinimumSize = new Vector2(150, 52);
+        header.AddChild(back);
+
+        header.AddChild(Ui.MakeLabel(Ui.T("settings.title"), 32, Colors.White));
+
+        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _statusLabel = Ui.MakeLabel("", 16, Accent);
+        _statusLabel.VerticalAlignment = VerticalAlignment.Center;
+        header.AddChild(_statusLabel);
+
+        // 主体：左导航 + 右内容
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 28);
+        column.AddChild(body);
+
+        var nav = new VBoxContainer { CustomMinimumSize = new Vector2(220, 0) };
+        nav.AddThemeConstantOverride("separation", 10);
+        body.AddChild(nav);
+
+        AddNav(nav, Section.Display, "settings.display");
+        AddNav(nav, Section.Gameplay, "settings.gameplay");
+        AddNav(nav, Section.Keys, "settings.keys");
+        AddNav(nav, Section.Lanes, "settings.lanes");
+
+        _content = new VBoxContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        _content.AddThemeConstantOverride("separation", 16);
+        body.AddChild(_content);
+
+        ShowSection(_section);
+    }
+
+    private void AddNav(VBoxContainer nav, Section section, string labelKey)
+    {
+        var button = Ui.MakeButton(Ui.T(labelKey), () => ShowSection(section), 18);
+        button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        nav.AddChild(button);
+        _navButtons[section] = button;
+    }
+
+    private void ShowSection(Section section)
+    {
+        _section = section;
+
+        foreach (var pair in _navButtons)
+            pair.Value.Disabled = pair.Key == section;
+
+        foreach (var child in _content.GetChildren())
+        {
+            _content.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        switch (section)
+        {
+            case Section.Display:
+                _content.AddChild(MakeDisplayPanel());
+                _content.AddChild(MakeLanguagePanel());
+                break;
+            case Section.Gameplay:
+                _content.AddChild(MakeGameplayPanel());
+                break;
+            case Section.Keys:
+                _content.AddChild(MakeKeysPanel());
+                break;
+            case Section.Lanes:
+                _content.AddChild(MakeLanesPanel());
+                break;
+        }
+    }
+
+    // ---------- 显示 ----------
+
+    private PanelContainer MakeDisplayPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.display"));
+
+        // 窗口模式
+        var mode = Ui.MakeOption();
+        Ui.FillOption(mode, Ui.T("settings.windowed"), Ui.T("settings.fullscreen"));
+        mode.Selected = Settings.Fullscreen ? 1 : 0;
+        mode.ItemSelected += index =>
+        {
+            Settings.SetFullscreen(index == 1);
+            ShowSection(_section);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.windowMode"), mode));
+
+        // 分辨率
+        var resolution = Ui.MakeOption();
+        var labels = new List<string>();
+        foreach (var res in Settings.Resolutions) labels.Add($"{res.X} × {res.Y}");
+        Ui.FillOption(resolution, labels.ToArray());
+        int current = Array.IndexOf(Settings.Resolutions, Settings.Resolution);
+        resolution.Selected = current >= 0 ? current : 3;
+        resolution.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, Settings.Resolutions.Length - 1);
+            Settings.SetResolution(Settings.Resolutions[i]);
+            ShowSection(_section);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.resolution"), resolution));
+
+        var note = Ui.MakeLabel(ResolutionNoteText(), 15, TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 帧率模式：垂直同步 / 无限制 / 限制
+        var frameMode = Ui.MakeOption();
+        Ui.FillOption(frameMode,
+            Ui.T("settings.frameVsync"),
+            Ui.T("settings.frameUnlimited"),
+            Ui.T("settings.frameLimited"));
+        frameMode.Selected = (int)Settings.FrameRateMode;
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.frameRate"), frameMode));
+
+        // 「限制」时在下方展开具体帧率
+        var limitRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        limitRow.AddThemeConstantOverride("separation", 20);
+        limitRow.Visible = Settings.FrameRateMode == Settings.FrameMode.Limited;
+
+        var limitLabel = Ui.MakeLabel(Ui.T("settings.frameLimit"), 19, Ui.Text);
+        limitLabel.CustomMinimumSize = new Vector2(200, 0);
+        limitLabel.VerticalAlignment = VerticalAlignment.Center;
+        limitRow.AddChild(limitLabel);
+
+        var limitOption = Ui.MakeOption();
+        var fpsLabels = new List<string>();
+        foreach (int fps in Settings.FrameLimits) fpsLabels.Add($"{fps} FPS");
+        Ui.FillOption(limitOption, fpsLabels.ToArray());
+        int limitIndex = Array.IndexOf(Settings.FrameLimits, Settings.FrameLimit);
+        limitOption.Selected = limitIndex >= 0 ? limitIndex : 0;
+        limitOption.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, Settings.FrameLimits.Length - 1);
+            Settings.SetFrameLimit(Settings.FrameLimits[i]);
+        };
+        limitRow.AddChild(limitOption);
+        limitRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(limitRow);
+
+        frameMode.ItemSelected += index =>
+        {
+            Settings.SetFrameMode((Settings.FrameMode)index);
+            limitRow.Visible = Settings.FrameRateMode == Settings.FrameMode.Limited;
+        };
+
+        var frameNote = Ui.MakeLabel(Ui.T("settings.frameNote"), 15, TextDim);
+        frameNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(frameNote);
+
+        return panel;
+    }
+
+    /// <summary>把「设定值 / 实际渲染尺寸」讲清楚，免得又以为没生效。</summary>
+    private static string ResolutionNoteText()
+    {
+        var applied = Settings.AppliedResolution;
+        var screen = Settings.ScreenUsableSize();
+        string appliedText = $"{applied.X} × {applied.Y}";
+
+        if (Settings.Fullscreen)
+        {
+            bool low = applied.X * applied.Y < screen.X * screen.Y;
+            return Ui.T(low ? "settings.noteFullscreenLow" : "settings.noteFullscreen",
+                appliedText, $"{screen.X} × {screen.Y}");
+        }
+
+        var window = Settings.WindowedSize();
+        if (window != Settings.Resolution)
+        {
+            return Ui.T("settings.noteClamped",
+                $"{Settings.Resolution.X} × {Settings.Resolution.Y}", $"{window.X} × {window.Y}");
+        }
+
+        return Ui.T("settings.noteWindowed", appliedText);
+    }
+
+    private PanelContainer MakeLanguagePanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.language"));
+
+        var language = Ui.MakeOption();
+        Ui.FillOption(language, Ui.T("settings.langZh"), Ui.T("settings.langEn"));
+        language.Selected = Settings.Language == Loc.En ? 1 : 0;
+        language.ItemSelected += index =>
+        {
+            string target = index == 1 ? Loc.En : Loc.ZhCn;
+            if (target == Settings.Language) return;
+
+            Settings.SetLanguage(target);
+
+            // 文案全变了，重开当前这一屏让所有标签刷新
+            Game.Instance?.ShowSettings(OnBack);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.language"), language));
+
+        return panel;
+    }
+
+    // ---------- 游玩 ----------
+
+    private PanelContainer MakeGameplayPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.gameplay"));
+
+        // 滚动速度：滑条 + ±1 微调 + 数值
+        var scrollBar = new ValueSlider
+        {
+            MinValue = Settings.MinScrollMs,
+            MaxValue = Settings.MaxScrollMs,
+            Step = 1,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        scrollBar.SetValueSilent(Settings.ScrollMs);
+
+        var scrollValue = Ui.MakeLabel($"{Settings.ScrollMs:0} ms", 19, Accent);
+        scrollValue.CustomMinimumSize = new Vector2(110, 0);
+        scrollValue.VerticalAlignment = VerticalAlignment.Center;
+        scrollValue.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var scrollNote = Ui.MakeLabel("", 15, TextDim);
+
+        void ApplyScroll(double value)
+        {
+            var clamped = Math.Clamp(value, Settings.MinScrollMs, Settings.MaxScrollMs);
+            Settings.SetScrollMs(clamped);
+            scrollBar.SetValueSilent(Settings.ScrollMs);
+            scrollValue.Text = $"{Settings.ScrollMs:0} ms";
+            scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
+        }
+
+        scrollBar.ValueChanged += ApplyScroll;
+
+        box.AddChild(MakeSliderRow(Ui.T("settings.scroll"), scrollBar, scrollValue,
+            delta => ApplyScroll(Settings.ScrollMs + delta)));
+
+        scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
+        box.AddChild(scrollNote);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 全局偏移：滑条 + ±1 微调 + 数值
+        var offsetBar = new ValueSlider
+        {
+            MinValue = Settings.MinOffsetMs,
+            MaxValue = Settings.MaxOffsetMs,
+            Step = 1,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        offsetBar.SetValueSilent(Settings.GlobalOffsetMs);
+
+        var offsetValue = Ui.MakeLabel(FormatOffset(Settings.GlobalOffsetMs), 19, Accent);
+        offsetValue.CustomMinimumSize = new Vector2(110, 0);
+        offsetValue.VerticalAlignment = VerticalAlignment.Center;
+        offsetValue.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var offsetNote = Ui.MakeLabel("", 15, TextDim);
+
+        void ApplyOffset(double value)
+        {
+            var clamped = Math.Clamp(value, Settings.MinOffsetMs, Settings.MaxOffsetMs);
+            Settings.SetGlobalOffsetMs(clamped);
+            offsetBar.SetValueSilent(Settings.GlobalOffsetMs);
+            offsetValue.Text = FormatOffset(Settings.GlobalOffsetMs);
+            offsetNote.Text = Ui.T("settings.globalOffsetNote", $"{Settings.GlobalOffsetMs:0}");
+        }
+
+        offsetBar.ValueChanged += ApplyOffset;
+
+        box.AddChild(MakeSliderRow(Ui.T("settings.globalOffset"), offsetBar, offsetValue,
+            delta => ApplyOffset(Settings.GlobalOffsetMs + delta)));
+
+        offsetNote.Text = Ui.T("settings.globalOffsetNote", $"{Settings.GlobalOffsetMs:0}");
+        box.AddChild(offsetNote);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 游玩中偏移快捷键调整谁
+        var target = Ui.MakeOption();
+        Ui.FillOption(target, Ui.T("settings.offsetTargetChart"), Ui.T("settings.offsetTargetGlobal"));
+        target.Selected = Settings.OffsetAffectsGlobal ? 1 : 0;
+        target.ItemSelected += index => Settings.SetOffsetAffectsGlobal(index == 1);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.offsetTarget"), target));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.offsetTargetNote"), 15, TextDim));
+
+        return panel;
+    }
+
+    /// <summary>「标题 + 滑条 + −1 / +1 微调 + 数值」一行。</summary>
+    private static HBoxContainer MakeSliderRow(string title, ValueSlider slider, Label valueLabel,
+        Action<double> nudge)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        row.AddThemeConstantOverride("separation", 12);
+
+        var label = Ui.MakeLabel(title, 19, Ui.Text);
+        label.CustomMinimumSize = new Vector2(200, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        row.AddChild(slider);
+
+        var minus = Ui.MakeButton("−1", () => nudge(-1), 16);
+        minus.CustomMinimumSize = new Vector2(62, 40);
+        minus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(minus);
+
+        var plus = Ui.MakeButton("+1", () => nudge(1), 16);
+        plus.CustomMinimumSize = new Vector2(62, 40);
+        plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(plus);
+
+        row.AddChild(valueLabel);
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        return row;
+    }
+
+    private static string FormatOffset(double value) => $"{value:+0;-0;0} ms";
+
+    // ---------- 快捷键 ----------
+
+    private PanelContainer MakeKeysPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.keysTitle"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.keysNote"), 15, TextDim));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.keysHint"), 15, TextDim));
+        box.AddChild(Ui.Spacer(4));
+
+        var buttons = new List<KeyBindButton>();
+        foreach (var action in KeyBindings.Order)
+        {
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+            row.AddThemeConstantOverride("separation", 16);
+
+            var label = Ui.MakeLabel(Ui.T(KeyBindings.LabelKey(action)), 19, Ui.Text);
+            label.CustomMinimumSize = new Vector2(220, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(label);
+
+            var button = new KeyBindButton { Action = action };
+            row.AddChild(button);
+            buttons.Add(button);
+
+            var reset = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
+            {
+                KeyBindings.Reset(action);
+                RefreshAll(buttons);
+            }, 16);
+            reset.CustomMinimumSize = new Vector2(120, 48);
+            row.AddChild(reset);
+
+            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            box.AddChild(row);
+        }
+
+        foreach (var button in buttons)
+        {
+            button.Bound += () => RefreshAll(buttons);
+            button.Conflict += message => SetStatus(message, isError: true);
+        }
+
+        box.AddChild(Ui.Spacer(8));
+
+        var resetAll = Ui.MakeButton(Ui.T("settings.keysReset"), () =>
+        {
+            KeyBindings.ResetAll();
+            RefreshAll(buttons);
+            SetStatus(Ui.T("settings.keysReset"), isError: false);
+        }, 17);
+        resetAll.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        box.AddChild(resetAll);
+
+        return panel;
+    }
+
+    private static void RefreshAll(List<KeyBindButton> buttons)
+    {
+        foreach (var button in buttons) button.Refresh();
+    }
+
+    // ---------- 游玩按键 ----------
+
+    /// <summary>当前正在编辑的键数。</summary>
+    private static int _laneMode = 4;
+
+    private PanelContainer MakeLanesPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.lanesTitle"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.lanesNote"), 15, TextDim));
+        box.AddChild(Ui.Spacer(4));
+
+        // 键数选择
+        var modeOption = Ui.MakeOption();
+        var labels = new List<string>();
+        foreach (int mode in KeyBindings.KeyModes) labels.Add($"{mode}K");
+        Ui.FillOption(modeOption, labels.ToArray());
+        int modeIndex = Array.IndexOf(KeyBindings.KeyModes, _laneMode);
+        modeOption.Selected = modeIndex >= 0 ? modeIndex : 3;
+        modeOption.ItemSelected += index =>
+        {
+            _laneMode = KeyBindings.KeyModes[Mathf.Clamp((int)index, 0, KeyBindings.KeyModes.Length - 1)];
+            ShowSection(_section);
+        };
+
+        var modeRow = Ui.MakeSettingRow(Ui.T("settings.lanesMode"), modeOption);
+
+        var resetMode = Ui.MakeButton(Ui.T("settings.keysReset"), () =>
+        {
+            KeyBindings.ResetLaneMode(_laneMode);
+            ShowSection(_section);
+            SetStatus(Ui.T("settings.keysReset"), isError: false);
+        }, 16);
+        resetMode.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        modeRow.AddChild(resetMode);
+        modeRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(modeRow);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 轨道按键列表（键数多时可滚动）
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(0, 240),
+        };
+        box.AddChild(scroll);
+
+        var list = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        list.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(list);
+
+        var buttons = new List<KeyBindButton>();
+        int lanes = _laneMode;
+
+        // 多列网格：按宽度估算能放几列，避免 18K 排成一条长蛇
+        const int perColumn = 8;
+        int gridColumns = Mathf.Max(1, Mathf.Min(3, Mathf.CeilToInt(lanes / (float)perColumn)));
+        int rows = Mathf.CeilToInt(lanes / (float)gridColumns);
+
+        var grid = new HBoxContainer();
+        grid.AddThemeConstantOverride("separation", 24);
+        list.AddChild(grid);
+
+        for (int col = 0; col < gridColumns; col++)
+        {
+            var columnBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            columnBox.AddThemeConstantOverride("separation", 6);
+            grid.AddChild(columnBox);
+            for (int col2 = 0; col2 < rows; col2++)
+            {
+                int index = col * rows + col2;
+                if (index >= lanes) break;
+
+                int laneIndex = index;
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+                row.AddThemeConstantOverride("separation", 10);
+
+                var label = Ui.MakeLabel(Ui.T("settings.laneLabel", laneIndex + 1), 17, Ui.Text);
+                label.CustomMinimumSize = new Vector2(84, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(label);
+
+                var button = new KeyBindButton
+                {
+                    KeyMode = _laneMode,
+                    Lane = laneIndex,
+                    CustomMinimumSize = new Vector2(120, 44),
+                };
+                // 只有多列布局才让按钮撑满，单列时保持紧凑，否则会拉成一整条
+                if (gridColumns > 1) button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                row.AddChild(button);
+                buttons.Add(button);
+
+                var resetOne = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
+                {
+                    KeyBindings.ResetLane(_laneMode, laneIndex);
+                    RefreshAll(buttons);
+                }, 14);
+                resetOne.CustomMinimumSize = new Vector2(0, 40);
+                row.AddChild(resetOne);
+
+                columnBox.AddChild(row);
+            }
+        }
+
+        foreach (var button in buttons)
+        {
+            button.Bound += () => RefreshAll(buttons);
+            button.Conflict += message => SetStatus(message, isError: true);
+        }
+
+        return panel;
+    }
+
+    // ---------- 通用 ----------
+
+    /// <summary>统一的分区面板：标题 + 若干行。</summary>
+    private static (PanelContainer Panel, VBoxContainer Box) MakeSection(string title)
+    {
+        var panel = Ui.MakePanel();
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 4);
+        panel.AddChild(box);
+
+        box.AddChild(Ui.MakeLabel(title, 21, Accent));
+        box.AddChild(Ui.Spacer(6));
+        return (panel, box);
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        _statusLabel.Text = message;
+        _statusLabel.AddThemeColorOverride("font_color", isError ? Ui.Danger : Accent);
+        _statusTimer = 3.0;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_statusTimer <= 0) return;
+        _statusTimer -= delta;
+        if (_statusTimer <= 0) _statusLabel.Text = "";
+    }
+
+    private void OnBackPressed() => OnBack?.Invoke();
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+
+        if (key.Keycode == Key.Escape)
+        {
+            OnBackPressed();
+            AcceptEvent();
+        }
+    }
+}
