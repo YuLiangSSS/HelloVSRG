@@ -18,6 +18,9 @@ public sealed partial class SongSelectScreen : Screen
     private Control _jacketHolder = null!;
     private Control _chartSection = null!;
     private PanelContainer _chartPanel = null!;
+    private PanelContainer _judgePanel = null!;
+    private OptionButton _judgePicker = null!;
+    private VBoxContainer _judgePreview = null!;
     private ValueSlider _chartOffsetBar = null!;
     private Label _chartOffsetValue = null!;
     private Label _title = null!;
@@ -41,6 +44,9 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_songs.Count > 0) SelectSong(0);
         else ShowEmptyState();
+
+        // 判定集下拉与预览与歌曲无关，末了统一刷一次
+        RefreshJudgePicker();
     }
 
     private void LoadLibrary()
@@ -67,6 +73,9 @@ public sealed partial class SongSelectScreen : Screen
 
         // 皮肤选择（紧跟在曲库按钮右侧）
         actions.AddChild(MakeSkinPicker());
+
+        // 皮肤编辑（在皮肤下拉框右边）
+        actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
 
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
 
@@ -112,14 +121,19 @@ public sealed partial class SongSelectScreen : Screen
         _empty.VerticalAlignment = VerticalAlignment.Center;
         info.AddChild(_empty);
 
-        // 曲绘：缩小到 160，把右侧纵向空间留给谱面设置
+        // 曲绘 + 判定面板并排：曲绘在左，右侧空白处放判定选择（对应界面上的红框位置）
+        var jacketRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        jacketRow.AddThemeConstantOverride("separation", 18);
+        info.AddChild(jacketRow);
+
         _jacketHolder = new CenterContainer
         {
             CustomMinimumSize = JacketSize,
             SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
             Visible = false,
         };
-        info.AddChild(_jacketHolder);
+        jacketRow.AddChild(_jacketHolder);
 
         _jacket = new TextureRect
         {
@@ -129,6 +143,13 @@ public sealed partial class SongSelectScreen : Screen
             ClipContents = true,
         };
         _jacketHolder.AddChild(_jacket);
+
+        // 判定面板：选择判定集 + 显示各档窗口概要
+        _judgePanel = MakeJudgePanel();
+        _judgePanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _judgePanel.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        _judgePanel.CustomMinimumSize = new Vector2(480, 0);
+        jacketRow.AddChild(_judgePanel);
 
         _title = Ui.MakeLabel("", 26, Colors.White);
         _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -224,6 +245,12 @@ public sealed partial class SongSelectScreen : Screen
         rowActions.AddChild(back);
     }
 
+    private void OnEditSkinPressed()
+    {
+        StopPreview();
+        Game.Instance?.ShowSkinEditor(() => Game.Instance?.ShowSongSelect());
+    }
+
     /// <summary>打开游戏所在文件夹，方便玩家查看 Mapset 与 Skin。</summary>
     private void OnOpenFolderPressed()
     {
@@ -239,6 +266,145 @@ public sealed partial class SongSelectScreen : Screen
             if (err != Error.Ok)
                 Game.Instance?.Notify(Ui.T("notify.openFolderFailed", dataRoot), "error");
         }
+    }
+
+    /// <summary>
+    /// 判定面板：下拉选判定集、一键复制成自定义、进入编辑器，
+    /// 下方用色条形式预览各档窗口宽度。
+    /// </summary>
+    private PanelContainer MakeJudgePanel()
+    {
+        var panel = Ui.MakePanel();
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        panel.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 10);
+        box.AddChild(head);
+
+        head.AddChild(Ui.MakeLabel(Ui.T("judge.title"), 16, Accent));
+
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var edit = Ui.MakeButton(Ui.T("judge.edit"), OnEditJudgePressed, 14);
+        edit.CustomMinimumSize = new Vector2(0, 34);
+        head.AddChild(edit);
+
+        var duplicate = Ui.MakeButton(Ui.T("judge.duplicate"), OnDuplicateJudgePressed, 14);
+        duplicate.CustomMinimumSize = new Vector2(0, 34);
+        head.AddChild(duplicate);
+
+        _judgePicker = Ui.MakeOption(16);
+        _judgePicker.CustomMinimumSize = new Vector2(0, 40);
+        _judgePicker.ItemSelected += OnJudgeSelected;
+        box.AddChild(_judgePicker);
+
+        _judgePreview = new VBoxContainer();
+        _judgePreview.AddThemeConstantOverride("separation", 3);
+        box.AddChild(_judgePreview);
+
+        return panel;
+    }
+
+    /// <summary>重建判定集下拉列表并选中当前项。</summary>
+    private void RefreshJudgePicker()
+    {
+        if (_judgePicker == null) return;
+
+        var sets = JudgeSets.All();
+        _judgePicker.Clear();
+        foreach (var set in sets)
+            _judgePicker.AddItem(set.Id.Length == 0
+                ? $"{set.Name}{(CurrentChartOd() > 0 ? $" (OD {CurrentChartOd():0.0})" : "")}"
+                : set.Name);
+
+        int index = sets.FindIndex(s => s.Id == Settings.JudgeSetId);
+        if (sets.Count > 0) _judgePicker.Selected = index >= 0 ? index : 0;
+
+        GD.Print($"[judge] 下拉项 {sets.Count}，选中 {(index >= 0 ? index : 0)}，当前 id='{Settings.JudgeSetId}'");
+        RefreshJudgePreview();
+    }
+
+    private double CurrentChartOd()
+    {
+        if (_song == null || _song.Charts.Count == 0) return 0;
+        int i = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        return _song.Charts[i].OverallDifficulty;
+    }
+
+    /// <summary>预览：每档一行，显示名字与窗口范围，颜色条宽度反映窗口大小。</summary>
+    private void RefreshJudgePreview()
+    {
+        if (_judgePreview == null) return;
+
+        foreach (var child in _judgePreview.GetChildren())
+        {
+            _judgePreview.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var set = JudgeSets.Resolve(CurrentChartOd());
+
+        var summary = Ui.MakeLabel(
+            Ui.T("judge.summary", set.Windows.Count, $"{set.MaxWindow:0.#}"), 13, TextDim);
+        _judgePreview.AddChild(summary);
+
+        // 档位多时只画前若干档，避免面板过高
+        int shown = Math.Min(set.Windows.Count, 8);
+        float maxSpan = (float)Math.Max(1, set.MaxWindow);
+
+        for (int i = 0; i < shown; i++)
+        {
+            var w = set.Windows[i];
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 18) };
+            row.AddThemeConstantOverride("separation", 8);
+
+            var name = Ui.MakeLabel(set.NameOf(i), 13, set.ColorOf(i));
+            name.CustomMinimumSize = new Vector2(76, 0);
+            row.AddChild(name);
+
+            var bar = new ColorRect
+            {
+                Color = set.ColorOf(i) with { A = 0.75f },
+                CustomMinimumSize = new Vector2(Math.Max(6, 120 * (float)(w.Span / maxSpan)), 12),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            };
+            row.AddChild(bar);
+
+            var range = Ui.MakeLabel(
+                $"{w.Early:0.#} / {w.Late:0.+#}", 12, TextDim);
+            row.AddChild(range);
+
+            _judgePreview.AddChild(row);
+        }
+
+        if (set.Windows.Count > shown)
+            _judgePreview.AddChild(Ui.MakeLabel(
+                Ui.T("judge.more", set.Windows.Count - shown), 12, TextDim));
+    }
+
+    private void OnJudgeSelected(long index)
+    {
+        var sets = JudgeSets.All();
+        if (index < 0 || index >= sets.Count) return;
+
+        Settings.SetJudgeSetId(sets[(int)index].Id);
+        RefreshJudgePreview();
+    }
+
+    private void OnDuplicateJudgePressed()
+    {
+        var current = JudgeSets.Resolve(CurrentChartOd());
+        var copy = JudgeSets.Duplicate(current);
+        Settings.SetJudgeSetId(copy.Id);
+        RefreshJudgePicker();
+        Game.Instance?.Notify(Ui.T("judge.duplicated", copy.Name), "success");
+    }
+
+    private void OnEditJudgePressed()
+    {
+        Game.Instance?.ShowJudgeEditor(() => Game.Instance?.ShowSongSelect());
     }
 
     /// <summary>当前选中的谱面路径；没有选中时返回空串。</summary>

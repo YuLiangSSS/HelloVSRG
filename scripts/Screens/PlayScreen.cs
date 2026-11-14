@@ -14,20 +14,6 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class PlayScreen : Screen
 {
-    private enum Judgement
-    {
-        Perfect,
-        Great,
-        Good,
-        Miss,
-    }
-
-    // 判定窗口（毫秒）
-    private const double WindowPerfect = 26;
-    private const double WindowGreat = 52;
-    private const double WindowGood = 92;
-    private const double WindowMiss = 130;
-
     private const double JudgeLineRatio = 0.84;
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
@@ -56,7 +42,14 @@ public sealed partial class PlayScreen : Screen
     private int _score;
     private int _combo;
     private int _maxCombo;
-    private int _perfect, _great, _good, _miss;
+    /// <summary>各档位的命中计数（长度 = 判定集档位数）。</summary>
+    private int[] _judgeCounts = Array.Empty<int>();
+
+    /// <summary>当前生效的判定集。</summary>
+    private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
+
+    /// <summary>判定误差样本（用于覆盖层的散点条）。</summary>
+    private readonly List<(double offset, int judge)> _hitErrors = new();
     private double _accuracySum;
     private int _accuracyCount;
 
@@ -68,20 +61,28 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前皮肤按键数解析好的资产；默认皮肤时为 null（全部走内置绘制）。</summary>
     private ManiaSkinAssets? _skin;
 
+    /// <summary>当前皮肤的微调参数（缩尾、列宽缩放等）。</summary>
+    private SkinTuning _tuning = new();
+
     private PlayArea _area = null!;
     private Label _scoreLabel = null!;
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
-    private TextureRect _judgeSprite = null!;
     private Label _accuracyLabel = null!;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
+
+    /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
+    private JudgeOverlay _hud = null!;
     private Control _pauseRoot = null!;
     private ResultPanel? _result;
 
     private double _judgeTimer;
     private double _judgeHold;
-    private Judgement _lastJudge;
+    private int _lastJudge;
+
+    /// <summary>最近一次命中的时间误差（毫秒）。</summary>
+    private double _lastOffset;
     private double _goTimer;
 
     private bool _paused;
@@ -108,8 +109,14 @@ public sealed partial class PlayScreen : Screen
         _scrollMs = Settings.ScrollMs;
         _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
 
+        // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
+        _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
+        _judgeCounts = new int[_judgeSet.Windows.Count];
+        _lastJudge = 0;
+
         // 皮肤：按当前谱面键数解析，默认皮肤不加载任何贴图
         var skinInfo = Settings.ResolveSkin();
+        _tuning = SkinTuning.Load(skinInfo);
         _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
 
         if (_notes.Length == 0)
@@ -177,8 +184,8 @@ public sealed partial class PlayScreen : Screen
     {
         RepositionCombo();
         RepositionReadyLabel();
-        if (_judgeSprite is { Visible: true } && _skin is { HasKeyModeConfig: true })
-            UpdateJudgeSprite(_lastJudge);
+        RepositionJudgeLabel();
+        _hud?.Configure(_judgeSet, _judgeCounts);
     }
 
     public override void _Notification(int what)
@@ -227,29 +234,22 @@ public sealed partial class PlayScreen : Screen
 
         _judgeLabel = Ui.MakeLabel("", 30, Accent);
         _judgeLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _judgeLabel.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _judgeLabel.Position = new Vector2(-200, 170);
-        _judgeLabel.CustomMinimumSize = new Vector2(400, 0);
+        _judgeLabel.SetAnchorsPreset(LayoutPreset.TopLeft);
+        _judgeLabel.CustomMinimumSize = Vector2.Zero;
+        _judgeLabel.MouseFilter = MouseFilterEnum.Ignore;
         hud.AddChild(_judgeLabel);
-
-        // 皮肤判定图：位置由 skin.ini 的 ScorePosition 决定（480 坐标系里距顶部的 Y），
-        // 没有皮肤时退回内置的居中偏上位置。
-        _judgeSprite = new TextureRect
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false,
-            CustomMinimumSize = Vector2.Zero,
-        };
-        _judgeSprite.SetAnchorsPreset(LayoutPreset.TopLeft);
-        hud.AddChild(_judgeSprite);
 
         _readyLabel = Ui.MakeLabel("", 34, Colors.White);
         _readyLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _readyLabel.SetAnchorsPreset(LayoutPreset.TopLeft);
         _readyLabel.CustomMinimumSize = Vector2.Zero;
         hud.AddChild(_readyLabel);
+
+        // 判定覆盖层放在 HUD 之上，判断信息不被遮挡
+        _hud = new JudgeOverlay();
+        Ui.Fill(_hud);
+        AddChild(_hud);
+        _hud.Configure(_judgeSet, _judgeCounts);
     }
 
     private void BuildPauseLayer()
@@ -521,7 +521,7 @@ public sealed partial class PlayScreen : Screen
                 if (_songTime >= note.Data.EndTime)
                 {
                     note.HoldDone = true;
-                    AddJudgement(Judgement.Perfect);
+                    AddJudgement(0);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -530,19 +530,19 @@ public sealed partial class PlayScreen : Screen
                 {
                     note.HoldDone = true;
                     // 在尾巴附近松手算及格，否则算断
-                    AddJudgement(_songTime >= note.Data.EndTime - WindowGood
-                        ? Judgement.Perfect
-                        : Judgement.Miss);
+                    AddJudgement(_songTime >= note.Data.EndTime - _judgeSet.Windows[0].Span
+                        ? 0
+                        : _judgeSet.WorstIndex);
                     _visual.RemoveAt(i);
                     continue;
                 }
             }
 
             // 漏掉的头判 Miss
-            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + WindowMiss)
+            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + _judgeSet.MaxWindow)
             {
                 note.Missed = true;
-                AddJudgement(Judgement.Miss);
+                AddJudgement(_judgeSet.WorstIndex);
             }
 
             // 结束的清理
@@ -569,15 +569,17 @@ public sealed partial class PlayScreen : Screen
             if (note.Data.Column != column) continue;
 
             double dt = Math.Abs(note.Data.Time - _songTime);
-            if (dt > WindowMiss) continue;
+            if (dt > _judgeSet.MaxWindow) continue;
 
             if (target == null || note.Data.Time < target.Data.Time) target = note;
         }
 
         if (target == null) return;
 
-        double offset = Math.Abs(target.Data.Time - _songTime);
-        var judge = JudgeOf(offset);
+        double rawOffset = target.Data.Time - _songTime;
+        double offset = Math.Abs(rawOffset);
+        _lastOffset = rawOffset;
+        var judge = JudgeOf(rawOffset);
         target.Hit = true;
 
         if (target.Data.IsHold)
@@ -589,147 +591,46 @@ public sealed partial class PlayScreen : Screen
         _sfx.Play(1f + column * 0.03f);
     }
 
-    private static Judgement JudgeOf(double offset)
-    {
-        if (offset <= WindowPerfect) return Judgement.Perfect;
-        if (offset <= WindowGreat) return Judgement.Great;
-        if (offset <= WindowGood) return Judgement.Good;
-        return Judgement.Miss;
-    }
+    /// <summary>按当前判定集把时间偏移折算成档位索引。</summary>
+    private int JudgeOf(double offset) => _judgeSet.Judge(offset);
 
-    private void AddJudgement(Judgement judge)
+    private void AddJudgement(int judge)
     {
-        switch (judge)
-        {
-            case Judgement.Perfect:
-                _perfect++;
-                _combo++;
-                _score += 300;
-                _accuracySum += 1.0;
-                break;
-            case Judgement.Great:
-                _great++;
-                _combo++;
-                _score += 200;
-                _accuracySum += 0.7;
-                break;
-            case Judgement.Good:
-                _good++;
-                _combo++;
-                _score += 100;
-                _accuracySum += 0.4;
-                break;
-            default:
-                _miss++;
-                _combo = 0;
-                break;
-        }
+        if (_judgeCounts.Length == 0) return;
 
+        judge = Mathf.Clamp(judge, 0, _judgeCounts.Length - 1);
+        _judgeCounts[judge]++;
+
+        var window = _judgeSet.Windows[judge];
+
+        if (_judgeSet.BreaksCombo(judge)) _combo = 0;
+        else _combo++;
+
+        _score += (int)Math.Round(window.Weight * _judgeSet.MaxScorePerNote);
+        _accuracySum += window.Weight;
         _accuracyCount++;
+
         _maxCombo = Math.Max(_maxCombo, _combo);
         _lastJudge = judge;
         _judgeTimer = 0.45;
         _judgeHold = 0;
 
-        _judgeLabel.Text = JudgeText(judge);
-        _judgeLabel.AddThemeColorOverride("font_color", JudgeColor(judge));
+        _judgeLabel.Text = _judgeSet.NameOf(judge);
+        _judgeLabel.AddThemeColorOverride("font_color", _judgeSet.ColorOf(judge));
         _judgeLabel.Modulate = Colors.White;
 
-        // 有皮肤判定图就显示贴图，否则用文字
-        UpdateJudgeSprite(judge);
+        // 判定反馈一律用文字（不再依赖皮肤里的判定图）
+        _judgeLabel.Visible = true;
+
+        _hud?.Push(_lastOffset, judge);
     }
 
-    /// <summary>
-    /// 判定图（mania-hit300g / 300 / 200 / 100 / 0）。
-    ///
-    /// 位置按 osu 的 ScorePosition：它是 480 高坐标系里距顶部的 Y，判定图以此为中心。
-    /// 没有皮肤时退回内置的居中偏上位置。
-    /// </summary>
-    private void UpdateJudgeSprite(Judgement judge)
+    /// <summary>记录一次命中的时间误差，供覆盖层的散点条使用。</summary>
+    private void RecordHitError(double offset, int judge)
     {
-        if (_judgeSprite == null) return;
-
-        var texture = _skin?.Judgement.Length > 0
-            ? _skin.Judgement[JudgeSpriteIndex(judge)]
-            : null;
-
-        // 有些皮肤会放全透明的空判定图当占位，这种要当作没有，否则判定没反馈
-        if (texture != null && texture.IsFullyTransparent)
-        {
-            _judgeSprite.Visible = false;
-            _judgeLabel.Visible = true;
-            return;
-        }
-
-        if (texture == null)
-        {
-            _judgeSprite.Visible = false;
-            _judgeLabel.Visible = true;
-            return;
-        }
-
-        var anchor = JudgeAnchorPoint(texture);
-        _judgeSprite.Texture = texture.Texture;
-        _judgeSprite.Visible = true;
-        // 判定图按纹理原始逻辑尺寸画，不做拉伸（osu 行为）
-        _judgeSprite.Size = texture.DisplaySize;
-        _judgeSprite.PivotOffset = texture.DisplaySize / 2;
-        // 以 ScorePosition 指定的点为中心放置
-        _judgeSprite.Position = anchor - texture.DisplaySize / 2;
-        _judgeSprite.Modulate = Colors.White;
-
-        // 有了贴图就不再画文字，避免重叠
-        _judgeLabel.Visible = false;
+        _hitErrors.Add((offset, judge));
+        if (_hitErrors.Count > 512) _hitErrors.RemoveAt(0);
     }
-
-    /// <summary>
-    /// 判定图的中心点。ScorePosition 基于 480 高的 playfield，这里换算到画布坐标。
-    /// </summary>
-    private Vector2 JudgeAnchorPoint(SkinTexture texture)
-    {
-        var skin = _skin;
-        var viewport = GetViewportRect().Size;
-
-        if (skin is not { HasKeyModeConfig: true })
-        {
-            // 内置布局：水平居中，垂直略偏上
-            return new Vector2(viewport.X * 0.5f, viewport.Y * 0.36f);
-        }
-
-        // ScorePosition 是 480 坐标系里距顶部的 Y
-        float scale = viewport.Y / ManiaSkinAssets.LogicalHeight;
-        float y = Mathf.Clamp(skin.Config.ScorePosition, 0f, ManiaSkinAssets.LogicalHeight) * scale;
-
-        // 横向：与轨道同一中心（osu 的判定图在 stage 正中）
-        var area = _area;
-        float centerX = viewport.X * 0.5f;
-        if (area != null) centerX = area.TrackCenterX();
-
-        return new Vector2(centerX, y);
-    }
-
-    private static int JudgeSpriteIndex(Judgement judge) => judge switch
-    {
-        Judgement.Perfect => 0,        Judgement.Great => 1,
-        Judgement.Good => 2,
-        _ => 4,
-    };
-
-    private static string JudgeText(Judgement judge) => judge switch
-    {
-        Judgement.Perfect => "PERFECT",
-        Judgement.Great => "GREAT",
-        Judgement.Good => "GOOD",
-        _ => "MISS",
-    };
-
-    private static Color JudgeColor(Judgement judge) => judge switch
-    {
-        Judgement.Perfect => new Color("7fe7ff"),
-        Judgement.Great => new Color("9dff9d"),
-        Judgement.Good => new Color("ffd166"),
-        _ => new Color("ff6b6b"),
-    };
 
     private void UpdateJudgeLabel(double delta)
     {
@@ -740,13 +641,6 @@ public sealed partial class PlayScreen : Screen
         float alpha = Mathf.Clamp((float)(_judgeTimer / 0.45f), 0, 1);
 
         _judgeLabel.Modulate = new Color(1, 1, 1, alpha);
-
-        if (_judgeSprite != null && _judgeSprite.Visible)
-        {
-            _judgeSprite.Modulate = new Color(1, 1, 1, alpha);
-            float scale = _judgeHold < 0.08 ? Mathf.Lerp(1.15f, 1f, (float)(_judgeHold / 0.08)) : 1f;
-            _judgeSprite.Scale = Vector2.One * scale;
-        }
 
         if (_judgeHold < 0.08)
             _judgeLabel.Scale = Vector2.One * 1.15f;
@@ -802,6 +696,20 @@ public sealed partial class PlayScreen : Screen
         const float anchorWidth = 400f;
         _readyLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 130f);
         _readyLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
+    }
+
+    /// <summary>判定文字放在轨道中心偏下，避开音符与连击数。</summary>
+    private void RepositionJudgeLabel()
+    {
+        if (_judgeLabel == null) return;
+
+        var viewport = GetViewportRect().Size;
+        float centerX = _area?.TrackCenterX() ?? viewport.X * 0.5f;
+        float judgeY = _area?.JudgeLineY() ?? viewport.Y * 0.84f;
+
+        const float anchorWidth = 400f;
+        _judgeLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 210f);
+        _judgeLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
     }
 
     /// <summary>
@@ -1019,10 +927,8 @@ public sealed partial class PlayScreen : Screen
             Score = _score,
             MaxCombo = _maxCombo,
             Accuracy = acc,
-            Perfect = _perfect,
-            Great = _great,
-            Good = _good,
-            Miss = _miss,
+            JudgeSet = _judgeSet,
+            JudgeCounts = _judgeCounts,
         };
 
         AddChild(_result);
@@ -1137,8 +1043,8 @@ public sealed partial class PlayScreen : Screen
             for (int i = 0; i < keys; i++)
             {
                 _colLeft[i] = cursor;
-                _colWidth[i] = skin.ColumnWidth(i) * scale;
-                cursor += _colWidth[i] + skin.ColumnSpacing(i) * scale;
+                _colWidth[i] = skin.ColumnWidth(i) * scale * _game._tuning.ColumnWidthScale;
+                cursor += _colWidth[i] + skin.ColumnSpacing(i) * scale * _game._tuning.ColumnSpacingScale;
             }
 
             // 轨道整体在画面里居中（osu 的 ColumnStart 是相对 playfield 的位置，
@@ -1261,6 +1167,11 @@ public sealed partial class PlayScreen : Screen
                 if (note.Data.IsHold)
                 {
                     float tailY = NoteY(note.Data.EndTime);
+
+                    // 皮肤微调：把尾巴往回缩（单位是列宽比例），负值则加长
+                    float trim = w * _game._tuning.HoldTrim;
+                    tailY += trim;
+
                     float top = Math.Max(tailY, -20);
                     float bottom = note.Hit ? Math.Min(y, judgeY) : y;
 
@@ -1454,7 +1365,8 @@ public sealed partial class PlayScreen : Screen
         /// <summary>由 PlayScreen 在皮肤/布局变化后刷新。</summary>
         public void RefreshSkinMetrics()
         {
-            _noteHeightRef = _game._skin == null ? 30f : _game._skin.NoteHeightReference() * SkinScale();
+            _noteHeightRef = (_game._skin == null ? 30f : _game._skin.NoteHeightReference() * SkinScale())
+                            * _game._tuning.NoteHeightScale;
             QueueRedraw();
         }
 

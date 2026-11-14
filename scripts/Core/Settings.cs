@@ -57,6 +57,9 @@ public static class Settings
     /// <summary>当前选中的皮肤 Id（空串 = 内置默认皮肤）。</summary>
     private static string _skinId = SkinLibrary.DefaultId;
 
+    /// <summary>当前选中的判定集 id（空串 = 跟随谱面 OD）。</summary>
+    private static string _judgeSetId = "";
+
     /// <summary>游玩中按偏移快捷键时，是否同时改全局偏移。</summary>
     private static bool _offsetAffectsGlobal;
 
@@ -77,6 +80,9 @@ public static class Settings
 
     /// <summary>当前皮肤 Id，空串表示内置默认皮肤。</summary>
     public static string SkinId => _skinId;
+
+    /// <summary>当前判定集 id，空串表示跟随谱面 OD。</summary>
+    public static string JudgeSetId => _judgeSetId;
 
     /// <summary>帧率模式。</summary>
     public enum FrameMode
@@ -175,6 +181,7 @@ public static class Settings
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
+        _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
 
         int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
         _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
@@ -234,6 +241,7 @@ public static class Settings
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _skinId = SkinLibrary.DefaultId;
+        _judgeSetId = "";
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;
@@ -258,6 +266,7 @@ public static class Settings
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
         config.SetValue(Section, "skin", _skinId);
+        config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "frame_mode", (int)_frameMode);
         config.SetValue(Section, "frame_limit", _frameLimit);
         config.SetValue(Section, "frame_limit_initialized", _frameLimitInitialized);
@@ -370,6 +379,14 @@ public static class Settings
     public static void SetSkinId(string id)
     {
         _skinId = id ?? SkinLibrary.DefaultId;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置当前判定集（空串 = 跟随谱面 OD）。</summary>
+    public static void SetJudgeSetId(string id)
+    {
+        _judgeSetId = id ?? "";
         MarkModified();
         Save();
     }

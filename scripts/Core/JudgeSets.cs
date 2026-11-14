@@ -1,0 +1,289 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace HelloVSRG.Core;
+
+/// <summary>
+/// 判定集仓库：内置预设 + 用户自定义，存到 user://judgesets.json。
+///
+/// 参考 YAVSRG 的做法：判定体系本身是可序列化的数据，档位数量不写死，
+/// 增删档位时同步重映射权重与断连标记，避免错位。
+/// </summary>
+public static class JudgeSets
+{
+    private const string StorePath = "user://judgesets.json";
+    private const string SelectedKey = "selected_judge_set";
+
+    private static readonly List<JudgeSet> Custom = new();
+
+    /// <summary>当前选中的判定集 id。空串表示「跟随谱面 OD」。</summary>
+    public static string SelectedId { get; private set; } = "";
+
+    /// <summary>是否跟随谱面自带的 OD（osu 谱面有 OD 时）。</summary>
+    public static bool FollowChartOd => SelectedId.Length == 0;
+
+    /// <summary>自定义判定集（不含内置）。</summary>
+    public static IReadOnlyList<JudgeSet> CustomSets => Custom;
+
+    /// <summary>全部可选判定集：第一项是「跟随谱面」，然后是内置，最后是自定义。</summary>
+    public static List<JudgeSet> All()
+    {
+        var list = new List<JudgeSet>
+        {
+            // 特殊项：跟随谱面 OD
+            new() { Id = "", Name = Loc.T("judge.followChart"), IsBuiltin = true, SourceOd = -1 },
+        };
+
+        list.AddRange(JudgeDefaults.Builtins());
+        foreach (var set in Custom) list.Add(set);
+        return list;
+    }
+
+    /// <summary>
+    /// 解析出实际要用的判定集。
+    /// 跟随谱面时用谱面 OD 生成 osu!mania 判定；谱面没有 OD 就退回默认 OD 8。
+    /// </summary>
+    public static JudgeSet Resolve(double chartOd)
+    {
+        if (FollowChartOd)
+        {
+            double od = chartOd > 0 ? chartOd : 8.0;
+            return JudgeDefaults.OsuMania(od);
+        }
+
+        foreach (var set in Custom)
+            if (set.Id == SelectedId) return set.Clone();
+
+        foreach (var set in JudgeDefaults.Builtins())
+            if (set.Id == SelectedId) return set.Clone();
+
+        // 选中项已不存在（被删掉），退回跟随谱面
+        double fallback = chartOd > 0 ? chartOd : 8.0;
+        return JudgeDefaults.OsuMania(fallback);
+    }
+
+    public static void Select(string id)
+    {
+        SelectedId = id ?? "";
+        Save();
+    }
+
+    /// <summary>把某个判定集复制成可编辑的自定义副本。</summary>
+    public static JudgeSet Duplicate(JudgeSet source)
+    {
+        var copy = source.Clone();
+        copy.Id = "custom_" + Guid.NewGuid().ToString("N")[..8];
+        copy.Name = source.Name + " " + Loc.T("judge.copySuffix");
+        copy.IsBuiltin = false;
+        Custom.Add(copy);
+        Save();
+        return copy;
+    }
+
+    public static JudgeSet CreateEmpty()
+    {
+        var set = new JudgeSet
+        {
+            Id = "custom_" + Guid.NewGuid().ToString("N")[..8],
+            Name = Loc.T("judge.newSet"),
+            IsBuiltin = false,
+        };
+
+        set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Early = -30, Late = 30, Weight = 1.0 });
+        set.Windows.Add(JudgeDefaults.MakeMiss());
+        set.Normalize();
+
+        Custom.Add(set);
+        Save();
+        return set;
+    }
+
+    public static bool Remove(JudgeSet set)
+    {
+        if (set.IsBuiltin) return false;
+        if (!Custom.Remove(set)) return false;
+        if (SelectedId == set.Id) SelectedId = "";
+        Save();
+        return true;
+    }
+
+    /// <summary>
+    /// 在某档之前插入一个新档位，并同步重映射后续档位的引用。
+    /// （YAVSRG 的 WithDuplicatedJudgement 做的是同一件事，避免增删档位后权重错位）
+    /// </summary>
+    public static JudgeWindow InsertWindow(JudgeSet set, int at)
+    {
+        at = Math.Clamp(at, 0, Math.Max(0, set.Windows.Count - 1));
+        var w = JudgeDefaults.NewWindow(set.Windows.Count);
+
+        // 新档位窗口取相邻两档的中值，保证单调
+        if (set.Windows.Count > 0)
+        {
+            var prev = at > 0 ? set.Windows[at - 1] : null;
+            var next = at < set.Windows.Count ? set.Windows[at] : null;
+
+            if (prev != null && next != null)
+            {
+                w.Early = (prev.Early + next.Early) * 0.5;
+                w.Late = (prev.Late + next.Late) * 0.5;
+                w.Weight = (prev.Weight + next.Weight) * 0.5;
+            }
+            else if (next != null)
+            {
+                w.Early = next.Early * 1.3;
+                w.Late = next.Late * 1.3;
+            }
+        }
+
+        set.Windows.Insert(at, w);
+        set.Normalize();
+        return w;
+    }
+
+    public static void RemoveWindow(JudgeSet set, JudgeWindow window)
+    {
+        // 至少保留 1 个档位（最后一个即 Miss）
+        if (set.Windows.Count <= 1) return;
+        set.Windows.Remove(window);
+        set.Normalize();
+    }
+
+    // ---------- 存取 ----------
+
+    private sealed class StoreModel
+    {
+        public string Selected { get; set; } = "";
+        public List<SetModel> Sets { get; set; } = new();
+    }
+
+    private sealed class SetModel
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public double MaxScorePerNote { get; set; } = 300;
+        public List<WindowModel> Windows { get; set; } = new();
+    }
+
+    private sealed class WindowModel
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public double Early { get; set; }
+        public double Late { get; set; }
+        public double Weight { get; set; }
+        public bool BreaksCombo { get; set; }
+        public string ColorHex { get; set; } = "#ffffff";
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public static void Load()
+    {
+        Custom.Clear();
+        SelectedId = "";
+
+        try
+        {
+            string abs = ProjectSettings.GlobalizePath(StorePath);
+
+            // 选中项也可能存在 settings.cfg 里，优先读它
+            SelectedId = Settings.JudgeSetId;
+
+            if (!File.Exists(abs)) return;
+            var model = JsonSerializer.Deserialize<StoreModel>(File.ReadAllText(abs), JsonOptions);
+            if (model == null) return;
+
+            foreach (var sm in model.Sets)
+            {
+                var set = new JudgeSet
+                {
+                    Id = sm.Id,
+                    Name = sm.Name,
+                    IsBuiltin = false,
+                    MaxScorePerNote = sm.MaxScorePerNote,
+                };
+
+                foreach (var wm in sm.Windows)
+                {
+                    set.Windows.Add(new JudgeWindow
+                    {
+                        Id = wm.Id,
+                        Name = wm.Name,
+                        Early = wm.Early,
+                        Late = wm.Late,
+                        Weight = wm.Weight,
+                        BreaksCombo = wm.BreaksCombo,
+                        ColorHex = wm.ColorHex,
+                    });
+                }
+
+                set.Normalize();
+                Custom.Add(set);
+            }
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"判定集读取失败：{e.Message}");
+        }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            var model = new StoreModel();
+            foreach (var set in Custom)
+            {
+                var sm = new SetModel
+                {
+                    Id = set.Id,
+                    Name = set.Name,
+                    MaxScorePerNote = set.MaxScorePerNote,
+                };
+                foreach (var w in set.Windows)
+                {
+                    sm.Windows.Add(new WindowModel
+                    {
+                        Id = w.Id,
+                        Name = w.Name,
+                        Early = w.Early,
+                        Late = w.Late,
+                        Weight = w.Weight,
+                        BreaksCombo = w.BreaksCombo,
+                        ColorHex = w.ColorHex,
+                    });
+                }
+                model.Sets.Add(sm);
+            }
+
+            string abs = ProjectSettings.GlobalizePath(StorePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
+            File.WriteAllText(abs, JsonSerializer.Serialize(model, JsonOptions));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"判定集保存失败：{e.Message}");
+        }
+    }
+
+    /// <summary>判定集里某档位的显示名（优先用本地化 key）。</summary>
+    public static string DisplayNameOf(JudgeSet set, int index)
+        => set.NameOf(index);
+
+    public static string DescribeSummary(JudgeSet set)
+    {
+        if (set.Windows.Count == 0) return "";
+        var worst = set.Windows[set.WorstIndex];
+        return Loc.T("judge.summary", set.Windows.Count, $"{worst.Span:0.#}");
+    }
+}

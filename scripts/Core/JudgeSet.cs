@@ -1,0 +1,343 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace HelloVSRG.Core;
+
+/// <summary>
+/// 一个判定档位。参考 YAVSRG 的设计：档位是一个有序数组，index 0 = 最好。
+///
+/// 窗口用「早/晚」两个值分开表示（early 为负数），这样能复刻 osu 那种
+/// 「50 与 MISS 没有 late 窗口」之类的怪癖，也方便做非对称判定。
+/// </summary>
+public sealed class JudgeWindow
+{
+    /// <summary>档位内部标识，用于本地化与颜色区分（如 "perfect"）。</summary>
+    public string Id = "judge";
+
+    /// <summary>显示名（可被本地化覆盖）。</summary>
+    public string Name = "";
+
+    /// <summary>早窗口（毫秒，<= 0）。</summary>
+    public double Early = -30;
+
+    /// <summary>晚窗口（毫秒，>= 0）。</summary>
+    public double Late = 30;
+
+    /// <summary>该档位的准确率权重（0~1，允许负值做惩罚）。</summary>
+    public double Weight = 1.0;
+
+    /// <summary>命中该档位是否断连击。</summary>
+    public bool BreaksCombo;
+
+    /// <summary>该档位的显示颜色（存 hex）。</summary>
+    public string ColorHex = "#7fe7ff";
+
+    public Color Color => new(ColorHex);
+
+    /// <summary>是否是最后一档（最差档 / Miss）。</summary>
+    public bool IsWorst;
+
+    /// <summary>窗口总宽度（用于绘制色带与误差条归一化）。</summary>
+    public double Span => Math.Max(Math.Abs(Early), Math.Abs(Late));
+
+    public JudgeWindow Clone() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Early = Early,
+        Late = Late,
+        Weight = Weight,
+        BreaksCombo = BreaksCombo,
+        ColorHex = ColorHex,
+        IsWorst = IsWorst,
+    };
+
+    /// <summary>偏移是否落在这个档位内。</summary>
+    public bool Contains(double offsetMs)
+        => offsetMs >= Early && offsetMs <= Late;
+}
+
+/// <summary>
+/// 一整套判定规则。档位数量完全由数组长度决定，不设固定上限，
+/// 因此可以做出 osu!mania 的 6 档、Quaver 的 6 档、DJMAX 的多档等任意体系。
+/// </summary>
+public sealed class JudgeSet
+{
+    /// <summary>唯一标识（内置预设用固定 id，自定义用生成 id）。</summary>
+    public string Id = "";
+
+    public string Name = "";
+
+    /// <summary>判定档位，index 0 = 最好，最后一个是最差（Miss）。</summary>
+    public List<JudgeWindow> Windows = new();
+
+    /// <summary>是否是内置预设（不可删除，但可以复制后改）。</summary>
+    public bool IsBuiltin;
+
+    /// <summary>来源谱面 OD（若是从谱面派生出来的）。</summary>
+    public double SourceOd = -1;
+
+    /// <summary>命中时给的分（按权重换算到 0~1，再乘满分）。</summary>
+    public double MaxScorePerNote = 300;
+
+    /// <summary>最差档的索引（通常是最后一位）。</summary>
+    public int WorstIndex => Math.Max(0, Windows.Count - 1);
+
+    /// <summary>最大判定窗口（用于「超过这个偏移就算 Miss」）。</summary>
+    public double MaxWindow => Windows.Count == 0 ? 100 : Windows[WorstIndex].Span;
+
+    public JudgeWindow Worst => Windows.Count == 0
+        ? new JudgeWindow { Id = "miss", Name = "MISS", BreaksCombo = true, Weight = 0 }
+        : Windows[WorstIndex];
+
+    /// <summary>
+    /// 根据时间偏移判定档位：从好到差线性扫描，第一个包含该偏移的档位即结果。
+    /// 都用「绝对值」比较，因此正负偏移对称的档位行为一致。
+    /// </summary>
+    public int Judge(double offsetMs)
+    {
+        for (int i = 0; i < Windows.Count; i++)
+        {
+            if (Windows[i].Contains(offsetMs)) return i;
+        }
+
+        return WorstIndex;
+    }
+
+    /// <summary>取档位显示名（缺省时回退到 Id 大写）。</summary>
+    public string NameOf(int index)
+    {
+        if (index < 0 || index >= Windows.Count) return "?";
+        var w = Windows[index];
+        return w.Name.Length > 0 ? w.Name : w.Id.ToUpperInvariant();
+    }
+
+    public Color ColorOf(int index)
+        => index >= 0 && index < Windows.Count ? Windows[index].Color : Colors.White;
+
+    public bool BreaksCombo(int index)
+        => index >= 0 && index < Windows.Count
+           ? Windows[index].BreaksCombo || index == WorstIndex
+           : true;
+
+    /// <summary>把档位数组规整：排序窗口单调、标记最差档、补默认颜色。</summary>
+    public void Normalize()
+    {
+        if (Windows.Count == 0) Windows.Add(JudgeDefaults.MakeMiss());
+
+        // 窗口必须从「最窄」到「最宽」单调递增，否则判定扫描会错乱
+        for (int i = 1; i < Windows.Count; i++)
+        {
+            var prev = Windows[i - 1];
+            var cur = Windows[i];
+
+            // 晚窗口不能比上一档更窄
+            if (cur.Late < prev.Late) cur.Late = prev.Late;
+            // 早窗口要比上一档更早（更负）
+            if (cur.Early > prev.Early) cur.Early = prev.Early;
+        }
+
+        for (int i = 0; i < Windows.Count; i++)
+        {
+            var w = Windows[i];
+            w.IsWorst = i == Windows.Count - 1;
+            if (w.IsWorst)
+            {
+                w.BreaksCombo = true;
+                w.Weight = Math.Min(w.Weight, 0);
+            }
+            if (w.Id.Length == 0) w.Id = $"j{i}";
+        }
+    }
+
+    public JudgeSet Clone()
+    {
+        var copy = new JudgeSet
+        {
+            Id = Id,
+            Name = Name,
+            IsBuiltin = IsBuiltin,
+            SourceOd = SourceOd,
+            MaxScorePerNote = MaxScorePerNote,
+        };
+        foreach (var w in Windows) copy.Windows.Add(w.Clone());
+        return copy;
+    }
+}
+
+/// <summary>内置判定集与 osu OD 换算。</summary>
+public static class JudgeDefaults
+{
+    /// <summary>
+    /// osu!mania 的 OD → 判定窗口。
+    /// 与 osu 官方一致：osu 会把输入取整到 1ms，所以这里加 0.5ms 补偿边界。
+    /// </summary>
+    public static JudgeSet OsuMania(double od)
+    {
+        od = Math.Clamp(Math.Round(od, 1), 0, 10);
+
+        static double Clip(double v) => Math.Floor(v) + 0.5;
+        static double Great(double o) => Clip(64 - 3 * o);
+        static double Good(double o) => Clip(97 - 3 * o);
+        static double Ok(double o) => Clip(127 - 3 * o);
+        static double Meh(double o) => Clip(151 - 3 * o);
+        static double Miss(double o) => Clip(188 - 3 * o);
+
+        var set = new JudgeSet
+        {
+            Id = $"osu_mania_od{od:0.0}".Replace('.', '_'),
+            Name = $"osu!mania (OD {od:0.0})",
+            SourceOd = od,
+        };
+
+        // osu! 的 300g 固定 16ms
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "p300", Name = "MAX", ColorHex = "#7fe7ff",
+            Early = -16, Late = 16, Weight = 1.0,
+        });
+
+        // 注意：osu 的 50/MISS 晚窗口比早窗口短 1ms，这是原版行为，照搬
+        double g = Great(od), gd = Good(od), ok = Ok(od), meh = Meh(od), ms = Miss(od);
+
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "p300k", Name = "300", ColorHex = "#9dff9d",
+            Early = -g, Late = g, Weight = 1.0,
+        });
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "p200", Name = "200", ColorHex = "#ffd166",
+            Early = -gd, Late = gd, Weight = 2.0 / 3.0,
+        });
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "p100", Name = "100", ColorHex = "#ff9f6b",
+            Early = -ok, Late = ok - 1, Weight = 1.0 / 3.0,
+        });
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "p50", Name = "50", ColorHex = "#c78bff",
+            Early = -meh, Late = meh - 1, Weight = 1.0 / 6.0,
+        });
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "miss", Name = "MISS", ColorHex = "#ff6b6b",
+            Early = -ms, Late = ms - 1, Weight = 0, BreaksCombo = true,
+        });
+
+        set.Normalize();
+        return set;
+    }
+
+    /// <summary>Etterna/Interlude 风格的 SC 判定（J4 附近），6 档。</summary>
+    public static JudgeSet Sc(int judge = 4)
+    {
+        double scale = (10 - judge) / 6.0;
+        double w45 = 45 * scale;
+        double w90 = 90 * scale;
+        double w135 = 135 * scale;
+        double w180 = 180 * scale;
+
+        var set = new JudgeSet { Id = $"sc_j{judge}", Name = $"SC J{judge}" };
+
+        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#7fe7ff", Early = -w45 * 0.5, Late = w45 * 0.5, Weight = 1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "perf", Name = "PERF", ColorHex = "#9dff9d", Early = -w45, Late = w45, Weight = 0.9 });
+        set.Windows.Add(new JudgeWindow { Id = "great", Name = "GREAT", ColorHex = "#ffd166", Early = -w90, Late = w90, Weight = 0.5 });
+        set.Windows.Add(new JudgeWindow { Id = "good", Name = "GOOD", ColorHex = "#ff9f6b", Early = -w135, Late = w135, Weight = -0.5 });
+        set.Windows.Add(new JudgeWindow { Id = "bad", Name = "BAD", ColorHex = "#c78bff", Early = -w180, Late = w180, Weight = -1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "miss", Name = "MISS", ColorHex = "#ff6b6b", Early = -w180 - 1, Late = w180 + 1, Weight = -2.0, BreaksCombo = true });
+
+        set.Normalize();
+        return set;
+    }
+
+    /// <summary>Quaver 风格，6 档。</summary>
+    public static JudgeSet Quaver()
+    {
+        var set = new JudgeSet { Id = "quaver", Name = "Quaver" };
+
+        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#7fe7ff", Early = -23, Late = 23, Weight = 1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "perf", Name = "PERF", ColorHex = "#9dff9d", Early = -43, Late = 43, Weight = 0.9825 });
+        set.Windows.Add(new JudgeWindow { Id = "great", Name = "GREAT", ColorHex = "#ffd166", Early = -76, Late = 76, Weight = 0.65 });
+        set.Windows.Add(new JudgeWindow { Id = "good", Name = "GOOD", ColorHex = "#ff9f6b", Early = -106, Late = 106, Weight = 0.25 });
+        set.Windows.Add(new JudgeWindow { Id = "bad", Name = "BAD", ColorHex = "#c78bff", Early = -127, Late = 127, Weight = -1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "miss", Name = "MISS", ColorHex = "#ff6b6b", Early = -164, Late = 164, Weight = -0.5, BreaksCombo = true });
+
+        set.Normalize();
+        return set;
+    }
+
+    /// <summary>DJMAX 风格，档位较多（10 档），演示任意档数的能力。</summary>
+    public static JudgeSet Djmax()
+    {
+        var set = new JudgeSet { Id = "djmax", Name = "DJMAX" };
+
+        (string id, string name, double w, string color)[] rows =
+        {
+            ("j10", "MAX", 14, "#7fe7ff"),
+            ("j9", "9", 22, "#8ee8f5"),
+            ("j8", "8", 30, "#9dff9d"),
+            ("j7", "7", 40, "#b6ff9d"),
+            ("j6", "6", 52, "#ffd166"),
+            ("j5", "5", 66, "#ffc266"),
+            ("j4", "4", 82, "#ff9f6b"),
+            ("j3", "3", 100, "#c78bff"),
+            ("j2", "2", 120, "#d8a8ff"),
+            ("j1", "1", 145, "#ff8fb0"),
+        };
+
+        foreach (var (id, name, w, color) in rows)
+        {
+            double weight = Math.Max(0, 1.0 - (rows.Length - 1 - Array.FindIndex(rows, r => r.id == id)) * 0.08);
+            set.Windows.Add(new JudgeWindow
+            {
+                Id = id, Name = name, ColorHex = color,
+                Early = -w, Late = w, Weight = weight,
+            });
+        }
+
+        set.Windows.Add(new JudgeWindow
+        {
+            Id = "miss", Name = "MISS", ColorHex = "#ff6b6b",
+            Early = -175, Late = 175, Weight = 0, BreaksCombo = true,
+        });
+
+        set.Normalize();
+        return set;
+    }
+
+    /// <summary>所有内置预设。osu 需要 OD，这里用 8.0 作为占位，实际会按谱面替换。</summary>
+    public static List<JudgeSet> Builtins()
+    {
+        var list = new List<JudgeSet> { OsuMania(8.0), Sc(4), Quaver(), Djmax() };
+
+        // 让内置预设的判定图为空（不再使用皮肤里的判定文字图片）
+        foreach (var set in list) set.IsBuiltin = true;
+        return list;
+    }
+
+    /// <summary>新建一个空判定档（供编辑器插入用）。</summary>
+    public static JudgeWindow NewWindow(int index)
+        => new()
+        {
+            Id = $"custom{index}",
+            Name = $"J{index}",
+            Early = -40,
+            Late = 40,
+            Weight = 0.5,
+            ColorHex = "#9dff9d",
+        };
+
+    public static JudgeWindow MakeMiss()
+        => new()
+        {
+            Id = "miss", Name = "MISS", Early = -160, Late = 160,
+            Weight = 0, BreaksCombo = true, ColorHex = "#ff6b6b", IsWorst = true,
+        };
+}

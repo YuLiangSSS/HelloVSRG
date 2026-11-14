@@ -27,6 +27,7 @@ public sealed partial class Game : Control
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
+        JudgeSets.Load();
         Theme = Ui.BuildTheme();
         RenderingServer.SetDefaultClearColor(Ui.Bg);
 
@@ -80,6 +81,14 @@ public sealed partial class Game : Control
     public void ShowLibrary() => Swap(new LibraryScreen());
 
     public void ShowGuide() => Swap(new GuideScreen());
+
+    /// <summary>打开判定集编辑器；onBack 决定返回时回到哪一屏。</summary>
+    public void ShowJudgeEditor(Action? onBack)
+        => Swap(new JudgeEditorScreen { OnBack = onBack ?? ShowMainMenu });
+
+    /// <summary>打开皮肤编辑器；onBack 决定返回时回到哪一屏。</summary>
+    public void ShowSkinEditor(Action? onBack)
+        => Swap(new SkinEditorScreen { OnBack = onBack ?? ShowSongSelect });
 
     /// <summary>打开设置；onBack 决定返回时回到哪一屏。</summary>
     public void ShowSettings(Action? onBack)

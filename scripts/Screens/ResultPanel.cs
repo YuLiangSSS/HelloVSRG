@@ -2,11 +2,12 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
 
-/// <summary>结算面板，纯代码构建。</summary>
+/// <summary>结算面板，纯代码构建。判定明细按判定集的档位数动态生成。</summary>
 public sealed partial class ResultPanel : Control
 {
     public string Title = "";
@@ -14,7 +15,10 @@ public sealed partial class ResultPanel : Control
     public int Score;
     public int MaxCombo;
     public double Accuracy;
-    public int Perfect, Great, Good, Miss;
+
+    /// <summary>本局使用的判定集（决定明细显示几档、叫什么、什么颜色）。</summary>
+    public JudgeSet JudgeSet = JudgeDefaults.OsuMania(8);
+    public int[] JudgeCounts = Array.Empty<int>();
 
     public event Action? RetryPressed;
     public event Action? BackPressed;
@@ -32,7 +36,7 @@ public sealed partial class ResultPanel : Control
         Ui.Fill(center);
         AddChild(center);
 
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(720, 0) };
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(760, 0) };
         box.AddThemeConstantOverride("separation", 10);
         center.AddChild(box);
 
@@ -49,6 +53,10 @@ public sealed partial class ResultPanel : Control
         sub.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(sub);
 
+        var judgeName = Ui.MakeLabel(JudgeSet.Name, 15, Ui.TextDim);
+        judgeName.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(judgeName);
+
         box.AddChild(Ui.Spacer(10));
 
         var scoreRow = new HBoxContainer();
@@ -60,15 +68,22 @@ public sealed partial class ResultPanel : Control
 
         box.AddChild(Ui.Spacer(6));
 
+        // 判定明细：按判定集的档位数动态生成，档数多时自动缩窄
+        int count = Math.Max(1, JudgeSet.Windows.Count + 1);
+        float width = Math.Max(90, 700f / count);
+
         var detail = new HBoxContainer();
-        detail.AddThemeConstantOverride("separation", 16);
+        detail.AddThemeConstantOverride("separation", 8);
+        detail.Alignment = BoxContainer.AlignmentMode.Center;
         box.AddChild(detail);
 
-        detail.AddChild(Stat(Ui.T("result.maxCombo"), MaxCombo.ToString(), 22, Colors.White, 140));
-        detail.AddChild(Stat("PERFECT", Perfect.ToString(), 22, new Color("7fe7ff"), 140));
-        detail.AddChild(Stat("GREAT", Great.ToString(), 22, new Color("9dff9d"), 140));
-        detail.AddChild(Stat("GOOD", Good.ToString(), 22, new Color("ffd166"), 140));
-        detail.AddChild(Stat("MISS", Miss.ToString(), 22, new Color("ff6b6b"), 140));
+        detail.AddChild(Stat(Ui.T("result.maxCombo"), MaxCombo.ToString(), 22, Colors.White, width));
+
+        for (int i = 0; i < JudgeSet.Windows.Count; i++)
+        {
+            int hits = i < JudgeCounts.Length ? JudgeCounts[i] : 0;
+            detail.AddChild(Stat(JudgeSet.NameOf(i), hits.ToString(), 22, JudgeSet.ColorOf(i), width));
+        }
 
         box.AddChild(Ui.Spacer(16));
 
