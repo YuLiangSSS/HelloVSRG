@@ -57,9 +57,15 @@ public sealed class ManiaSkinAssets
     /// <summary>mania-stage-light（按下时的那束光）。</summary>
     public SkinTexture? StageLight;
 
+    /// <summary>mania-stage-left / mania-stage-right / mania-stage-hint。</summary>
+    public SkinTexture? StageLeft;
+    public SkinTexture? StageRight;
+    public SkinTexture? StageHint;
+
     public bool AnyNoteImage;
     public bool AnyKeyImage;
     public bool AnyJudgement;
+    public bool AnyStage;
 
     public static ManiaSkinAssets Build(SkinInfo skin, int keyCount)
     {
@@ -110,6 +116,10 @@ public sealed class ManiaSkinAssets
         }
 
         assets.StageLight = Sprite(skin, null, "mania-stage-light");
+        assets.StageLeft = Sprite(skin, null, "mania-stage-left");
+        assets.StageRight = Sprite(skin, null, "mania-stage-right");
+        assets.StageHint = Sprite(skin, null, "mania-stage-hint");
+        assets.AnyStage = assets.StageLeft != null || assets.StageRight != null;
 
         // 判定图：skin.ini 可改名，缺省用 mania-hit*；并没有退到普通模式的 hit*
         assets.Judgement = new SkinTexture?[5];
@@ -210,4 +220,52 @@ public sealed class ManiaSkinAssets
 
         return min is float.MaxValue or <= 0 ? 30f : min;
     }
+
+    // ---------- 布局（osu 480 高坐标系） ----------
+
+    /// <summary>osu 布局基准高度。</summary>
+    public const float LogicalHeight = 480f;
+
+    /// <summary>轨道总宽度（列宽之和）。</summary>
+    public float TotalColumnWidth()
+    {
+        float total = 0;
+        for (int i = 0; i < KeyCount; i++) total += ColumnWidth(i);
+        return total;
+    }
+
+    /// <summary>
+    /// 第 column 列在 osu 480 坐标系里的左边界。
+    /// 优先按 ColumnStart 定位；皮肤没写 ColumnStart 时就居中。
+    /// </summary>
+    public float ColumnLeftLogical(int column, float playfieldWidth)
+    {
+        float total = TotalColumnWidth();
+        float start;
+
+        if (Config.ColumnStart > 0 && Config.ColumnStart + total <= playfieldWidth + 1)
+            start = Config.ColumnStart;
+        else
+            start = (playfieldWidth - total) * 0.5f;
+
+        float x = start;
+        for (int i = 0; i < column; i++)
+        {
+            x += ColumnWidth(i);
+            x += ColumnSpacing(i);
+        }
+
+        return x;
+    }
+
+    /// <summary>
+    /// 判定线位置：osu 的 HitPosition 是从顶部算的 Y（480 高度内），
+    /// 所以 480 表示最下方。这里换算成「从底部算的距离」再返回给绘制层。
+    /// </summary>
+    public float HitPositionFromBottom()
+        => LogicalHeight - Mathf.Clamp(Config.HitPosition, 240f, LogicalHeight);
+
+    /// <summary>判定线距顶部的高度（480 坐标系）。</summary>
+    public float HitPositionFromTop()
+        => Mathf.Clamp(Config.HitPosition, 0f, LogicalHeight);
 }

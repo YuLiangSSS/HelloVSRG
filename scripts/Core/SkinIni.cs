@@ -154,6 +154,12 @@ public sealed class ManiaSkinConfig
     public float[] ColumnWidth = Array.Empty<float>();
     public float[] ColumnSpacing = Array.Empty<float>();
 
+    /// <summary>最左列的起始 X（480 高逻辑坐标）。</summary>
+    public float ColumnStart = 136;
+
+    /// <summary>最右列的结束边界（480 高逻辑坐标）。</summary>
+    public float ColumnRight = 19;
+
     /// <summary>Keys+1 项：第 i 项是第 i 列左边线宽。</summary>
     public float[] ColumnLineWidth = Array.Empty<float>();
 
@@ -174,6 +180,8 @@ public sealed class ManiaSkinConfig
                 return;
             case "ColumnWidth": ColumnWidth = ParseArray(value); return;
             case "ColumnSpacing": ColumnSpacing = ParseArray(value); return;
+            case "ColumnStart": ColumnStart = Num(value); return;
+            case "ColumnRight": ColumnRight = Num(value); return;
             case "ColumnLineWidth": ColumnLineWidth = ParseArray(value); return;
             case "WidthForNoteHeightScale": WidthForNoteHeightScale = Num(value); return;
             case "HitPosition": HitPosition = Num(value); return;

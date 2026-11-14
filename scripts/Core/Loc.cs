@@ -213,7 +213,8 @@ public static class Loc
 
         // 皮肤
         ["skin.default"] = ("默认（纯代码）", "Default (code only)"),
-        ["skin.imported"] = ("皮肤导入完成，共 {0} 个文件。", "Skin imported ({0} files)."),
+        ["skin.imported"] = ("皮肤导入完成，保留 {0} 个游玩素材，跳过 {1} 个用不到的文件。",
+            "Skin imported: kept {0} gameplay assets, skipped {1} unused files."),
         ["skin.emptyArchive"] = ("压缩包里没有可用文件。", "No usable files in the archive."),
         ["skin.badArchive"] = ("不是有效的 osk/zip（{0}）", "Not a valid osk/zip ({0})"),
         ["skin.none"] = ("当前皮肤没有对应键数的配置，这几项会用默认绘制。",

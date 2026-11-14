@@ -171,10 +171,15 @@ public static class SkinLibrary
 
             string folder = Path.Combine(root, folderName);
 
-            // 重复导入同一个皮肤：复用已有文件夹并覆盖，避免出现 "xxx (2)(3)(4)"
+            // 重复导入同一个皮肤：复用已有文件夹，但先清掉旧内容，
+            // 否则上次按旧规则留下的无关文件会一直堆着。
             bool reuse = Directory.Exists(folder) && LooksLikeSameSkin(folder, baseName, entries);
 
-            if (!reuse)
+            if (reuse)
+            {
+                ClearDirectory(folder);
+            }
+            else
             {
                 int n = 2;
                 while (Directory.Exists(folder))
@@ -184,13 +189,19 @@ public static class SkinLibrary
             Directory.CreateDirectory(folder);
 
             int extracted = 0;
+            int skipped = 0;
             foreach (var entry in entries)
             {
-                string ext = Path.GetExtension(entry.FullName).ToLowerInvariant();
-                // 只保留贴图与配置，音频/视频很大且这里用不到
-                if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini")) continue;
-
                 string relative = entry.FullName.Replace('\\', '/').TrimStart('/');
+
+                // 只取游玩界面真正用得到的东西：mania 贴图 + skin.ini。
+                // 其余（UI 按钮、字体、cursor、音效、视频等）一律不落地，省空间也省得混淆。
+                if (!IsGameplayAsset(relative))
+                {
+                    skipped++;
+                    continue;
+                }
+
                 string dest = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
 
                 try
@@ -210,13 +221,66 @@ public static class SkinLibrary
 
             result.Ok = true;
             result.SkinId = Path.GetFileName(folder);
-            result.Message = Loc.T("skin.imported", extracted);
+            result.Message = Loc.T("skin.imported", extracted, skipped);
             return result;
         }
         catch (Exception e)
         {
             result.Message = Loc.T("skin.badArchive", e.Message);
             return result;
+        }
+    }
+
+    /// <summary>游玩界面用得到的贴图名前缀（mania 专用 + 打击光）。</summary>
+    private static readonly string[] GameplaySpritePrefixes =
+    {
+        "mania-note", "mania-key", "mania-hit", "mania-stage", "mania-barline", "mania-warningarrow",
+        "lighting", "hit0", "hit50", "hit100", "hit200", "hit300",
+    };
+
+    /// <summary>
+    /// 判断压缩包里的一个文件要不要落地。只留游玩界面用得到的：
+    /// skin.ini、mania 系列贴图、打击光。字体、UI 元素、cursor、音效、视频全部跳过。
+    /// </summary>
+    private static bool IsGameplayAsset(string relativePath)
+    {
+        string name = Path.GetFileName(relativePath);
+        if (name.Length == 0) return false;
+
+        string ext = Path.GetExtension(name).ToLowerInvariant();
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini")) return false;
+
+        if (name.Equals("skin.ini", StringComparison.OrdinalIgnoreCase)) return true;
+
+        // 去掉 @2x 与动画帧后缀，拿到基础名再判断前缀
+        string baseName = name[..^ext.Length].ToLowerInvariant();
+        baseName = baseName.Replace("@2x", "");
+        int dash = baseName.LastIndexOf('-');
+        if (dash > 0 && int.TryParse(baseName[(dash + 1)..], out _))
+            baseName = baseName[..dash];
+
+        foreach (var prefix in GameplaySpritePrefixes)
+        {
+            if (baseName.StartsWith(prefix, StringComparison.Ordinal)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>清空目录内容（保留目录本身）。</summary>
+    private static void ClearDirectory(string folder)
+    {
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder))
+                File.Delete(file);
+
+            foreach (var dir in Directory.GetDirectories(folder))
+                Directory.Delete(dir, true);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"清空旧皮肤目录失败 {folder}: {e.Message}");
         }
     }
 

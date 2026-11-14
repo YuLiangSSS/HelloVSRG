@@ -814,7 +814,27 @@ public sealed partial class PlayScreen : Screen
             MouseFilter = MouseFilterEnum.Ignore;
         }
 
-        private float JudgeY => Size.Y * (float)JudgeLineRatio;
+        /// <summary>
+        /// 判定线 Y。有 osu 皮肤时按 HitPosition 换算（480 高度内，480 = 最下方），
+        /// 没有皮肤时用内置比例。
+        /// </summary>
+        private float JudgeY
+        {
+            get
+            {
+                var skin = _game._skin;
+                if (skin is { HasKeyModeConfig: true })
+                {
+                    // HitPosition 是 480 坐标系里距顶部的 Y；等比缩放到画布高度
+                    float scale = Size.Y / ManiaSkinAssets.LogicalHeight;
+                    float y = skin.Config.HitPosition * scale;
+                    return Mathf.Clamp(y, Size.Y * 0.35f, Size.Y * 0.98f);
+                }
+
+                return Size.Y * (float)JudgeLineRatio;
+            }
+        }
+
         private float PlayWidth => Math.Min(Size.X * 0.52f, 760f);
         private float PlayLeft => (Size.X - PlayWidth) * 0.5f;
         private float PixelsPerMs => JudgeY / (float)_game._scrollMs;
@@ -828,6 +848,10 @@ public sealed partial class PlayScreen : Screen
         private Vector2 _layoutCacheSize = Vector2.Zero;
         private int _layoutCacheKeys = -1;
         private ulong _layoutCacheSkin;
+
+        /// <summary>轨道区（所有列）的左边界与总宽度。</summary>
+        private float _tracksLeft;
+        private float _tracksWidth;
 
         private void EnsureLayout()
         {
@@ -849,58 +873,48 @@ public sealed partial class PlayScreen : Screen
             _colLeft = new float[keys];
             _colWidth = new float[keys];
 
-            var weights = ColumnWeights();
-            if (weights == null)
+            var skin = _game._skin;
+            bool useOsuLayout = skin is { HasKeyModeConfig: true };
+
+            if (!useOsuLayout)
             {
+                // 无皮肤：等分轨道区
                 float lane = PlayWidth / keys;
                 for (int i = 0; i < keys; i++)
                 {
                     _colLeft[i] = PlayLeft + i * lane;
                     _colWidth[i] = lane;
                 }
+                _tracksLeft = PlayLeft;
+                _tracksWidth = PlayWidth;
                 return;
             }
 
-            float total = 0;
-            foreach (var w in weights) total += w;
-            if (total <= 0.01f)
-            {
-                float lane = PlayWidth / keys;
-                for (int i = 0; i < keys; i++)
-                {
-                    _colLeft[i] = PlayLeft + i * lane;
-                    _colWidth[i] = lane;
-                }
-                return;
-            }
+            // osu 布局：列宽来自皮肤，按 480 高度坐标系等比缩放到画布
+            float scale = JudgeY / ManiaSkinAssets.LogicalHeight;
 
-            float cursor = PlayLeft;
+            // osu 的 playfield 是 640x480，ColumnStart 是 480 高坐标系里的 X，
+            // 直接按 scale 放大即可；轨道总宽同样放大。
+            float startLogical = skin!.Config.ColumnStart > 0
+                ? skin.Config.ColumnStart
+                : (640f - skin.TotalColumnWidth()) * 0.5f;
+
+            _tracksLeft = startLogical * scale;
+            _tracksWidth = skin.TotalColumnWidth() * scale;
+
+            float cursor = _tracksLeft;
             for (int i = 0; i < keys; i++)
             {
                 _colLeft[i] = cursor;
-                _colWidth[i] = PlayWidth * (weights[i] / total);
-                cursor += _colWidth[i];
-            }
-        }
-
-        /// <summary>
-        /// 皮肤里各列宽度的比例。没有皮肤（或宽度未配置）时返回 null，走平均分配。
-        /// osu 允许每列不同宽（例如 12K 的窄边列），这里按比例映射到 PlayWidth。
-        /// </summary>
-        private float[]? ColumnWeights()
-        {
-            var skin = _game._skin;
-            if (skin is not { HasKeyModeConfig: true }) return null;
-
-            var weights = new float[_game._keyCount];
-            float sum = 0;
-            for (int i = 0; i < weights.Length; i++)
-            {
-                weights[i] = skin.ColumnWidth(i);
-                sum += weights[i];
+                _colWidth[i] = skin.ColumnWidth(i) * scale;
+                cursor += _colWidth[i] + skin.ColumnSpacing(i) * scale;
             }
 
-            return sum <= 0.01f ? null : weights;
+            // 轨道整体在画面里居中（osu 的 ColumnStart 是相对 playfield 的位置，
+            // 这里不照搬绝对坐标，只保留相对布局，避免不同分辨率下偏移）
+            float offset = (Size.X - _tracksWidth) * 0.5f - _tracksLeft;
+            _tracksLeft += offset;
+            for (int i = 0; i < keys; i++) _colLeft[i] += offset;
         }
 
         /// <summary>第 c 列的左边界（相对画布）。</summary>
@@ -923,7 +937,7 @@ public sealed partial class PlayScreen : Screen
         /// 皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
         /// 我们的画布更高，所以按判定线高度 / 480 整体等比缩放一次。
         /// </summary>
-        private float SkinScale() => JudgeY / 480f;
+        private float SkinScale() => JudgeY / ManiaSkinAssets.LogicalHeight;
 
         public int ColumnAt(Vector2 position)
         {
@@ -960,12 +974,21 @@ public sealed partial class PlayScreen : Screen
             EnsureLayout();
 
             float judgeY = JudgeY;
-            float playLeft = PlayLeft;
-            float playWidth = PlayWidth;
             int keys = _game._keyCount;
+            var skin = _game._skin;
 
-            // 轨道区背板
-            DrawRect(new Rect2(playLeft - 8, 0, playWidth + 16, Size.Y), new Color(0.02f, 0.03f, 0.05f, 0.78f));
+            // 有 osu 皮肤时的极简布局：左右两条 mania-stage 夹住纯色轨道，不放额外背板
+            if (skin is { HasKeyModeConfig: true })
+            {
+                DrawSkinStages(skin);
+            }
+            else
+            {
+                float playLeft = PlayLeft;
+                float playWidth = PlayWidth;
+                DrawRect(new Rect2(playLeft - 8, 0, playWidth + 16, Size.Y),
+                    new Color(0.02f, 0.03f, 0.05f, 0.78f));
+            }
 
             for (int c = 0; c < keys; c++)
             {
@@ -977,12 +1000,15 @@ public sealed partial class PlayScreen : Screen
                 DrawKeyArea(c, x, w, judgeY, held);
             }
 
-            // 判定线
-            DrawRect(new Rect2(playLeft, judgeY - 2, playWidth, 4), new Color(1, 1, 1, 0.85f));
-            DrawRect(new Rect2(playLeft, judgeY - 8, playWidth, 16), new Color(1, 1, 1, 0.06f));
+            // 判定线：皮肤里 JudgementLine:0 时不画（osu 语义）
+            bool drawJudgeLine = skin is not { HasKeyModeConfig: true } || skin.Config.JudgementLine;
+            if (drawJudgeLine)
+            {
+                DrawRect(new Rect2(_tracksLeft, judgeY - 2, _tracksWidth, 4), new Color(1, 1, 1, 0.85f));
+                DrawRect(new Rect2(_tracksLeft, judgeY - 8, _tracksWidth, 16), new Color(1, 1, 1, 0.06f));
+            }
 
             // 音符
-            var skin = _game._skin;
             var visual = _game._visual;
             for (int i = 0; i < visual.Count; i++)
             {
@@ -1061,30 +1087,68 @@ public sealed partial class PlayScreen : Screen
             QueueRedraw();
         }
 
-        /// <summary>轨道底色：直接用 DrawRect 拼，不建 StyleBox。</summary>
+        /// <summary>
+        /// 轨道底色。有 osu 皮肤时按 skin.ini 的 ColourN 填纯色（保留其中的透明度），
+        /// 玩家没放轨道背景图就是这个效果；按下时叠一层 ColourLightN 的微光。
+        /// </summary>
         private void DrawLane(int column, float x, float w, float judgeY, bool held)
         {
             var skin = _game._skin;
-            Color fill;
-            Color edge;
 
             if (skin is { HasKeyModeConfig: true })
             {
+                // ColourN 自带 alpha，直接照搬，不再自己编透明度
                 var bg = skin.ColumnBackground(column);
-                if (bg.R + bg.G + bg.B < 0.05f) bg = new Color(0.06f, 0.07f, 0.09f, 1f);
-                fill = bg with { A = held ? 0.85f : 0.55f };
-                edge = skin.ColumnLight(column) with { A = held ? 0.9f : 0.25f };
+                DrawRect(new Rect2(x, 0, w, judgeY + 40), bg);
+
+                if (held)
+                {
+                    var light = skin.ColumnLight(column);
+                    DrawRect(new Rect2(x, 0, w, judgeY + 40), light with { A = light.A * 0.28f });
+                }
+
+                return;
             }
-            else
-            {
-                var baseColor = ColumnColor(column);
-                fill = baseColor with { A = held ? 0.22f : 0.07f };
-                edge = baseColor with { A = held ? 0.85f : 0.3f };
-            }
+
+            var baseColor = ColumnColor(column);
+            var fill = baseColor with { A = held ? 0.22f : 0.07f };
+            var edge = baseColor with { A = held ? 0.85f : 0.3f };
 
             DrawRect(new Rect2(x + 1, 0, w - 2, judgeY + 40), fill);
             DrawRect(new Rect2(x + 1, 0, 1, judgeY + 40), edge);
             DrawRect(new Rect2(x + w - 2, 0, 1, judgeY + 40), edge);
+        }
+
+        /// <summary>
+        /// 左右两条 mania-stage 装饰条。osu 里这两张图是纵向拉伸到整个 stage 高度、
+        /// 横向保持原始像素宽度的，不能等比放大，否则会把轨道挤走。
+        /// </summary>
+        private void DrawSkinStages(ManiaSkinAssets skin)
+        {
+            float judgeY = JudgeY;
+            float height = Size.Y;
+
+            if (skin.StageLeft != null)
+            {
+                float w = skin.StageLeft.DisplayWidth;
+                DrawTextureRect(skin.StageLeft.Texture,
+                    new Rect2(_tracksLeft - w, 0, w, height), false);
+            }
+
+            if (skin.StageRight != null)
+            {
+                float w = skin.StageRight.DisplayWidth;
+                DrawTextureRect(skin.StageRight.Texture,
+                    new Rect2(_tracksLeft + _tracksWidth, 0, w, height), false);
+            }
+
+            // stage-hint：判定线上那条横条，宽度铺满轨道
+            if (skin.StageHint != null)
+            {
+                float h = skin.StageHint.DisplayHeight;
+                DrawTextureRect(skin.StageHint.Texture,
+                    new Rect2(_tracksLeft, judgeY - h * 0.5f, _tracksWidth, h), false);
+            }
         }
 
         /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
