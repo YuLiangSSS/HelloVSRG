@@ -25,9 +25,9 @@ public static class Loc
         ["guide.section.basic"] = ("基本玩法", "Basics"),
         ["guide.section.keys"] = ("键位", "Controls"),
         ["guide.section.feel"] = ("落速与偏移", "Scroll Speed & Offset"),
-        ["guide.section.library"] = ("曲库与皮肤", "Library & Skins"),
+        ["guide.section.library"] = ("曲库与皮肤", "Library & Skin"),
         ["guide.section.libraryOnly"] = ("曲库", "Library"),
-        ["guide.section.skin"] = ("皮肤", "Skins"),
+        ["guide.section.skin"] = ("皮肤", "Skin"),
         ["guide.section.settings"] = ("设置", "Settings"),
         ["guide.section.hotkeys"] = ("当前快捷键", "Current Hotkeys"),
 
@@ -55,9 +55,9 @@ public static class Loc
             "The song select screen also has a per-chart offset slider."),
 
         ["guide.library"] = ("把 .osz 谱面包或 .osk 皮肤包拖到窗口任意位置即可导入，也可以从「曲库」页面选择文件。\n" +
-            "导入成功后右上角会弹出通知。谱面解包到 Mapset/，皮肤解包到 Skins/。",
+            "导入成功后右上角会弹出通知。谱面解包到 Mapset/，皮肤解包到 Skin/。",
             "Drag .osz chart packs or .osk skins anywhere onto the window to import, or use the Library screen.\n" +
-            "A notification appears in the top-right when it finishes. Charts unpack to Mapset/, skins to Skins/."),
+            "A notification appears in the top-right when it finishes. Charts unpack to Mapset/, skins to Skin/."),
 
         ["guide.skin"] = ("在选歌界面标题栏的下拉框里切换 osu! 皮肤。目前读取 osu!mania 的 skin.ini：\n" +
             "· 音符 / 长条头 / 长条体 / 长条尾（NoteImageN、NH、NL、NT）\n" +
@@ -187,10 +187,10 @@ public static class Loc
         ["library.title"] = ("曲库", "Library"),
         ["library.desc"] = ("把 .osz 谱面包 或 .osk 皮肤包 拖到窗口任意位置即可导入，也可以点下面的按钮选择。",
             "Drag .osz chart packs or .osk skins anywhere onto the window to import, or pick them below."),
-        ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skins 下。",
-            ".osz packs are grouped by audio into song folders under Mapset; .osk skins unpack under Skins."),
+        ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skin 下。",
+            ".osz packs are grouped by audio into song folders under Mapset; .osk skins unpack under Skin."),
         ["library.mapset"] = ("谱面目录：{0}", "Charts: {0}"),
-        ["library.skins"] = ("皮肤目录：{0}", "Skins: {0}"),
+        ["library.skins"] = ("皮肤目录：{0}", "Skin folder: {0}"),
         ["library.hint"] = ("把 .osz / .osk 文件拖到窗口上，或点下面的按钮选择。",
             "Drag .osz / .osk files onto the window, or pick them below."),
         ["library.pick"] = ("选择文件…", "Choose files…"),

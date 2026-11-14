@@ -1,7 +1,7 @@
-Skins/
+Skin/
 本目录放 osu! 皮肤。每个皮肤一个子文件夹：
 
-Skins/
+Skin/
   SkinName/
     skin.ini        （osu 皮肤配置，mania 段决定各键数的贴图与列宽）
     mania-note1.png

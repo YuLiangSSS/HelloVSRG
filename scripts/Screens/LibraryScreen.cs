@@ -47,7 +47,7 @@ public sealed partial class LibraryScreen : Screen
         mapsetPath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
         column.AddChild(mapsetPath);
 
-        var skinsPath = Ui.MakeLabel(Ui.T("library.skins", SkinLibrary.SkinsPath), 14, TextDim);
+        var skinsPath = Ui.MakeLabel(Ui.T("library.skins", SkinLibrary.SkinPath), 14, TextDim);
         skinsPath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
         column.AddChild(skinsPath);
 

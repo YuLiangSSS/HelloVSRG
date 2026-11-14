@@ -31,19 +31,19 @@ public sealed class SkinInfo
 }
 
 /// <summary>
-/// 皮肤库：Skins/&lt;皮肤文件夹&gt;/skin.ini + 贴图。
+/// 皮肤库：Skin/&lt;皮肤文件夹&gt;/skin.ini + 贴图。
 /// 与 Mapset 一样放在游戏目录下并加 .gdignore，贴图走运行时 Image.LoadFromFile。
 /// </summary>
 public static class SkinLibrary
 {
-    public const string SkinDirName = "Skins";
+    public const string SkinDirName = "Skin";
 
     /// <summary>内置默认皮肤的 Id。</summary>
     public const string DefaultId = "";
 
     private static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
 
-    public static string SkinsPath => Path.Combine(ProjectSettings.GlobalizePath("res://"), SkinDirName);
+    public static string SkinPath => Path.Combine(ProjectSettings.GlobalizePath("res://"), SkinDirName);
 
     private static readonly Dictionary<string, ImageTexture> TextureCache = new();
     private static readonly Dictionary<string, bool> ExistsCache = new();
@@ -58,7 +58,7 @@ public static class SkinLibrary
             new() { Id = DefaultId, IsDefault = true, Name = Loc.T("skin.default") },
         };
 
-        string root = SkinsPath;
+        string root = SkinPath;
         Directory.CreateDirectory(root);
 
         foreach (var folder in Directory.GetDirectories(root))
@@ -129,7 +129,7 @@ public static class SkinLibrary
     }
 
     /// <summary>
-    /// 导入 .osk（本质是 zip）。解压到 Skins/&lt;名字&gt;/，同名则加序号。
+    /// 导入 .osk（本质是 zip）。解压到 Skin/&lt;名字&gt;/，同名则加序号。
     /// </summary>
     public static SkinImportResult ImportOsk(string oskPath)
     {
@@ -166,7 +166,7 @@ public static class SkinLibrary
             var parsed = SkinIni.Parse(iniText, Array.Empty<string>());
             string folderName = Sanitize(parsed.Name.Length > 0 ? parsed.Name : baseName);
 
-            string root = SkinsPath;
+            string root = SkinPath;
             Directory.CreateDirectory(root);
 
             string folder = Path.Combine(root, folderName);

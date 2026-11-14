@@ -16,9 +16,9 @@ obj/
 !/Mapset/README.txt
 
 # 导入的皮肤（运行时数据，不入库）
-/Skins/*
-!/Skins/.gdignore
-!/Skins/README.txt
+/Skin/*
+!/Skin/.gdignore
+!/Skin/README.txt
 
 # Godot 导出的构建产物
 /build/

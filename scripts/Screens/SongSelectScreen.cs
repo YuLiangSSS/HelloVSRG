@@ -257,7 +257,7 @@ public sealed partial class SongSelectScreen : Screen
     private static string SongLine(SongSet song)
         => string.IsNullOrEmpty(song.Artist) ? song.Title : $"{song.Artist} - {song.Title}";
 
-    /// <summary>标题栏里的皮肤下拉框：列出默认皮肤与 Skins 下所有 osk 皮肤。</summary>
+    /// <summary>标题栏里的皮肤下拉框：列出默认皮肤与 Skin 下所有 osk 皮肤。</summary>
     private Control MakeSkinPicker()
     {
         var option = Ui.MakeOption(17);

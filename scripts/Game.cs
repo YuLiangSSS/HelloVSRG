@@ -22,6 +22,9 @@ public sealed partial class Game : Control
         Instance = this;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
+        // 先确保数据目录存在，再读设置、建主题
+        AppPaths.EnsureDataDirectories();
+
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
         Theme = Ui.BuildTheme();
