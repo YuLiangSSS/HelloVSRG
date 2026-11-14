@@ -200,6 +200,10 @@ public static class Loc
         ["settings.offsetTargetGlobal"] = ("同时调整全局偏移", "Global offset as well"),
         ["settings.offsetTargetNote"] = ("选「仅谱面」时，游玩中按偏移键只改当前谱面，不动全局设置。",
             "With \"per-chart only\", offset hotkeys in game affect the current chart but not the global value."),
+        ["settings.judgePopupLabel"] = ("判定文字动画", "Judgement Popup"),
+        ["settings.judgePopup"] = ("命中时播放放大动画", "Play a pop animation on hit"),
+        ["settings.judgePopupNote"] = ("关闭后判定文字直接出现、静止淡出。",
+            "When off, the judgement text appears at full size and only fades out."),
 
         ["settings.audio"] = ("音频", "Audio"),
         ["settings.audioNote"] = ("音量调整立即生效。点击试听可确认当前音量。",

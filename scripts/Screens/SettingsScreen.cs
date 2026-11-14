@@ -440,6 +440,22 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.offsetTargetNote"), 15, TextDim));
 
+        box.AddChild(Ui.Spacer(8));
+
+        // 判定文字 pop 动画开关
+        var popupBox = new CheckBox
+        {
+            Text = Ui.T("settings.judgePopup"),
+            ButtonPressed = Settings.JudgePopupEnabled,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        popupBox.Toggled += on => Settings.SetJudgePopupEnabled(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.judgePopupLabel"), popupBox));
+
+        var popupNote = Ui.MakeLabel(Ui.T("settings.judgePopupNote"), 15, TextDim);
+        popupNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(popupNote);
+
         return panel;
     }
 

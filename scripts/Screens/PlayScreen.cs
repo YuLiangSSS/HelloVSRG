@@ -81,6 +81,9 @@ public sealed partial class PlayScreen : Screen
     private double _judgeHold;
     private int _lastJudge;
 
+    /// <summary>最近一次判定的档位索引（长条替换判定时用）。</summary>
+    private int _lastJudgeIndex = -1;
+
     /// <summary>最近一次命中的时间误差（毫秒）。</summary>
     private double _lastOffset;
     private double _goTimer;
@@ -94,6 +97,21 @@ public sealed partial class PlayScreen : Screen
         public bool Missed;
         public bool Holding;
         public bool HoldDone;
+
+        /// <summary>头按下的时间误差（毫秒，正 = 晚按）。</summary>
+        public double HeadDelta;
+
+        /// <summary>尾松开的时间误差（毫秒，正 = 晚松）。松手时才有意义。</summary>
+        public double ReleaseDelta;
+
+        /// <summary>是否按过头（超过长条末端仍在按住）。</summary>
+        public bool Overheld;
+
+        /// <summary>头命中时的预判档位，尾巴结算后用合成结果替换。</summary>
+        public int PendingJudge;
+
+        /// <summary>预判是否已计入统计（替换时用它回退）。</summary>
+        public bool PendingCounted;
     }
 
     public void Setup(ChartInfo chart)
@@ -501,6 +519,72 @@ public sealed partial class PlayScreen : Screen
     private bool IsColumnHeld(int column)
         => _keyHeld[column] || _mouseColumn == column;
 
+    // ---------- 长条判定（参考 YAVSRG 的 osu!mania LN 机制） ----------
+
+    /// <summary>
+    /// 长条最终判定：头与尾分开记录误差，再合成一个档位。
+    ///
+    /// 机制与 YAVSRG 的 OsuHolds.ln_judgement 一致：
+    /// - 正常按到底：取 |头误差| 与 |尾误差| 的平均值，从最好档往差档扫，
+    ///   「头误差」和「均值」**同时**落在某档窗口内才算该档
+    /// - 提前松手（断）：按松手时机判，太早直接最差档
+    /// - 按过头：不惩罚最重，按中等档位处理（osu 的 overhold 行为）
+    /// </summary>
+    /// <param name="headDelta">头的偏移（ms，正 = 晚按）</param>
+    /// <param name="releaseDelta">尾的偏移（ms，正 = 晚松）</param>
+    /// <param name="dropped">是否中途松手</param>
+    /// <param name="overheld">是否按过头</param>
+    private int JudgeHold(double headDelta, double releaseDelta, bool dropped, bool overheld)
+    {
+        var windows = _judgeSet.Windows;
+        int worst = _judgeSet.WorstIndex;
+
+        if (windows.Count == 0) return worst;
+
+        // 窗口需要 2 档以上才有意义；只有 1 档时直接给那一档
+        if (windows.Count < 3) return dropped || overheld ? worst : 0;
+
+        double headAbs = Math.Abs(headDelta);
+        double releaseAbs = Math.Abs(releaseDelta);
+
+        // 按过头：osu 有专门的 overhold 窗口（200/100/50），
+        // 惩罚不重：从头误差找「从最好档起第一个命中的中段档」，
+        // 也就是按得多准就给多好的中档，但不会给最好档
+        if (overheld)
+        {
+            for (int i = 1; i < worst; i++)
+            {
+                if (headAbs <= windows[i].Late) return i;
+            }
+            return worst;
+        }
+
+        // 提前松手：osu 的规则是二选一——
+        // 早于 50 窗口松开 = MISS；否则最多给 50 档（没有更好的档）
+        if (dropped)
+        {
+            // 找 50 档（最差档前面那个非 Miss 档）的窗口
+            int fifty = Math.Max(0, worst - 1);
+            double fiftyWindow = windows[fifty].Late;
+
+            if (releaseDelta < 0 && releaseAbs > fiftyWindow) return worst;
+            return fifty;
+        }
+
+        // 正常按到底：均值 + 头误差双重约束（osu 机制）
+        double mean = (releaseAbs + headAbs) * 0.5;
+
+        // 最后一个非 Miss 档（50 档）只要求均值，不需要头也在里面
+        for (int i = 0; i < windows.Count - 1; i++)
+        {
+            var w = windows[i];
+            if (headAbs <= w.Late && mean <= w.Late) return i;
+        }
+
+        return worst;
+    }
+
+    /// <summary>按住超过长条末端仍在按住时，标记为按过头。</summary>
     private void UpdateNotes(double delta)
     {
         // 进入可视区
@@ -515,24 +599,26 @@ public sealed partial class PlayScreen : Screen
             var note = _visual[i];
             bool held = IsColumnHeld(note.Data.Column);
 
-            // 正在按着的长条：等到尾端结算，中途松手算断
+            // 已按住的长条
             if (note.Hit && note.Holding && !note.HoldDone)
             {
-                if (_songTime >= note.Data.EndTime)
+                // 按过头：过了尾巴还没松
+                if (_songTime > note.Data.EndTime)
                 {
+                    note.Overheld = true;
+                    note.ReleaseDelta = _songTime - note.Data.EndTime;
                     note.HoldDone = true;
-                    AddJudgement(0);
+                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, false, true), replace: note);
                     _visual.RemoveAt(i);
                     continue;
                 }
 
+                // 中途松手：按尾巴判定
                 if (!held)
                 {
                     note.HoldDone = true;
-                    // 在尾巴附近松手算及格，否则算断
-                    AddJudgement(_songTime >= note.Data.EndTime - _judgeSet.Windows[0].Span
-                        ? 0
-                        : _judgeSet.WorstIndex);
+                    note.ReleaseDelta = _songTime - note.Data.EndTime;
+                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, true, false), replace: note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -581,24 +667,64 @@ public sealed partial class PlayScreen : Screen
         _lastOffset = rawOffset;
         var judge = JudgeOf(rawOffset);
         target.Hit = true;
+        target.HeadDelta = rawOffset;
 
         if (target.Data.IsHold)
         {
             target.Holding = true;
+            // 长条的头先记下预判并立即计入统计（这样连击/准确率在按住过程中就有反馈），
+            // 尾巴结算时用头尾合成结果替换，保证一个长条最终只产生一条判定记录
+            target.PendingJudge = judge;
+            target.PendingCounted = true;
+            ShowJudgeText(judge);
+            _sfx.Play(1f + column * 0.03f);
+            return;
         }
 
-        AddJudgement(judge);
+        AddJudgement(judge, replace: null);
         _sfx.Play(1f + column * 0.03f);
+    }
+
+    /// <summary>只更新判定文字显示，不改变统计（长条头命中预览用）。</summary>
+    private void ShowJudgeText(int judge)
+    {
+        _lastJudge = judge;
+        _judgeTimer = 0.45;
+        _judgeHold = 0;
+
+        _judgeLabel.Text = _judgeSet.NameOf(judge);
+        _judgeLabel.AddThemeColorOverride("font_color", _judgeSet.ColorOf(judge));
+        _judgeLabel.Modulate = Colors.White;
+        _judgeLabel.Visible = true;
     }
 
     /// <summary>按当前判定集把时间偏移折算成档位索引。</summary>
     private int JudgeOf(double offset) => _judgeSet.Judge(offset);
 
-    private void AddJudgement(int judge)
+    private void AddJudgement(int judge) => AddJudgement(judge, replace: null);
+
+    /// <summary>
+    /// 记录一次判定。
+    /// replace 非空时表示「替换该长条的头预判」：头命中先记预判，尾巴结算后
+    /// 用头尾合成结果覆盖，保证一个长条只产生一条判定记录。
+    /// 用 RuntimeNote 自带的槽位而不是全局最后一条，避免和弦/连打时错改别人的记录。
+    /// </summary>
+    private void AddJudgement(int judge, RuntimeNote? replace)
     {
         if (_judgeCounts.Length == 0) return;
 
         judge = Mathf.Clamp(judge, 0, _judgeCounts.Length - 1);
+
+        if (replace is { PendingCounted: true })
+        {
+            int old = Mathf.Clamp(replace.PendingJudge, 0, _judgeCounts.Length - 1);
+            _judgeCounts[old]--;
+            _score -= (int)Math.Round(_judgeSet.Windows[old].Weight * _judgeSet.MaxScorePerNote);
+            _accuracySum -= _judgeSet.Windows[old].Weight;
+            _accuracyCount--;
+            replace.PendingCounted = false;
+        }
+
         _judgeCounts[judge]++;
 
         var window = _judgeSet.Windows[judge];
@@ -612,6 +738,7 @@ public sealed partial class PlayScreen : Screen
 
         _maxCombo = Math.Max(_maxCombo, _combo);
         _lastJudge = judge;
+        _lastJudgeIndex = judge;
         _judgeTimer = 0.45;
         _judgeHold = 0;
 
@@ -638,15 +765,35 @@ public sealed partial class PlayScreen : Screen
 
         _judgeTimer -= delta;
         _judgeHold += delta;
-        float alpha = Mathf.Clamp((float)(_judgeTimer / 0.45f), 0, 1);
 
+        // 淡出：最后一段线性收尾，不闪烁
+        float alpha = Mathf.Clamp((float)(_judgeTimer / JudgeFadeSeconds), 0, 1);
         _judgeLabel.Modulate = new Color(1, 1, 1, alpha);
 
-        if (_judgeHold < 0.08)
-            _judgeLabel.Scale = Vector2.One * 1.15f;
-        else
-            _judgeLabel.Scale = Vector2.One;
+        // Pop：命中瞬间从 PopScale 平滑回落到 1.0（缓出），
+        // 原来是「前 0.08 秒固定 1.15 再硬切回 1.0」，视觉上就是突然变大又突然变小。
+        float scale = 1f;
+        if (JudgePopupEnabled && _judgeHold < JudgePopSeconds)
+        {
+            float t = (float)(_judgeHold / JudgePopSeconds);   // 0 -> 1
+            float eased = 1f - (1f - t) * (1f - t);            // ease-out quad
+            scale = Mathf.Lerp(JudgePopScale, 1f, eased);
+        }
+
+        _judgeLabel.Scale = Vector2.One * scale;
     }
+
+    /// <summary>是否启用判定文字 pop 动画（可在设置里关掉）。</summary>
+    private bool JudgePopupEnabled => Settings.JudgePopupEnabled;
+
+    /// <summary>pop 起始放大倍数。</summary>
+    private const float JudgePopScale = 1.6f;
+
+    /// <summary>pop 回落时长（秒）。</summary>
+    private const double JudgePopSeconds = 0.18;
+
+    /// <summary>判定文字淡出时长（秒）。</summary>
+    private const double JudgeFadeSeconds = 0.45;
 
     private void UpdateHud()
     {
@@ -710,6 +857,9 @@ public sealed partial class PlayScreen : Screen
         const float anchorWidth = 400f;
         _judgeLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 210f);
         _judgeLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
+
+        // 缩放必须绕中心，否则 pop 时会把文字往右下推（这就是之前 MISS 偏右的原因）
+        _judgeLabel.PivotOffset = new Vector2(anchorWidth * 0.5f, _judgeLabel.Size.Y * 0.5f);
     }
 
     /// <summary>
