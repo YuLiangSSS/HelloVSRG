@@ -37,6 +37,7 @@ public sealed partial class SettingsScreen : Screen
     private Section _section = Section.Display;
 
     private VBoxContainer _content = null!;
+    private ScrollContainer _scroll = null!;
     private readonly Dictionary<Section, Button> _navButtons = new();
     private Label _statusLabel = null!;
 
@@ -85,11 +86,20 @@ public sealed partial class SettingsScreen : Screen
 
         _content = new VBoxContainer
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         _content.AddThemeConstantOverride("separation", 16);
-        body.AddChild(_content);
+
+        // 内容过长时可滚动（右侧显示滚动条，支持鼠标滚轮 / 拖动条）
+        _scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+        };
+        _scroll.AddChild(_content);
+        body.AddChild(_scroll);
 
         ShowSection(_section);
     }
@@ -134,7 +144,12 @@ public sealed partial class SettingsScreen : Screen
                 _content.AddChild(MakeLanesPanel());
                 break;
         }
+
+        // 切换分区后回到顶部，避免沿用上一分区的滚动位置
+        CallDeferred(nameof(ResetScroll));
     }
+
+    private void ResetScroll() => _scroll?.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
 
     // ---------- 显示 ----------
 
