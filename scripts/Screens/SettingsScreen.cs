@@ -569,6 +569,49 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 音乐播放 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.musicSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        // 启动时：继续上次 / 随机
+        var launchOption = Ui.MakeOption();
+        Ui.FillOption(launchOption,
+            Ui.T("settings.launchResume"),
+            Ui.T("settings.launchRandom"));
+        launchOption.Selected = Settings.PlayOnLaunch == Settings.PlayOnLaunchMode.Random ? 1 : 0;
+        launchOption.ItemSelected += index =>
+            Settings.SetPlayOnLaunch(index == 1
+                ? Settings.PlayOnLaunchMode.Random
+                : Settings.PlayOnLaunchMode.ResumeLast);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.launchModeLabel"), launchOption));
+
+        // 一首播完后：单曲循环 / 随机 / 顺序循环
+        var endOption = Ui.MakeOption();
+        Ui.FillOption(endOption,
+            Ui.T("settings.playEndLoopOne"),
+            Ui.T("settings.playEndShuffle"),
+            Ui.T("settings.playEndSequential"));
+        endOption.Selected = (int)Settings.PlayEnd;
+        endOption.ItemSelected += index =>
+            Settings.SetPlayEnd((Settings.PlayEndMode)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.playEndLabel"), endOption));
+
+        // 全局播放
+        var globalToggle = new CheckBox
+        {
+            Text = Ui.T("settings.globalPlayback"),
+            ButtonPressed = Settings.GlobalPlayback,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        globalToggle.Toggled += on => Settings.SetGlobalPlayback(on);
+        box.AddChild(globalToggle);
+
+        var musicNote = Ui.MakeLabel(Ui.T("settings.musicNote"), 14, TextDim);
+        musicNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(musicNote);
+
+        box.AddChild(Ui.Spacer(10));
+
         // ---- 界面操作 ----
         box.AddChild(Ui.MakeLabel(Ui.T("settings.uiSection"), 21, Accent));
         box.AddChild(Ui.Spacer(4));

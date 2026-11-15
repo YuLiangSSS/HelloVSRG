@@ -26,6 +26,9 @@ public sealed partial class Game : Control
 
     private NotificationCenter _notifications = null!;
 
+    /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
+    public MusicManager Music { get; private set; } = null!;
+
     public override void _Ready()
     {
         Instance = this;
@@ -52,9 +55,36 @@ public sealed partial class Game : Control
         // UI 音效（按钮点击等），走 Sfx 总线
         UiSounds.Init(this);
 
+        // 全局音乐播放器：常驻，跨界面不断
+        Music = new MusicManager();
+        AddChild(Music);
+        Music.Init();
+
         GetWindow().FilesDropped += OnFilesDropped;
 
         ShowMainMenu();
+
+        // 启动播放：随机播放，或继续上次的歌（若有曲库）
+        CallDeferred(nameof(StartLaunchMusic));
+    }
+
+    /// <summary>按设置决定启动时是否/如何播放音乐。</summary>
+    private void StartLaunchMusic()
+    {
+        // 扫描一次曲库灌给音乐管理器（随机/顺序播放需要）
+        var library = ChartLibrary.Scan();
+        Music.SetLibrary(library);
+
+        if (Settings.PlayOnLaunch == Settings.PlayOnLaunchMode.Random)
+        {
+            if (!Music.PlayRandom() && library.Count > 0) Music.Play(library[0], -1);
+        }
+        else
+        {
+            // 继续上次；没有记录则随机一封
+            if (!Music.ResumeLast() && library.Count > 0)
+                Music.PlayRandom();
+        }
     }
 
     public override void _ExitTree()
@@ -72,6 +102,18 @@ public sealed partial class Game : Control
     /// <summary>切换界面；pushHistory = true 时把当前页记进返回栈。</summary>
     private Screen Swap(Screen next, bool pushHistory = false)
     {
+        // 音乐与界面切换协调：
+        // - 进游玩界面：停掉选歌音乐（游玩自己有音轨）
+        // - 离开选歌界面：全局播放关闭则暂停（记住进度），开启则继续放
+        if (next is PlayScreen)
+        {
+            Music?.Stop();
+        }
+        else if (_current is SongSelectScreen && next is not SongSelectScreen && next is not PlayScreen)
+        {
+            if (!Settings.GlobalPlayback) Music?.Pause();
+        }
+
         if (_current != null)
         {
             if (pushHistory) _history.Add(_current.GetType());

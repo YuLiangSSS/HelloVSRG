@@ -78,6 +78,38 @@ public static class Settings
     /// <summary>自动回放是否从选歌界面的预览进度开始（false = 从头开始）。</summary>
     private static bool _autoplayFromPreview = true;
 
+    /// <summary>启动时的音乐播放模式。</summary>
+    public enum PlayOnLaunchMode
+    {
+        /// <summary>继续播放上次的歌（含上次进度）。</summary>
+        ResumeLast,
+        /// <summary>随机播放一首。</summary>
+        Random,
+    }
+
+    /// <summary>歌曲播放完毕后的行为。</summary>
+    public enum PlayEndMode
+    {
+        /// <summary>单曲循环：重复当前这首。</summary>
+        LoopOne,
+        /// <summary>随机播放：随机换一首。</summary>
+        Shuffle,
+        /// <summary>顺序循环：按曲库顺序播下一首，到底回到第一首。</summary>
+        Sequential,
+    }
+
+    private static PlayOnLaunchMode _playOnLaunch = PlayOnLaunchMode.ResumeLast;
+    private static PlayEndMode _playEnd = PlayEndMode.Sequential;
+
+    /// <summary>选歌界面以外的界面是否继续播放音乐。</summary>
+    private static bool _globalPlayback;
+
+    /// <summary>上次播放的歌曲文件夹路径（用于启动续播）。</summary>
+    private static string _lastSongFolder = "";
+
+    /// <summary>上次播放的歌曲进度（毫秒，用于启动续播）。</summary>
+    private static double _lastSongPosMs;
+
     /// <summary>每个谱面的偏移，key = 谱面绝对路径。</summary>
     private static readonly Dictionary<string, double> ChartOffsets = new(StringComparer.OrdinalIgnoreCase);
 
@@ -95,6 +127,19 @@ public static class Settings
 
     /// <summary>自动回放是否接着选歌界面的预览进度开始。</summary>
     public static bool AutoplayFromPreview => _autoplayFromPreview;
+
+    public static PlayOnLaunchMode PlayOnLaunch => _playOnLaunch;
+
+    public static PlayEndMode PlayEnd => _playEnd;
+
+    /// <summary>选歌以外的界面是否继续播放音乐。</summary>
+    public static bool GlobalPlayback => _globalPlayback;
+
+    /// <summary>上次播放的歌曲文件夹（空串表示无）。</summary>
+    public static string LastSongFolder => _lastSongFolder;
+
+    /// <summary>上次播放进度（毫秒）。</summary>
+    public static double LastSongPosMs => _lastSongPosMs;
 
     /// <summary>当前皮肤 Id，空串表示内置默认皮肤。</summary>
     public static string SkinId => _skinId;
@@ -209,6 +254,13 @@ public static class Settings
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _autoplayFromPreview = (bool)config.GetValue(Section, "autoplay_from_preview", true);
+        int launchMode = (int)config.GetValue(Section, "play_on_launch", (int)PlayOnLaunchMode.ResumeLast);
+        _playOnLaunch = launchMode is >= 0 and <= 1 ? (PlayOnLaunchMode)launchMode : PlayOnLaunchMode.ResumeLast;
+        int endMode = (int)config.GetValue(Section, "play_end", (int)PlayEndMode.Sequential);
+        _playEnd = endMode is >= 0 and <= 2 ? (PlayEndMode)endMode : PlayEndMode.Sequential;
+        _globalPlayback = (bool)config.GetValue(Section, "global_playback", false);
+        _lastSongFolder = (string)config.GetValue(Section, "last_song_folder", "");
+        _lastSongPosMs = Math.Max(0, (double)config.GetValue(Section, "last_song_pos_ms", 0.0));
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
@@ -274,6 +326,11 @@ public static class Settings
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _autoplayFromPreview = true;
+        _playOnLaunch = PlayOnLaunchMode.ResumeLast;
+        _playEnd = PlayEndMode.Sequential;
+        _globalPlayback = false;
+        _lastSongFolder = "";
+        _lastSongPosMs = 0;
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
@@ -304,6 +361,11 @@ public static class Settings
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
         config.SetValue(Section, "autoplay_from_preview", _autoplayFromPreview);
+        config.SetValue(Section, "play_on_launch", (int)_playOnLaunch);
+        config.SetValue(Section, "play_end", (int)_playEnd);
+        config.SetValue(Section, "global_playback", _globalPlayback);
+        config.SetValue(Section, "last_song_folder", _lastSongFolder);
+        config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);
@@ -464,6 +526,35 @@ public static class Settings
         _autoplayFromPreview = enabled;
         MarkModified();
         Save();
+    }
+
+    public static void SetPlayOnLaunch(PlayOnLaunchMode mode)
+    {
+        _playOnLaunch = mode;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetPlayEnd(PlayEndMode mode)
+    {
+        _playEnd = mode;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetGlobalPlayback(bool enabled)
+    {
+        _globalPlayback = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>记录上次播放的歌曲与进度（供启动续播）。高频调用，标脏但不每次落盘。</summary>
+    public static void SetLastSong(string folder, double posMs)
+    {
+        _lastSongFolder = folder ?? "";
+        _lastSongPosMs = Math.Max(0, posMs);
+        MarkModified();
     }
 
     /// <summary>设置搜索延迟秒数（0~1）。</summary>

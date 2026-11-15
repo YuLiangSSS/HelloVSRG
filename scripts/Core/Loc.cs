@@ -330,6 +330,18 @@ public static class Loc
         ["settings.autoplayStartNote"] = ("选歌界面点「自动回放」时，从这个位置开始播放。回放界面底部还有可拖动进度条随时跳转。",
             "When you hit Autoplay in song select, playback starts from here. A draggable seek bar at the bottom lets you jump anytime during replay."),
 
+        ["settings.musicSection"] = ("音乐播放", "Music Playback"),
+        ["settings.launchModeLabel"] = ("启动时", "On Launch"),
+        ["settings.launchResume"] = ("继续播放上次的歌", "Resume last song"),
+        ["settings.launchRandom"] = ("随机播放", "Shuffle"),
+        ["settings.playEndLabel"] = ("一首播完后", "When a song ends"),
+        ["settings.playEndLoopOne"] = ("单曲循环", "Repeat one"),
+        ["settings.playEndShuffle"] = ("随机播放", "Shuffle"),
+        ["settings.playEndSequential"] = ("顺序循环", "Sequential"),
+        ["settings.globalPlayback"] = ("在选歌界面以外的界面也继续播放音乐", "Keep playing music outside song select"),
+        ["settings.musicNote"] = ("这些设置控制选歌音乐的播放：启动时放哪首、一首放完怎么接、离开选歌界面后是否继续放。",
+            "These control song-select music: what plays on launch, what happens when a song ends, and whether music keeps playing after leaving song select."),
+
         // 歌曲文件夹系统
         ["folders.title"] = ("歌曲文件夹", "Song Folders"),
         ["folders.add"] = ("添加文件夹", "Add Folder"),

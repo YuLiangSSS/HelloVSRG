@@ -55,9 +55,10 @@ public sealed partial class SongSelectScreen : Screen
 
     private SongSet? _song;
 
-    private AudioStreamPlayer? _preview;
-    private string _previewKey = "";
     private double _previewTimer;
+
+    /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
+    private static string _lastSelectedFolder = "";
 
     private static readonly Vector2 JacketSize = new(168, 168);
 
@@ -368,7 +369,7 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>当前预览播放到的位置（毫秒），供自动回放接续。</summary>
-    private double PreviewTimeMs => _preview?.GetPlaybackPosition() * 1000.0 ?? 0;
+    private double PreviewTimeMs => Game.Instance?.Music?.PositionMs ?? 0;
 
     /// <summary>打开游戏所在文件夹，方便玩家查看 Mapset 与 Skin。</summary>
     private void OnOpenFolderPressed()
@@ -729,7 +730,10 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
+        // 恢复选中：优先保持当前 _song，其次找上次选中的歌曲文件夹，最后回到第一首
         int index = previous != null ? _visible.IndexOf(previous) : -1;
+        if (index < 0 && _lastSelectedFolder.Length > 0)
+            index = _visible.FindIndex(s => string.Equals(s.FolderPath, _lastSelectedFolder, StringComparison.OrdinalIgnoreCase));
         if (index < 0) index = 0;
         SelectSong(index);
     }
@@ -770,6 +774,7 @@ public sealed partial class SongSelectScreen : Screen
         if (index < 0 || index >= _visible.Count) return;
 
         _song = _visible[index];
+        _lastSelectedFolder = _song.FolderPath;
 
         int itemIndex = VisibleToItemIndex(index);
         if (itemIndex >= 0)
@@ -826,40 +831,46 @@ public sealed partial class SongSelectScreen : Screen
         Game.Instance?.ShowSettings();
     }
 
-    // ---------- 预览播放 ----------
+    // ---------- 预览播放（交给全局 MusicManager，跨界面不断） ----------
 
     private void StartPreview()
     {
-        StopPreview();
         if (_song == null || _song.Charts.Count == 0) return;
+
+        var music = Game.Instance?.Music;
+        if (music == null) return;
+
+        // 曲库灌给音乐管理器，供随机/顺序播放使用
+        music.SetLibrary(_songs);
 
         var chart = _song.Charts[0];
         if (chart.AudioPath.Length == 0) return;
 
-        if (_preview == null)
+        // 如果正是上次暂停的同一首歌，从暂停处继续；否则按谱面预览时间从头放
+        bool samePaused = music.CurrentSong != null
+            && string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase)
+            && !music.IsPlaying;
+
+        if (samePaused)
         {
-            _preview = new AudioStreamPlayer { VolumeDb = -10f };
-            AddChild(_preview);
+            music.ResumeIfPaused();
+        }
+        else
+        {
+            music.Play(_song, -1);
         }
 
-        if (_previewKey != chart.AudioPath)
-        {
-            _previewKey = chart.AudioPath;
-            _preview.Stream = ChartLibrary.LoadAudio(chart.AudioPath);
-        }
-
-        if (_preview.Stream == null) return;
-
-        _previewDuration = _preview.Stream.GetLength();
-
-        double start = chart.PreviewTime > 0 ? chart.PreviewTime / 1000.0 : 0.0;
-        _preview.Play((float)start);
+        _previewDuration = music.Duration;
         _previewTimer = 0;
-
+        _previewBar.DragEnded -= OnPreviewBarDrag;
         _previewBar.DragEnded += OnPreviewBarDrag;
     }
 
-    private void StopPreview() => _preview?.Stop();
+    /// <summary>只把拖动状态复位；真正的停/暂停由界面切换或全局设置决定。</summary>
+    private void StopPreview()
+    {
+        _previewDragging = false;
+    }
 
     public override void _Process(double delta)
     {
@@ -873,34 +884,35 @@ public sealed partial class SongSelectScreen : Screen
         // 后台筛选结果回收（主线程）
         _filter?.Poll();
 
-        if (_preview == null || !_preview.Playing) return;
+        var music = Game.Instance?.Music;
+        if (music == null || !music.IsPlaying) return;
+
+        // 只处理「正在显示的那首歌」的进度同步；全局在别的界面放歌时不干扰
+        if (_song == null || music.CurrentSong == null
+            || !string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase))
+            return;
 
         _previewTimer += delta;
 
-        // 进度条与时间显示
-        double pos = _preview.GetPlaybackPosition();
+        double pos = music.PositionMs;
         if (_previewDragging)
         {
-            // 拖动中：把进度条位置 seek 到预览
             double target = _previewBar.Value;
-            _preview.Seek((float)(target / 100.0 * _previewDuration));
+            music.Seek(target / 100.0 * _previewDuration * 1000.0);
             UpdatePreviewTimeLabel();
             return;
         }
 
         if (_previewDuration > 1)
         {
-            _previewBar.SetValueSilent(pos / _previewDuration * 100.0);
+            _previewBar.SetValueSilent(pos / (_previewDuration * 1000.0) * 100.0);
             UpdatePreviewTimeLabel();
         }
-
-        // 预览限制 60 秒（拖进度条可以跳到任意位置看）
-        if (_previewTimer > 60.0) _preview.Stop();
     }
 
     private void UpdatePreviewTimeLabel()
     {
-        double pos = _preview?.GetPlaybackPosition() ?? 0;
+        double pos = (Game.Instance?.Music?.PositionMs ?? 0) / 1000.0;
         _previewTime.Text = $"{(int)(pos / 60)}:{pos % 60:00.0}";
     }
 
@@ -913,7 +925,6 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _ExitTree()
     {
-        StopPreview();
         _filter?.Dispose();
         base._ExitTree();
     }
