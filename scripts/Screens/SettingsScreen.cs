@@ -535,6 +535,25 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 自动回放 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.autoplaySection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var autoplayOption = Ui.MakeOption();
+        Ui.FillOption(autoplayOption,
+            Ui.T("settings.autoplayFromPreview"),
+            Ui.T("settings.autoplayFromHead"));
+        autoplayOption.Selected = Settings.AutoplayFromPreview ? 0 : 1;
+        autoplayOption.ItemSelected += index =>
+            Settings.SetAutoplayFromPreview(index == 0);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.autoplayStartLabel"), autoplayOption));
+
+        var autoplayNote = Ui.MakeLabel(Ui.T("settings.autoplayStartNote"), 14, TextDim);
+        autoplayNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(autoplayNote);
+
+        box.AddChild(Ui.Spacer(10));
+
         // ---- 界面操作 ----
         box.AddChild(Ui.MakeLabel(Ui.T("settings.uiSection"), 21, Accent));
         box.AddChild(Ui.Spacer(4));

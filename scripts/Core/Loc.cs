@@ -323,6 +323,13 @@ public static class Loc
         ["settings.searchDelayNote"] = ("输入停止 {0} 秒后才刷新列表。0 表示每次输入立即刷新。",
             "The list refreshes {0}s after you stop typing. 0 means refresh on every keystroke."),
 
+        ["settings.autoplaySection"] = ("自动回放", "Autoplay"),
+        ["settings.autoplayStartLabel"] = ("回放起点", "Replay Start"),
+        ["settings.autoplayFromPreview"] = ("接着选歌界面的预览进度开始", "Start from song-select preview position"),
+        ["settings.autoplayFromHead"] = ("从头开始", "Start from the beginning"),
+        ["settings.autoplayStartNote"] = ("选歌界面点「自动回放」时，从这个位置开始播放。回放界面底部还有可拖动进度条随时跳转。",
+            "When you hit Autoplay in song select, playback starts from here. A draggable seek bar at the bottom lets you jump anytime during replay."),
+
         // 歌曲文件夹系统
         ["folders.title"] = ("歌曲文件夹", "Song Folders"),
         ["folders.add"] = ("添加文件夹", "Add Folder"),

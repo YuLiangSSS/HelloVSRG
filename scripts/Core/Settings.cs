@@ -75,6 +75,9 @@ public static class Settings
     /// <summary>游玩中按偏移快捷键时，是否同时改全局偏移。</summary>
     private static bool _offsetAffectsGlobal;
 
+    /// <summary>自动回放是否从选歌界面的预览进度开始（false = 从头开始）。</summary>
+    private static bool _autoplayFromPreview = true;
+
     /// <summary>每个谱面的偏移，key = 谱面绝对路径。</summary>
     private static readonly Dictionary<string, double> ChartOffsets = new(StringComparer.OrdinalIgnoreCase);
 
@@ -89,6 +92,9 @@ public static class Settings
     public static double GlobalOffsetMs => _globalOffsetMs;
 
     public static bool OffsetAffectsGlobal => _offsetAffectsGlobal;
+
+    /// <summary>自动回放是否接着选歌界面的预览进度开始。</summary>
+    public static bool AutoplayFromPreview => _autoplayFromPreview;
 
     /// <summary>当前皮肤 Id，空串表示内置默认皮肤。</summary>
     public static string SkinId => _skinId;
@@ -202,6 +208,7 @@ public static class Settings
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
+        _autoplayFromPreview = (bool)config.GetValue(Section, "autoplay_from_preview", true);
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
@@ -266,6 +273,7 @@ public static class Settings
         _scrollMs = 700;
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
+        _autoplayFromPreview = true;
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
@@ -295,6 +303,7 @@ public static class Settings
         config.SetValue(Section, "scroll_ms", _scrollMs);
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
+        config.SetValue(Section, "autoplay_from_preview", _autoplayFromPreview);
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);
@@ -445,6 +454,14 @@ public static class Settings
     public static void SetSearchDelayEnabled(bool enabled)
     {
         _searchDelayEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置自动回放是否接着选歌界面的预览进度开始。</summary>
+    public static void SetAutoplayFromPreview(bool enabled)
+    {
+        _autoplayFromPreview = enabled;
         MarkModified();
         Save();
     }

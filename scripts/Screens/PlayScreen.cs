@@ -99,6 +99,12 @@ public sealed partial class PlayScreen : Screen
     private Control _pauseRoot = null!;
     private ResultPanel? _result;
 
+    /// <summary>回放进度条（仅自动回放时创建）。</summary>
+    private SeekBar? _seekBar;
+
+    /// <summary>回放进度条拖动中（拖动时不自动推进，方便定位）。</summary>
+    private bool _seekDragging;
+
     private double _judgeTimer;
     private double _judgeHold;
     private int _lastJudge;
@@ -223,6 +229,12 @@ public sealed partial class PlayScreen : Screen
         UpdateHud();
         _readyLabel.Text = Ui.T("play.ready");
 
+        // 回放模式不需要「准备…」：直接隐藏，避免底部出现多余的白字
+        if (_autoplay != null) _readyLabel.Visible = false;
+
+        // 回放进度条：仅在自动回放时出现，放在画面最下方，可点击/拖动跳转
+        if (_autoplay != null) BuildSeekBar();
+
         // 缓存按键名与皮肤尺寸，避免每帧计算
         _area.RefreshKeyLabels();
         _area.RefreshSkinMetrics();
@@ -273,8 +285,8 @@ public sealed partial class PlayScreen : Screen
             -HudConfig.ScaleX(this, config.AccRight) - 320,
             HudConfig.ScaleY(this, config.ScorePos));
 
-        // 「准备…」
-        _readyLabel.Visible = config.ShowReady;
+        // 「准备…」（回放模式永远不显示）
+        _readyLabel.Visible = config.ShowReady && _autoplay == null;
 
         _hud?.QueueRedraw();
     }
@@ -388,6 +400,92 @@ public sealed partial class PlayScreen : Screen
             $"{Ui.T("toast.offsetGlobal")} {Settings.GlobalOffsetMs:+0;-0;0} ms";
     }
 
+    // ---------- 回放进度条 ----------
+
+    /// <summary>在画面最下方创建一条可点击/拖动的回放进度条。</summary>
+    private void BuildSeekBar()
+    {
+        _seekBar = new SeekBar { MouseFilter = MouseFilterEnum.Stop };
+        _seekBar.SetAnchorsPreset(LayoutPreset.BottomWide);
+        _seekBar.OffsetLeft = 0;
+        _seekBar.OffsetRight = 0;
+        _seekBar.OffsetTop = -44;
+        _seekBar.OffsetBottom = -8;
+        AddChild(_seekBar);
+
+        // 点击/拖动：立刻跳到对应时间
+        _seekBar.SeekRequested += OnSeekBarSeek;
+        _seekBar.DragToggled += dragging => _seekDragging = dragging;
+
+        _seekBar.Configure(TotalSongMs());
+    }
+
+    /// <summary>谱面总时长（毫秒），至少 1 毫秒避免除零。</summary>
+    private double TotalSongMs()
+    {
+        double last = 0;
+        foreach (var n in _notes) last = Math.Max(last, n.EndTime);
+        return Math.Max(1, last);
+    }
+
+    /// <summary>进度条请求跳转到指定比例（0~1）。</summary>
+    private void OnSeekBarSeek(double ratio)
+    {
+        if (_autoplay == null) return;
+        SeekAutoplay(ratio * TotalSongMs());
+    }
+
+    /// <summary>
+    /// 跳转自动回放到指定时间。会重建判定统计、重置可视音符列表，
+    /// 处于中间的长条会被重建为「正在按住」，避免回滚断条。
+    /// </summary>
+    private void SeekAutoplay(double targetMs)
+    {
+        if (_autoplay == null) return;
+
+        double total = TotalSongMs();
+        targetMs = Math.Clamp(targetMs, 0, total);
+
+        // Autoplay 内部会从头重放统计，保证分数/连击/准确率/各档计数一致
+        _autoplay.Seek(targetMs);
+        _songTime = _autoplay.Time;
+
+        // 重置可视音符列表：清空后按新时间重新填充窗口
+        _visual.Clear();
+        _nextIndex = 0;
+        UpdateAutoplayVisual();
+
+        // 音频跳到目标时间（避免和旧位置错位）
+        if (_audio.Stream != null)
+        {
+            float sec = (float)(targetMs / 1000.0);
+            if (Math.Abs(_audio.GetPlaybackPosition() - sec) > 0.05)
+            {
+                _audio.Seek(sec);
+                if (!_audio.Playing) _audio.Play();
+            }
+        }
+
+        // 允许从歌曲尾部往回跳后继续播放（结算面板若已弹出则移除）
+        _finished = false;
+        if (_result != null)
+        {
+            _result.QueueFree();
+            _result = null;
+        }
+
+        // 同步 HUD 状态
+        _judgeCounts = _autoplay.JudgeCounts;
+        _combo = _autoplay.Combo;
+        _score = _autoplay.Score;
+        _accuracySum = _autoplay.Accuracy;
+        _accuracyCount = 1;
+
+        UpdateHud();
+        _area.QueueRedraw();
+        _seekBar?.SetRatioSilent(total <= 0 ? 0 : targetMs / total);
+    }
+
     // ---------- 生命周期 ----------
 
     public override void _ExitTree()
@@ -403,22 +501,27 @@ public sealed partial class PlayScreen : Screen
         if (_autoplay != null)
         {
             // 回放模式：时间由 Autoplay 驱动，判定由 Autoplay 按判定集计算
-            _autoplay.Advance(delta);
-            _songTime = _autoplay.Time;
-            SyncAudioToAutoplay();
-            UpdateAutoplayVisual();
-            _judgeCounts = _autoplay.JudgeCounts;
-            _combo = _autoplay.Combo;
-            _score = _autoplay.Score;
-            _accuracySum = _autoplay.Accuracy;
-            _accuracyCount = 1;
+            if (!_seekDragging)
+            {
+                _autoplay.Advance(delta);
+                _songTime = _autoplay.Time;
+                SyncAudioToAutoplay();
+                UpdateAutoplayVisual();
+                _judgeCounts = _autoplay.JudgeCounts;
+                _combo = _autoplay.Combo;
+                _score = _autoplay.Score;
+                _accuracySum = _autoplay.Accuracy;
+                _accuracyCount = 1;
+                _maxCombo = _autoplay.MaxCombo;
 
-            UpdateJudgeLabel(delta);
-            UpdateHud();
-            _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
-            _area.QueueRedraw();
+                UpdateJudgeLabel(delta);
+                UpdateHud();
+                _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
+                _area.QueueRedraw();
+                _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
 
-            if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
+                if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
+            }
             return;
         }
 
@@ -1869,6 +1972,126 @@ public sealed partial class PlayScreen : Screen
 
             var src = new Rect2(0, srcTop, texW, srcHeight);
             DrawTextureRectRegion(texture.Texture, rect, src, new Color(1, 1, 1, alpha));
+        }
+    }
+
+    // ---------- 回放进度条控件 ----------
+
+    /// <summary>
+    /// 回放进度条：底部一条细进度轨，可点击跳转、拖动定位。
+    /// 自绘，避免 Godot 默认主题在暗色下不可控。
+    /// </summary>
+    private sealed partial class SeekBar : Control
+    {
+        /// <summary>点击/拖动到某比例（0~1）时触发。</summary>
+        public event Action<double>? SeekRequested;
+
+        /// <summary>开始/结束拖动时触发（拖动中 = true）。</summary>
+        public event Action<bool>? DragToggled;
+
+        private double _totalMs = 1;
+        private double _ratio;
+        private bool _dragging;
+        private bool _hover;
+
+        public SeekBar()
+        {
+            FocusMode = FocusModeEnum.None;
+        }
+
+        public void Configure(double totalMs)
+        {
+            _totalMs = Math.Max(1, totalMs);
+            QueueRedraw();
+        }
+
+        /// <summary>只更新显示比例，不触发跳转。</summary>
+        public void SetRatioSilent(double ratio)
+        {
+            if (_dragging) return;
+            double clamped = Math.Clamp(ratio, 0, 1);
+            if (Math.Abs(clamped - _ratio) < 0.0005) return;
+            _ratio = clamped;
+            QueueRedraw();
+        }
+
+        private const float TrackHeight = 6;
+
+        private float TrackLeft => 40;
+        private float TrackRight => Size.X - 40;
+        private float TrackY => Size.Y * 0.5f;
+
+        private float HandleX => Mathf.Lerp(TrackLeft, TrackRight, (float)_ratio);
+
+        public override void _GuiInput(InputEvent @event)
+        {
+            if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+            {
+                if (mb.Pressed)
+                {
+                    _dragging = true;
+                    DragToggled?.Invoke(true);
+                    ApplyFromX(mb.Position.X);
+                    AcceptEvent();
+                }
+                else
+                {
+                    _dragging = false;
+                    DragToggled?.Invoke(false);
+                    AcceptEvent();
+                }
+                return;
+            }
+
+            if (@event is InputEventMouseMotion mm)
+            {
+                if (_dragging) ApplyFromX(mm.Position.X);
+                else
+                {
+                    bool hover = Math.Abs(mm.Position.Y - TrackY) < 20;
+                    if (hover != _hover) { _hover = hover; QueueRedraw(); }
+                }
+            }
+        }
+
+        public override void _Notification(int what)
+        {
+            if (what == NotificationMouseExit)
+            {
+                _hover = false;
+                QueueRedraw();
+            }
+        }
+
+        private void ApplyFromX(float x)
+        {
+            float span = Mathf.Max(1, TrackRight - TrackLeft);
+            double ratio = Mathf.Clamp((x - TrackLeft) / span, 0, 1);
+            _ratio = ratio;
+            QueueRedraw();
+            SeekRequested?.Invoke(ratio);
+        }
+
+        public override void _Draw()
+        {
+            float y = TrackY;
+            float left = Mathf.Min(TrackLeft, TrackRight);
+            float right = Mathf.Max(TrackLeft, TrackRight);
+            if (right - left < 4) return;
+
+            // 轨道底
+            DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight),
+                new Color(1, 1, 1, 0.14f));
+
+            // 已播放部分
+            float gx = HandleX;
+            if (gx > left)
+                DrawRect(new Rect2(left, y - TrackHeight / 2, gx - left, TrackHeight),
+                    new Color(Ui.Accent.R, Ui.Accent.G, Ui.Accent.B, 0.85f));
+
+            // 手柄
+            float radius = _hover || _dragging ? 10f : 8f;
+            DrawCircle(new Vector2(gx, y), radius, _hover || _dragging ? Colors.White : Ui.Accent);
         }
     }
 }

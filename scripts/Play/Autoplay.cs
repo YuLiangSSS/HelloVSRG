@@ -88,22 +88,70 @@ public sealed class Autoplay
         }
     }
 
-    /// <summary>跳转到指定时间（毫秒）。会跳过区间内的音符（判为跳过，不产生判定）。</summary>
+    /// <summary>
+    /// 跳转到指定时间（毫秒）。从零开始按顺序重放 [0, Time] 区间的判定，
+    /// 保证跳转后的分数/连击/准确率/各档计数与「从头一路播过来」完全一致，
+    /// 回滚时长条也不会被误判为断开——处于中间的长条会被重建为「正在按住」。
+    /// </summary>
     public void Seek(double timeMs)
     {
         Time = Math.Max(0, timeMs);
 
-        // 重建状态：所有音符按时间位置重置
+        // 1. 清空所有累计统计，准备从头重放
+        Array.Clear(JudgeCounts, 0, JudgeCounts.Length);
+        Errors.Clear();
+        LastJudge = -1;
+        Combo = 0;
+        _maxCombo = 0;
+        Score = 0;
+        Accuracy = 1.0;
+        _accSum = 0;
+        _accCount = 0;
+        // 2. 重置每颗音符的状态，再从头重放一遍到 Time 为止。
+        //    这里把所有音符都遍历一遍（不靠 _cursor 提前跳出），
+        //    避免被「正在按住的长条」卡住而漏算其后的重叠音符。
+        _held.AsSpan().Fill(false);
         foreach (var s in _states)
         {
-            s.HeadJudged = s.Data.Time < Time;
-            s.TailJudged = s.Data.EndTime < Time;
-            s.Done = s.TailJudged || (!s.Data.IsHold && s.HeadJudged);
+            s.HeadJudged = false;
+            s.TailJudged = false;
             s.Holding = false;
+            s.Done = false;
         }
 
-        _held.AsSpan().Fill(false);
-        Errors.Clear();
+        int firstUnfinished = _states.Count;
+        for (int i = 0; i < _states.Count; i++)
+        {
+            var s = _states[i];
+            if (s.Data.Time > Time) { if (firstUnfinished == _states.Count) firstUnfinished = i; break; }
+
+            // 头已到：判定
+            s.HeadJudged = true;
+            RegisterJudge(0, 0);
+
+            if (!s.Data.IsHold)
+            {
+                s.Done = true;
+                continue;
+            }
+
+            if (s.Data.EndTime <= Time)
+            {
+                // 长条尾也越过：结算尾巴
+                s.TailJudged = true;
+                RegisterJudge(0, 0);
+                s.Done = true;
+                continue;
+            }
+
+            // 长条正被按住：保持 holding（回滚不断条），并把光标停在这颗上，
+            // 让 Advance 之后继续推进它的尾巴。
+            s.Holding = true;
+            _held[s.Data.Column] = true;
+            if (i < firstUnfinished) firstUnfinished = i;
+        }
+
+        _cursor = firstUnfinished;
     }
 
     /// <summary>推进回放。delta 为真实秒数。</summary>
@@ -118,6 +166,9 @@ public sealed class Autoplay
         while (_cursor < _states.Count)
         {
             var s = _states[_cursor];
+
+            // 已结算完的音符（跳转重放时可能提前结算过重叠音符）直接跳过
+            if (s.Done) { _cursor++; continue; }
 
             // 头：时间到了就"按下"
             if (!s.HeadJudged && s.Data.Time <= target)
