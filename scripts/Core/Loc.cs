@@ -275,14 +275,20 @@ public static class Loc
 
         // 全谱预览
         ["preview.open"] = ("全谱预览", "Chart Preview"),
-        ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · {3} · 缩放 {4}%/秒",
-            "{0} notes · {1} holds · {2}K · {3} · {4}%/s"),
+        ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · 时长 {3}",
+            "{0} notes · {1} holds · {2}K · {3} long"),
         ["preview.hint"] = ("滚轮缩放 · 拖动平移 · Esc 返回", "Wheel to zoom · Drag to pan · Esc to go back"),
+        ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
+            "Whole chart folded into columns · top→bottom is time · Esc to go back"),
 
         // 轨道配色
         ["colors.title"] = ("轨道配色", "Track Colors"),
         ["colors.slots"] = ("{0}K 的各列", "{0}K columns"),
         ["colors.slotLabel"] = ("第 {0} 列", "Lane {0}"),
+        ["colors.editTarget"] = ("编辑对象", "Editing"),
+        ["colors.targetNote"] = ("普通 note", "Note"),
+        ["colors.targetBody"] = ("长条身体", "Hold Body"),
+        ["colors.holdCap"] = ("长条绘制面尾 note", "Draw hold head note"),
         ["colors.applyHex"] = ("应用", "Apply"),
         ["colors.hexNote"] = ("直接粘贴十六进制颜色即可，# 会自动去掉。支持 RGB / RRGGBB / RRGGBBAA。",
             "Paste a hex color directly — a leading # is stripped. RGB / RRGGBB / RRGGBBAA supported."),

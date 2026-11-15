@@ -9,35 +9,27 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 全谱预览覆盖页：把整首谱面的所有轨道一次性画成缩略图，
-/// 用来一眼看清谱面密度分布（对齐 osu!/Rizu 的谱面预览）。
+/// 全谱预览覆盖页：把整首谱面「折叠」成左右多列的缩略图。
 ///
-/// 交互：滚轮缩放、拖动平移、点击关闭。
+/// 布局思路（对齐 Rizu/DJMAX 那种一屏看完整首的谱面预览）：
+/// - 整个时间轴被切成 <c>列数</c> 个时间片，从左到右排成一列列；
+/// - 每一列内部，纵向 = 该时间片内的时间（上早下晚），横向 = 该时间片内的各 key 轨道；
+/// - 音符画成小色块，长条画成竖向色条（跨片的会长条自动延伸到下一列）。
+/// 这样不用滚动就能一眼看全谱面的密度与分布。
 /// </summary>
 public sealed partial class ChartPreviewScreen : Screen
 {
-
-    /// <summary>有自定义返回回调就用它，否则走导航栈。</summary>
     protected override void Back()
     {
         if (OnBack != null) { OnBack(); return; }
         base.Back();
     }
+
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
 
-    /// <summary>每秒对应多少像素高度（缩放）。</summary>
-    private float _pixelsPerSecond = 260f;
-
-    /// <summary>垂直滚动偏移（像素）。</summary>
-    private float _scrollY;
-
     private Label _infoLabel = null!;
     private Control _canvas = null!;
-
-    private bool _dragging;
-    private Vector2 _dragStartMouse;
-    private float _dragStartScroll;
 
     public Action? OnBack { get; set; }
 
@@ -49,7 +41,6 @@ public sealed partial class ChartPreviewScreen : Screen
 
     protected override void Build()
     {
-        // 顶栏
         var margin = Ui.MakeScreenMargin();
         AddChild(margin);
 
@@ -77,7 +68,6 @@ public sealed partial class ChartPreviewScreen : Screen
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
         header.AddChild(_infoLabel);
 
-        // 预览画布
         var holder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         holder.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         column.AddChild(holder);
@@ -92,13 +82,12 @@ public sealed partial class ChartPreviewScreen : Screen
 
     private void RefreshInfo()
     {
-        double last = _notes.Length > 0 ? _notes[^1].EndTime : 0;
+        double last = 0;
         int holds = 0;
-        foreach (var n in _notes) if (n.IsHold) holds++;
+        foreach (var n in _notes) { last = Math.Max(last, n.EndTime); if (n.IsHold) holds++; }
 
         _infoLabel.Text = Ui.T("preview.info",
-            _notes.Length, holds, _chart.KeyCount, TimeText(last / 1000.0),
-            $"{_pixelsPerSecond:0}");
+            _notes.Length, holds, _chart.KeyCount, TimeText(last / 1000.0));
     }
 
     private static string TimeText(double seconds)
@@ -118,58 +107,7 @@ public sealed partial class ChartPreviewScreen : Screen
         {
             Back();
             AcceptEvent();
-            return;
         }
-
-        if (@event is InputEventMouseButton mb)
-        {
-            if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed)
-            {
-                Zoom(1.15f, mb.Position);
-                AcceptEvent();
-            }
-            else if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed)
-            {
-                Zoom(1f / 1.15f, mb.Position);
-                AcceptEvent();
-            }
-            else if (mb.ButtonIndex == MouseButton.Left)
-            {
-                _dragging = mb.Pressed;
-                _dragStartMouse = mb.Position;
-                _dragStartScroll = _scrollY;
-                AcceptEvent();
-            }
-            return;
-        }
-
-        if (@event is InputEventMouseMotion mm && _dragging)
-        {
-            _scrollY = _dragStartScroll - (mm.Position.Y - _dragStartMouse.Y);
-            ClampScroll();
-            _canvas.QueueRedraw();
-        }
-    }
-
-    private void Zoom(float factor, Vector2 anchor)
-    {
-        float before = _pixelsPerSecond;
-        _pixelsPerSecond = Mathf.Clamp(_pixelsPerSecond * factor, 8f, 2000f);
-
-        // 以鼠标位置为中心缩放
-        float localY = anchor.Y - _canvas.Position.Y;
-        float focusMs = (localY + _scrollY) / before * 1000f;
-        _scrollY = focusMs / 1000f * _pixelsPerSecond - localY;
-
-        ClampScroll();
-        RefreshInfo();
-        _canvas.QueueRedraw();
-    }
-
-    private void ClampScroll()
-    {
-        float total = (float)(TotalMs() / 1000.0) * _pixelsPerSecond;
-        _scrollY = Mathf.Clamp(_scrollY, -_canvas.Size.Y * 0.2f, Mathf.Max(0, total - _canvas.Size.Y * 0.4f));
     }
 
     // ---------- 绘制 ----------
@@ -187,83 +125,116 @@ public sealed partial class ChartPreviewScreen : Screen
         public override void _Draw()
         {
             var size = Size;
-            if (size.X < 50 || size.Y < 50) return;
+            if (size.X < 80 || size.Y < 80) return;
 
             DrawRect(new Rect2(Vector2.Zero, size), new Color(0.03f, 0.04f, 0.06f, 1f));
 
             int keys = Math.Max(1, _owner._chart.KeyCount);
-
-            // 轨道之间留出明显空隙，让每一列能分开看
-            float padding = size.X * 0.03f;
-            float laneSpan = (size.X - padding * 2) / keys;
-            // 空隙占列宽的 22%（至少 2px，至多 10px）
-            float gap = Mathf.Clamp(laneSpan * 0.22f, 2f, 10f);
-            float noteW = Mathf.Max(1f, laneSpan - gap);
-
-            // 先画轨道底（每列一条竖向色带，列间能看出分隔）
-            for (int i = 0; i < keys; i++)
-            {
-                float x = padding + i * laneSpan + gap * 0.5f;
-                DrawRect(new Rect2(x, 0, noteW, size.Y), new Color(1, 1, 1, 0.04f));
-            }
-
-            // 音符：时间 → Y
-            float pps = _owner._pixelsPerSecond;
-            float scroll = _owner._scrollY;
+            var notes = _owner._notes;
             double totalMs = _owner.TotalMs();
 
-            // 视野内的时间区间（多留一点缓冲）
-            double viewStartMs = scroll / pps * 1000.0;
-            double viewEndMs = (scroll + size.Y) / pps * 1000.0;
+            // 列宽目标 ~ 58px：整个宽度铺满，整首谱面一屏看全，无需滚动
+            const float TargetColWidth = 58f;
+            int columns = Mathf.Clamp(Mathf.RoundToInt(size.X / TargetColWidth), 4, 96);
+            float colW = size.X / columns;
+            double sliceMs = totalMs / columns;
 
-            var notes = _owner._notes;
-            int drawn = 0;
+            const float padY = 6f;
+            float drawH = size.Y - padY * 2;
 
-            foreach (var note in notes)
+            // 每列内部的轨道布局
+            float laneGap = Mathf.Clamp(colW * 0.12f, 1f, 6f);
+            float laneW = (colW - laneGap) / keys;
+            float noteW = Mathf.Max(1.5f, laneW - laneGap);
+            float noteH = Mathf.Clamp(drawH / 240f, 2.5f, 6f);
+
+            bool holdCap = ColumnColors.HoldCap;
+
+            // 逐列绘制
+            for (int c = 0; c < columns; c++)
             {
-                if (note.EndTime < viewStartMs) continue;
-                if (note.Time > viewEndMs) break;   // 已按时间排序，可以提前结束
+                double sliceStart = c * sliceMs;
+                double sliceEnd = (c + 1) * sliceMs;
+                float colX = c * colW;
 
-                float y = (float)(note.Time / 1000.0 * pps - scroll);
-                float x = padding + note.Column * laneSpan + gap * 0.5f;
-                var color = ColumnColors.Get(keys, note.Column);
-
-                if (note.IsHold)
-                {
-                    float endY = (float)(note.EndTime / 1000.0 * pps - scroll);
-                    float top = Math.Min(y, endY);
-                    float height = Math.Max(1.5f, Math.Abs(endY - y));
-
-                    // 长条体：半透明填充（比音符淡，便于区分）
-                    DrawRect(new Rect2(x + noteW * 0.15f, top, noteW * 0.7f, height),
-                        color with { A = 0.35f });
-                    // 头与尾：不透明细条，标出长条边界
-                    DrawRect(new Rect2(x, y - 1.5f, noteW, 3f), color);
-                    DrawRect(new Rect2(x, endY - 1.5f, noteW, 3f), color with { A = 0.9f });
-                }
-                else
-                {
-                    // 音符高度跟着缩放走，但压得更扁一些，避免糊成一片
-                    float h = Mathf.Clamp(pps * 0.006f, 2f, 7f);
-                    DrawRect(new Rect2(x, y - h * 0.5f, noteW, h), color);
-                }
-
-                drawn++;
+                // 列背景（交替微差，便于分辨列边界）
+                float shade = (c % 2 == 0) ? 0.030f : 0.045f;
+                DrawRect(new Rect2(colX, padY, colW - 1, drawH), new Color(1, 1, 1, shade));
             }
 
-            // 底部信息
+            // 音符：逐列扫描。为每列单独遍历（O(列×音符)，一次性静态绘制，可接受）
+            for (int c = 0; c < columns; c++)
+            {
+                double sliceStart = c * sliceMs;
+                double sliceEnd = (c + 1) * sliceMs;
+                float colX = c * colW;
+
+                foreach (var note in notes)
+                {
+                    // 长条：取它与本时间片的重叠段；点按：只在本片的头位置画
+                    double segStart = note.IsHold ? Math.Max(note.Time, sliceStart) : note.Time;
+                    double segEnd = note.IsHold ? Math.Min(note.EndTime, sliceEnd) : note.Time;
+
+                    if (!note.IsHold)
+                    {
+                        if (note.Time < sliceStart || note.Time >= sliceEnd) continue;
+                    }
+                    else
+                    {
+                        // 长条与本片有重叠才画
+                        if (note.EndTime < sliceStart || note.Time > sliceEnd) continue;
+                    }
+
+                    double t = sliceStart;
+                    int lane = Math.Clamp(note.Column, 0, keys - 1);
+                    float x = colX + lane * laneW + laneGap * 0.5f;
+
+                    float Y(double timeMs)
+                        => padY + (float)((timeMs - t) / sliceMs) * drawH;
+
+                    if (note.IsHold)
+                    {
+                        float headY = Y(note.Time);
+                        float tailY = Y(note.EndTime);
+                        float segTop = Y(segStart);
+                        float segBottom = Y(segEnd);
+                        if (segBottom < segTop) (segTop, segBottom) = (segBottom, segTop);
+
+                        // 面尾 note 开启时，身体两端各外扩半个 note 高，
+                        // 使长条色块与同位置的普通 note 上下边缘对齐（头到 note 顶部、尾到 note 底部）
+                        var body = ColumnColors.GetBody(keys, lane);
+                        float bodyTop = segTop - (holdCap ? noteH * 0.5f : 0f);
+                        float bodyBottom = segBottom + (holdCap ? noteH * 0.5f : 0f);
+                        bodyTop = Mathf.Max(padY, bodyTop);
+                        bodyBottom = Mathf.Min(padY + drawH, bodyBottom);
+                        DrawRect(new Rect2(x, bodyTop, noteW, Mathf.Max(1.5f, bodyBottom - bodyTop)), body);
+
+                        // 面尾 note：在头 / 尾所在的那一列各画一个 note 色小方块
+                        if (holdCap)
+                        {
+                            var cap = ColumnColors.Get(keys, lane);
+                            if (note.Time >= sliceStart && note.Time < sliceEnd)
+                                DrawRect(new Rect2(x, headY - noteH * 0.5f, noteW, noteH), cap);
+                            if (note.EndTime >= sliceStart && note.EndTime < sliceEnd)
+                                DrawRect(new Rect2(x, tailY - noteH * 0.5f, noteW, noteH), cap);
+                        }
+                    }
+                    else
+                    {
+                        float center = Y(note.Time);
+                        var color = ColumnColors.Get(keys, lane);
+                        DrawRect(new Rect2(x, center - noteH * 0.5f, noteW, noteH), color);
+                    }
+                }
+            }
+
+            // 底部提示
             var font = GetThemeDefaultFont();
             if (font != null)
             {
-                string hint = Loc.T("preview.hint");
-                DrawString(font, new Vector2(padding, size.Y - 12), hint,
-                    HorizontalAlignment.Left, size.X - padding * 2, 13, new Color(1, 1, 1, 0.35f));
-
-                DrawString(font, new Vector2(size.X - padding - 200, size.Y - 12),
-                    TimeText(viewStartMs / 1000.0),
-                    HorizontalAlignment.Right, 200, 13, new Color(1, 1, 1, 0.45f));
-
-                _ = totalMs;
+                string hint = Loc.T("preview.hintFolded");
+                DrawString(font, new Vector2(8, size.Y - 8), hint,
+                    HorizontalAlignment.Left, size.X - 16, 12, new Color(1, 1, 1, 0.28f));
             }
         }
     }

@@ -8,7 +8,10 @@ using System.Text.Json;
 namespace HelloVSRG.Core;
 
 /// <summary>
-/// 轨道配色。每个键数下每一列可以有独立颜色（含透明度）。
+/// 轨道配色。每个键数下每一列可以分别设置：
+/// - 普通 note 色（点按 / 长条头尾 note 盖帽用）
+/// - 长条身体色（可单独调，默认取 note 色）
+/// 外加一个全局开关：长条是否绘制「面尾 note」（开启时长条身体延伸到与普通 note 顶部对齐）。
 /// 存到皮肤目录 colors.json；没配置的列回退到内置调色板。
 /// </summary>
 public static class ColumnColors
@@ -25,18 +28,37 @@ public static class ColumnColors
         new("ffa8a8"), new("e3f08f"),
     };
 
-    /// <summary>key = "{键数}:{列号}"，value = RGBA hex（如 #5AD1FFFF）。</summary>
+    // 存储键：
+    //   "k:c"        → note 颜色 hex
+    //   "k:c:body"   → 长条身体颜色 hex
+    //   "hold_cap"   → "1"/"0" 长条是否绘制面尾 note
+    //   "note_h"     → 普通 note 高度比例（预览用，可选）
+    private const string BodySuffix = ":body";
+    private const string HoldCapKey = "hold_cap";
+
     private static readonly Dictionary<string, string> Overrides =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>长条是否绘制面尾 note（开启时长条身体到达与它平齐的普通 note 最上方）。</summary>
+    private static bool _holdCap = true;
 
     private static bool _loaded;
 
     private static string KeyOf(int keyCount, int column) => $"{keyCount}:{column}";
+    private static string BodyKeyOf(int keyCount, int column) => $"{keyCount}:{column}{BodySuffix}";
+
+    /// <summary>长条面尾 note 开关（全局）。</summary>
+    public static bool HoldCap
+    {
+        get { EnsureLoaded(); return _holdCap; }
+        set { _holdCap = value; Save(); }
+    }
 
     public static void Load()
     {
         _loaded = true;
         Overrides.Clear();
+        _holdCap = true;
 
         try
         {
@@ -49,7 +71,15 @@ public static class ColumnColors
             var model = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
             if (model == null) return;
 
-            foreach (var pair in model) Overrides[pair.Key] = pair.Value;
+            foreach (var pair in model)
+            {
+                if (string.Equals(pair.Key, HoldCapKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _holdCap = pair.Value != "0";
+                    continue;
+                }
+                Overrides[pair.Key] = pair.Value;
+            }
         }
         catch (Exception e)
         {
@@ -69,8 +99,13 @@ public static class ColumnColors
             var skin = Settings.ResolveSkin();
             if (skin.IsDefault) return;
 
+            var model = new Dictionary<string, string>(Overrides, StringComparer.OrdinalIgnoreCase)
+            {
+                [HoldCapKey] = _holdCap ? "1" : "0",
+            };
+
             string path = Path.Combine(skin.FolderPath, FileName);
-            File.WriteAllText(path, JsonSerializer.Serialize(Overrides,
+            File.WriteAllText(path, JsonSerializer.Serialize(model,
                 new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception e)
@@ -79,7 +114,7 @@ public static class ColumnColors
         }
     }
 
-    /// <summary>取某键数下第 column 列的颜色（自定义优先，否则内置）。</summary>
+    /// <summary>取某键数下第 column 列的普通 note 颜色（自定义优先，否则内置）。</summary>
     public static Color Get(int keyCount, int column)
     {
         EnsureLoaded();
@@ -93,21 +128,50 @@ public static class ColumnColors
         return Builtin[column % Builtin.Length];
     }
 
-    /// <summary>是否已对该列做过自定义。</summary>
+    /// <summary>取长条身体颜色：优先身体色，否则退回普通 note 颜色（略降透明度以便区分）。</summary>
+    public static Color GetBody(int keyCount, int column)
+    {
+        EnsureLoaded();
+
+        if (Overrides.TryGetValue(BodyKeyOf(keyCount, column), out string? hex))
+        {
+            var c = ParseHex(hex);
+            if (c.HasValue) return c.Value;
+        }
+
+        // 没单独配身体色：用 note 色略微压暗，长条仍有辨识度
+        var note = Get(keyCount, column);
+        return note.Darkened(0.15f);
+    }
+
+    /// <summary>是否对某列做过自定义。</summary>
     public static bool IsCustom(int keyCount, int column)
     {
         EnsureLoaded();
-        return Overrides.ContainsKey(KeyOf(keyCount, column));
+        return Overrides.ContainsKey(KeyOf(keyCount, column))
+               || Overrides.ContainsKey(BodyKeyOf(keyCount, column));
     }
 
+    public static bool IsBodyCustom(int keyCount, int column)
+    {
+        EnsureLoaded();
+        return Overrides.ContainsKey(BodyKeyOf(keyCount, column));
+    }
+
+    /// <summary>设置普通 note 颜色。</summary>
     public static void Set(int keyCount, int column, Color color)
         => Overrides[KeyOf(keyCount, column)] = ToHex(color);
 
-    /// <summary>清除某列的覆盖，回到内置色。</summary>
+    /// <summary>设置长条身体颜色。</summary>
+    public static void SetBody(int keyCount, int column, Color color)
+        => Overrides[BodyKeyOf(keyCount, column)] = ToHex(color);
+
+    /// <summary>清除某列的全部覆盖（note 与身体），回到内置色。</summary>
     public static void Clear(int keyCount, int column)
     {
         EnsureLoaded();
         Overrides.Remove(KeyOf(keyCount, column));
+        Overrides.Remove(BodyKeyOf(keyCount, column));
     }
 
     /// <summary>清除某键数的全部覆盖。</summary>
@@ -141,8 +205,6 @@ public static class ColumnColors
         string s = text.Trim().TrimStart('#').Trim();
         if (s.Length == 0) return null;
 
-        // 严格校验：除十六进制字符外的任何字符都算非法
-        // （不能"过滤掉非法字符"再解析，否则 "garbage!" 里恰好有 a/b/e 会被误解析）
         foreach (char c in s)
         {
             if (!Uri.IsHexDigit(c)) return null;
@@ -152,28 +214,28 @@ public static class ColumnColors
         {
             switch (s.Length)
             {
-                case 3: // RGB
+                case 3:
                     return new Color(
                         Convert.ToInt32(new string(s[0], 2), 16) / 255f,
                         Convert.ToInt32(new string(s[1], 2), 16) / 255f,
                         Convert.ToInt32(new string(s[2], 2), 16) / 255f,
                         1f);
 
-                case 4: // RGBA
+                case 4:
                     return new Color(
                         Convert.ToInt32(new string(s[0], 2), 16) / 255f,
                         Convert.ToInt32(new string(s[1], 2), 16) / 255f,
                         Convert.ToInt32(new string(s[2], 2), 16) / 255f,
                         Convert.ToInt32(new string(s[3], 2), 16) / 255f);
 
-                case 6: // RRGGBB
+                case 6:
                     return new Color(
                         Convert.ToInt32(s[..2], 16) / 255f,
                         Convert.ToInt32(s.Substring(2, 2), 16) / 255f,
                         Convert.ToInt32(s.Substring(4, 2), 16) / 255f,
                         1f);
 
-                case 8: // RRGGBBAA
+                case 8:
                     return new Color(
                         Convert.ToInt32(s[..2], 16) / 255f,
                         Convert.ToInt32(s.Substring(2, 2), 16) / 255f,

@@ -27,6 +27,10 @@ public sealed partial class ColorEditorScreen : Screen
     private int _keyMode = 4;
     private int _column;
 
+    /// <summary>当前编辑对象：普通 note 色，还是长条身体色。</summary>
+    private enum EditTarget { Note, Body }
+    private EditTarget _target = EditTarget.Note;
+
     private OptionButton _modeOption = null!;
     private VBoxContainer _slotList = null!;
     private VBoxContainer _picker = null!;
@@ -115,6 +119,38 @@ public sealed partial class ColorEditorScreen : Screen
         var rightColumn = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         rightColumn.AddThemeConstantOverride("separation", 10);
         body.AddChild(rightColumn);
+
+        // 编辑对象：普通 note / 长条身体
+        var targetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        targetRow.AddThemeConstantOverride("separation", 10);
+        var targetLabel = Ui.MakeLabel(Ui.T("colors.editTarget"), 16, Ui.Text);
+        targetLabel.CustomMinimumSize = new Vector2(120, 0);
+        targetLabel.VerticalAlignment = VerticalAlignment.Center;
+        targetRow.AddChild(targetLabel);
+
+        var targetOption = Ui.MakeOption(15);
+        Ui.FillOption(targetOption, Ui.T("colors.targetNote"), Ui.T("colors.targetBody"));
+        targetOption.Selected = 0;
+        targetOption.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        targetOption.CustomMinimumSize = new Vector2(180, 40);
+        targetOption.ItemSelected += index =>
+        {
+            _target = index == 1 ? EditTarget.Body : EditTarget.Note;
+            LoadCurrent();
+        };
+        targetRow.AddChild(targetOption);
+        targetRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        rightColumn.AddChild(targetRow);
+
+        // 长条面尾 note 开关（单独一行，避免挤到右边缘）
+        var capToggle = new CheckBox
+        {
+            Text = Ui.T("colors.holdCap"),
+            ButtonPressed = ColumnColors.HoldCap,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        capToggle.Toggled += on => ColumnColors.HoldCap = on;
+        rightColumn.AddChild(capToggle);
 
         _preview = new ColorSwatch { CustomMinimumSize = new Vector2(0, 64) };
         rightColumn.AddChild(_preview);
@@ -304,7 +340,10 @@ public sealed partial class ColorEditorScreen : Screen
 
     private void Commit()
     {
-        ColumnColors.Set(_keyMode, _column, _current);
+        if (_target == EditTarget.Body)
+            ColumnColors.SetBody(_keyMode, _column, _current);
+        else
+            ColumnColors.Set(_keyMode, _column, _current);
         ColumnColors.Save();
         _preview.Color = _current;
         _preview.QueueRedraw();
@@ -425,7 +464,9 @@ public sealed partial class ColorEditorScreen : Screen
 
     private void LoadCurrent()
     {
-        _current = ColumnColors.Get(_keyMode, _column);
+        _current = _target == EditTarget.Body
+            ? ColumnColors.GetBody(_keyMode, _column)
+            : ColumnColors.Get(_keyMode, _column);
         SyncUi();
         _preview.Color = _current;
         _preview.QueueRedraw();
