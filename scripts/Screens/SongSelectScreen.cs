@@ -105,9 +105,6 @@ public sealed partial class SongSelectScreen : Screen
         // 皮肤编辑（在皮肤下拉框右边）
         actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
 
-        // 自动回放：从当前预览进度开始
-        actions.AddChild(Ui.MakeButton(Ui.T("select.autoplay"), OnAutoplayPressed, 17));
-
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -258,6 +255,16 @@ public sealed partial class SongSelectScreen : Screen
         _previewTime.VerticalAlignment = VerticalAlignment.Center;
         previewRow.AddChild(_previewTime);
 
+        // 预览：打开当前难度的全谱预览（红框位置，在秒数右侧）
+        var previewBtn = Ui.MakeButton(Ui.T("preview.open"), OnOpenPreviewPressed, 15);
+        previewBtn.CustomMinimumSize = new Vector2(0, 36);
+        previewRow.AddChild(previewBtn);
+
+        // 自动回放：从当前预览进度开始看谱面（秒数右侧、预览按钮之后）
+        var autoplayBtn = Ui.MakeButton(Ui.T("select.autoplay"), OnAutoplayPressed, 15);
+        autoplayBtn.CustomMinimumSize = new Vector2(0, 36);
+        previewRow.AddChild(autoplayBtn);
+
         previewRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 谱面设置区（以后加 mod / 倍速都往这里放）
@@ -304,11 +311,6 @@ public sealed partial class SongSelectScreen : Screen
         }, 15);
         resetOffset.CustomMinimumSize = new Vector2(0, 40);
         offsetRow.AddChild(resetOffset);
-
-        // 全谱预览入口
-        var previewBtn = Ui.MakeButton(Ui.T("preview.open"), OnOpenPreviewPressed, 15);
-        previewBtn.CustomMinimumSize = new Vector2(0, 40);
-        offsetRow.AddChild(previewBtn);
 
         // 底部：开始 / 设置 / 返回
         var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 58) };

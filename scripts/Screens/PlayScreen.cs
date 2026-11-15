@@ -406,6 +406,7 @@ public sealed partial class PlayScreen : Screen
             _autoplay.Advance(delta);
             _songTime = _autoplay.Time;
             SyncAudioToAutoplay();
+            UpdateAutoplayVisual();
             _judgeCounts = _autoplay.JudgeCounts;
             _combo = _autoplay.Combo;
             _score = _autoplay.Score;
@@ -510,6 +511,29 @@ public sealed partial class PlayScreen : Screen
         else if (!_audio.Playing)
         {
             _audio.Play();
+        }
+    }
+
+    /// <summary>
+    /// 回放模式的纯视觉音符推进：只负责把音符放进可视区、过了判定线（或长条尾）就移走。
+    /// 判定由 Autoplay 自己计算，这里不碰 Hit/Missed 等交互状态，避免和回放判定打架。
+    /// </summary>
+    private void UpdateAutoplayVisual()
+    {
+        // 进入可视区：时间差小于滚动时长的音符都放进来（可能跨帧一次进多个）
+        while (_nextIndex < _notes.Length && _notes[_nextIndex].Time - _songTime <= _scrollMs)
+        {
+            _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
+            _nextIndex++;
+        }
+
+        // 已越过判定线（长条则尾部也越过）的音符移出可视区
+        for (int i = _visual.Count - 1; i >= 0; i--)
+        {
+            var note = _visual[i];
+            double clearTime = note.Data.IsHold ? note.Data.EndTime : note.Data.Time;
+            if (_songTime > clearTime + _judgeSet.MaxWindow + 120)
+                _visual.RemoveAt(i);
         }
     }
 
