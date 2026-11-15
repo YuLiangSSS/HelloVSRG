@@ -144,7 +144,7 @@ public sealed partial class SkinEditorScreen : Screen
         // 长条缩尾（重点参数）
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.holdTrim"),
-            -1.0, 2.0, 0.05, _tuning.HoldTrim,
+            -1.0, 3.0, 0.01, _tuning.HoldTrim,
             v => { _tuning.HoldTrim = (float)v; ApplyAndPreview(); }));
 
         var note = Ui.MakeLabel(Ui.T("skin.holdTrimNote"), 13, TextDim);

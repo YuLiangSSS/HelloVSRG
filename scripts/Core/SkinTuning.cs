@@ -19,7 +19,7 @@ public sealed class SkinTuning
 {
     public const string FileName = "hellovsrgtuning.json";
 
-    /// <summary>长条缩尾：单位是列宽比例。正值缩短尾巴，负值加长。范围 -1.0 ~ 2.0。</summary>
+    /// <summary>长条缩尾：单位是列宽比例。正值缩短尾巴，负值加长。范围 -1.0 ~ 3.0。</summary>
     public float HoldTrim { get; set; }
 
     /// <summary>列宽整体缩放（相对 skin.ini 的 ColumnWidth）。</summary>

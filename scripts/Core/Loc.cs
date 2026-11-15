@@ -152,7 +152,7 @@ public static class Loc
         ["skin.tailNoImage"] = ("当前皮肤没有面尾贴图（会用面头代替）。", "This skin has no hold tail texture (the head is used instead)."),
         ["skin.tailDiagnostics"] = ("面尾贴图 {0}：上留白 {1}px，下留白 {2}px，内容 {3}x{4}px。",
             "Tail texture {0}: top padding {1}px, bottom padding {2}px, content {3}x{4}px."),
-        ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 2.0。",
+        ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 3.0，可 0.01 微调。",
             "In column-width units: positive shortens the tail, negative lengthens it. Range -1.0 to 2.0."),
         ["skin.columnWidth"] = ("列宽比例", "Column Width"),
         ["skin.columnSpacing"] = ("列间距", "Column Spacing"),
