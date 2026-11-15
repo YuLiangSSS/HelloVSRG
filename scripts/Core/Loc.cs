@@ -409,7 +409,7 @@ public static class Loc
 
         // 游戏内提示
         ["toast.scroll"] = ("滚动速度", "Scroll Speed"),
-        ["toast.offsetChart"] = ("谱面偏移", "Chart Offset"),
+        ["volume.title"] = ("主音量", "Master Volume"),        ["toast.offsetChart"] = ("谱面偏移", "Chart Offset"),
         ["toast.offsetGlobal"] = ("全局偏移", "Global Offset"),
         ["toast.offsetBoth"] = ("谱面偏移（并调整全局）", "Chart Offset (+ Global)"),
         ["toast.vsyncFallback"] = ("垂直同步异常，已切换为「无限制」", "V-Sync was unstable — switched to Unlimited"),

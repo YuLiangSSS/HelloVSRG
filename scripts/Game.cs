@@ -29,6 +29,9 @@ public sealed partial class Game : Control
     /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
     public MusicManager Music { get; private set; } = null!;
 
+    /// <summary>Alt+滚轮调音量时弹出的覆盖层。</summary>
+    private VolumeOverlay _volumeOverlay = null!;
+
     public override void _Ready()
     {
         Instance = this;
@@ -51,6 +54,12 @@ public sealed partial class Game : Control
         AddChild(layer);
         _notifications = new NotificationCenter();
         layer.AddChild(_notifications);
+
+        // 音量覆盖层要盖在通知之上，单独开一层
+        var volumeLayer = new CanvasLayer { Layer = 20 };
+        AddChild(volumeLayer);
+        _volumeOverlay = new VolumeOverlay();
+        volumeLayer.AddChild(_volumeOverlay);
 
         // UI 音效（按钮点击等），走 Sfx 总线
         UiSounds.Init(this);
@@ -384,5 +393,27 @@ public sealed partial class Game : Control
             if (_current is SettingsScreen settings) ShowSettings(settings.OnBack);
             AcceptEvent();
         }
+    }
+
+    /// <summary>
+    /// 全局输入：Alt + 鼠标滚轮调整主音量，任何界面都可用。
+    /// 用 _Input 而不是 _UnhandledInput，保证即使滚轮在 ScrollContainer / 滑条上也能被截获。
+    /// </summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton mb) return;
+        if (mb.ButtonIndex != MouseButton.WheelUp && mb.ButtonIndex != MouseButton.WheelDown) return;
+        if (!mb.Pressed) return;
+        if (!mb.AltPressed) return;
+
+        // 每格 ±5%
+        float step = mb.ButtonIndex == MouseButton.WheelUp ? 0.05f : -0.05f;
+        float next = Mathf.Clamp(Settings.VolumeMaster + step, 0f, 1f);
+        Settings.SetVolumeMaster(next);
+
+        _volumeOverlay?.Flash(next);
+
+        // 吃掉事件，避免同时滚动列表/拖动滑条
+        GetViewport().SetInputAsHandled();
     }
 }
