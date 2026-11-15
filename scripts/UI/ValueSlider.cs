@@ -6,12 +6,23 @@ using HelloVSRG.UI;
 
 namespace HelloVSRG.UI;
 
-/// <summary>数值滑条。自绘，保证在暗色主题下外观可控（Godot 的 HSlider 主题项不好覆盖）。</summary>
+/// <summary>
+/// 数值滑条。自绘，保证在暗色主题下外观可控（Godot 的 HSlider 主题项不好覆盖）。
+///
+/// 交互（高精度友好）：
+/// - 单击滑条 = 选中它，周边出现高亮边框；只有被选中的滑条才能拖动圆形手柄，避免误触。
+/// - 选中后可用鼠标滚轮按「一格 = 一个步长」微调（上滚 +step，下滚 -step）。
+/// - 选中后可用方向键微调：↑ / → = +step，↓ / ← = -step。
+/// - 再次点击选中滑条并按住即可拖动；点击别处或按 Esc 取消选中。
+/// </summary>
 public sealed partial class ValueSlider : Control
 {
     private double _value;
     private bool _dragging;
     private bool _hover;
+
+    /// <summary>全局唯一「已选中」的滑条（用来互斥选中状态）。</summary>
+    private static ValueSlider? _selected;
 
     public double MinValue { get; set; }
     public double MaxValue { get; set; } = 1.0;
@@ -23,6 +34,9 @@ public sealed partial class ValueSlider : Control
 
     /// <summary>用户开始/结束拖动时触发（拖动中 = true）。</summary>
     public event Action<bool>? DragEnded;
+
+    /// <summary>本次滚轮/按键调整一次所走的步长；&lt;=0 时自动用 (Max-Min)/100 或 1。</summary>
+    public double NudgeStep { get; set; }
 
     private bool _disabled;
 
@@ -46,12 +60,17 @@ public sealed partial class ValueSlider : Control
 
     private const float TrackHeight = 8;
     private const float GrabberRadius = 9;
+    private const float FramePad = 4;
+
+    /// <summary>是否处于选中状态（选中后才有边框、可用滚轮/方向键、可拖动）。</summary>
+    public bool IsSelected => _selected == this;
 
     public ValueSlider()
     {
-        CustomMinimumSize = new Vector2(240, 32);
+        // 留出边框的绘制空间
+        CustomMinimumSize = new Vector2(240, 36);
         MouseFilter = MouseFilterEnum.Stop;
-        FocusMode = FocusModeEnum.None;
+        FocusMode = FocusModeEnum.All;
     }
 
     public double Value
@@ -76,39 +95,126 @@ public sealed partial class ValueSlider : Control
         QueueRedraw();
     }
 
-    private float TrackLeft => GrabberRadius;
-    private float TrackRight => Size.X - GrabberRadius;
+    private float TrackLeft => GrabberRadius + FramePad;
+    private float TrackRight => Size.X - GrabberRadius - FramePad;
     private float TrackY => Size.Y * 0.5f;
 
     private double Ratio => MaxValue <= MinValue ? 0 : (_value - MinValue) / (MaxValue - MinValue);
 
     private float GrabberX => Mathf.Lerp(TrackLeft, TrackRight, (float)Ratio);
 
+    // ---------- 选中状态 ----------
+
+    private void Select()
+    {
+        if (_disabled) return;
+        if (_selected == this) return;
+
+        _selected = this;
+        if (!HasFocus()) GrabFocus();
+        QueueRedraw();
+    }
+
+    private void Deselect()
+    {
+        if (_selected != this) return;
+        _selected = null;
+        if (HasFocus()) ReleaseFocus();
+        _dragging = false;
+        QueueRedraw();
+    }
+
+    /// <summary>一次微调的有效步长。</summary>
+    private double EffectiveNudge()
+    {
+        if (NudgeStep > 0) return NudgeStep;
+        if (Step > 0) return Step;
+        return MaxValue > MinValue ? (MaxValue - MinValue) / 100.0 : 1.0;
+    }
+
+    /// <summary>按一个步长增减数值并触发回调。</summary>
+    private void Nudge(int sign)
+    {
+        double step = EffectiveNudge();
+        double next = Math.Clamp(_value + sign * step, MinValue, MaxValue);
+        if (Step > 0) next = Math.Round(next / Step) * Step;
+        next = Math.Clamp(next, MinValue, MaxValue);
+        if (Math.Abs(next - _value) < 0.000001) return;
+        _value = next;
+        QueueRedraw();
+        ValueChanged?.Invoke(_value);
+    }
+
     public override void _GuiInput(InputEvent @event)
     {
         if (_disabled) return;
 
-        if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+        // 方向键：选中状态下按步长微调（↑/→ +，↓/← -）
+        if (@event is InputEventKey key && key.Pressed)
         {
-            if (mb.Pressed)
+            if (!IsSelected) return;
+            switch (key.Keycode)
             {
-                _dragging = true;
-                DragEnded?.Invoke(true);
-                ApplyFromX(mb.Position.X);
-                AcceptEvent();
-            }
-            else
-            {
-                _dragging = false;
-                DragEnded?.Invoke(false);
-                AcceptEvent();
+                case Key.Up:
+                case Key.Right:
+                    Nudge(+1);
+                    AcceptEvent();
+                    return;
+                case Key.Down:
+                case Key.Left:
+                    Nudge(-1);
+                    AcceptEvent();
+                    return;
+                case Key.Escape:
+                    Deselect();
+                    AcceptEvent();
+                    return;
             }
             return;
         }
 
+        if (@event is InputEventMouseButton mb)
+        {
+            // 滚轮：仅选中后生效，一格一个步长
+            if (mb.ButtonIndex == MouseButton.WheelUp || mb.ButtonIndex == MouseButton.WheelDown)
+            {
+                if (!IsSelected) return;
+                if (mb.Pressed) Nudge(mb.ButtonIndex == MouseButton.WheelUp ? +1 : -1);
+                AcceptEvent();
+                return;
+            }
+
+            if (mb.ButtonIndex == MouseButton.Left)
+            {
+                if (mb.Pressed)
+                {
+                    if (!IsSelected)
+                    {
+                        // 第一次点击：只选中，不改数值（避免误触）
+                        Select();
+                        AcceptEvent();
+                        return;
+                    }
+
+                    // 已选中：开始拖动
+                    _dragging = true;
+                    DragEnded?.Invoke(true);
+                    ApplyFromX(mb.Position.X);
+                    AcceptEvent();
+                }
+                else if (_dragging)
+                {
+                    _dragging = false;
+                    DragEnded?.Invoke(false);
+                    AcceptEvent();
+                }
+                return;
+            }
+        }
+
         if (@event is InputEventMouseMotion mm)
         {
-            if (_dragging) ApplyFromX(mm.Position.X);
+            if (_dragging && IsSelected) ApplyFromX(mm.Position.X);
             else
             {
                 bool hover = Math.Abs(mm.Position.Y - TrackY) < 16;
@@ -123,6 +229,16 @@ public sealed partial class ValueSlider : Control
         {
             _hover = false;
             QueueRedraw();
+        }
+        else if (what == NotificationFocusExit)
+        {
+            // 失焦（点到别处）就取消选中，边框消失、不再响应滚轮/方向键
+            if (_selected == this)
+            {
+                _selected = null;
+                _dragging = false;
+                QueueRedraw();
+            }
         }
     }
 
@@ -152,6 +268,14 @@ public sealed partial class ValueSlider : Control
         float right = TrackRight;
         float gx = GrabberX;
 
+        // 选中边框：整个滑条外圈一圈高亮
+        if (IsSelected)
+        {
+            var frame = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
+            DrawRect(frame, new Color(Ui.Accent.R, Ui.Accent.G, Ui.Accent.B, 0.10f));
+            DrawRect(frame, Ui.Accent, false, 2f);
+        }
+
         // 槽
         DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight), new Color("39465a") with { A = dim });
 
@@ -159,8 +283,9 @@ public sealed partial class ValueSlider : Control
         if (gx > left)
             DrawRect(new Rect2(left, y - TrackHeight / 2, gx - left, TrackHeight), Ui.AccentDim);
 
-        // 手柄
-        DrawCircle(new Vector2(gx, y), GrabberRadius, _hover || _dragging ? Colors.White : Ui.Accent);
+        // 手柄（选中或悬停时更亮，可拖动）
+        bool active = IsSelected || _dragging;
+        DrawCircle(new Vector2(gx, y), GrabberRadius, active || _hover ? Colors.White : Ui.Accent);
         DrawCircle(new Vector2(gx, y), GrabberRadius - 3, Ui.Bg);
 
         // 两端小刻度，让范围更直观

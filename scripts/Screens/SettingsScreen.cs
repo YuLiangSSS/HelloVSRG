@@ -408,8 +408,7 @@ public sealed partial class SettingsScreen : Screen
 
         scrollBar.ValueChanged += ApplyScroll;
 
-        box.AddChild(MakeSliderRow(Ui.T("settings.scroll"), scrollBar, scrollValue,
-            delta => ApplyScroll(Settings.ScrollMs + delta)));
+        box.AddChild(MakeSliderRow(Ui.T("settings.scroll"), scrollBar, scrollValue));
 
         scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
         box.AddChild(scrollNote);
@@ -445,8 +444,7 @@ public sealed partial class SettingsScreen : Screen
 
         offsetBar.ValueChanged += ApplyOffset;
 
-        box.AddChild(MakeSliderRow(Ui.T("settings.globalOffset"), offsetBar, offsetValue,
-            delta => ApplyOffset(Settings.GlobalOffsetMs + delta)));
+        box.AddChild(MakeSliderRow(Ui.T("settings.globalOffset"), offsetBar, offsetValue));
 
         offsetNote.Text = Ui.T("settings.globalOffsetNote", $"{Settings.GlobalOffsetMs:0}");
         box.AddChild(offsetNote);
@@ -638,9 +636,8 @@ public sealed partial class SettingsScreen : Screen
         return panel;
     }
 
-    /// <summary>「标题 + 滑条 + −1 / +1 微调 + 数值」一行。</summary>
-    private static HBoxContainer MakeSliderRow(string title, ValueSlider slider, Label valueLabel,
-        Action<double> nudge)
+    /// <summary>「标题 + 滑条 + 数值」一行。微调用选中后滚轮/方向键（见 ValueSlider），不再配 −1/+1 按钮。</summary>
+    private static HBoxContainer MakeSliderRow(string title, ValueSlider slider, Label valueLabel)
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
         row.AddThemeConstantOverride("separation", 12);
@@ -651,16 +648,6 @@ public sealed partial class SettingsScreen : Screen
         row.AddChild(label);
 
         row.AddChild(slider);
-
-        var minus = Ui.MakeButton("−1", () => nudge(-1), 16);
-        minus.CustomMinimumSize = new Vector2(62, 40);
-        minus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        row.AddChild(minus);
-
-        var plus = Ui.MakeButton("+1", () => nudge(1), 16);
-        plus.CustomMinimumSize = new Vector2(62, 40);
-        plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        row.AddChild(plus);
 
         row.AddChild(valueLabel);
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
