@@ -357,10 +357,13 @@ public sealed partial class SongSelectScreen : Screen
         if (_song == null || _song.Charts.Count == 0) return;
 
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+
+        // 先记下当前预览进度，再停预览——Stop 之后播放位置会归零，必须提前取
+        double previewMs = PreviewTimeMs;
         StopPreview();
 
         // 依设置决定回放起点：接着选歌界面的预览进度，或从头开始
-        double startMs = Settings.AutoplayFromPreview ? PreviewTimeMs : 0;
+        double startMs = Settings.AutoplayFromPreview ? previewMs : 0;
         Game.Instance?.StartAutoplay(_song.Charts[index], startMs);
     }
 
