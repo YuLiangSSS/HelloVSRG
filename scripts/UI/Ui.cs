@@ -61,7 +61,7 @@ public static class Ui
         var optionDisabled = Style(0, new Color("171c24"), new Color("2a2f38"), 1, 8, PadButtonX, PadButtonY);
         optionDisabled.ContentMarginRight = PadButtonX + 24;
 
-        foreach (var type in new[] { "Button", "CheckButton", "CheckBox" })
+        foreach (var type in new[] { "Button", "CheckButton" })
         {
             theme.SetStylebox("normal", type, normal);
             theme.SetStylebox("hover", type, hover);
@@ -73,6 +73,28 @@ public static class Ui
             theme.SetColor("font_pressed_color", type, Accent);
             theme.SetColor("font_disabled_color", type, TextDim);
             theme.SetColor("font_focus_color", type, Colors.White);
+            theme.SetFontSize("font_size", type, 20);
+            theme.SetConstant("outline_size", type, 0);
+            theme.SetConstant("h_separation", type, 10);
+        }
+
+        // ---- CheckBox ----
+        // 单独处理：勾选框不该像按钮那样随 hover 换边框，否则文字会被内容边距推挤到勾选框上。
+        // 这里所有状态的 StyleBox 保持完全一致（无边框、同样内边距），只换字体颜色。
+        var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 2, 2);
+        var checkHoverFlat = Style(0, new Color(1, 1, 1, 0.05f), new Color(0, 0, 0, 0), 0, 0, 2, 2);
+        foreach (var type in new[] { "CheckBox", "CheckButton" })
+        {
+            theme.SetStylebox("normal", type, checkFlat);
+            theme.SetStylebox("hover", type, checkHoverFlat);
+            theme.SetStylebox("pressed", type, checkFlat);
+            theme.SetStylebox("disabled", type, checkFlat);
+            theme.SetStylebox("focus", type, checkFlat);
+            theme.SetColor("font_color", type, Text);
+            theme.SetColor("font_hover_color", type, Colors.White);
+            theme.SetColor("font_pressed_color", type, Text);
+            theme.SetColor("font_disabled_color", type, TextDim);
+            theme.SetColor("font_focus_color", type, Text);
             theme.SetFontSize("font_size", type, 20);
             theme.SetConstant("outline_size", type, 0);
             theme.SetConstant("h_separation", type, 10);
