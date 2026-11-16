@@ -94,7 +94,7 @@ public sealed partial class LibraryScreen : Screen
         folderHeader.AddThemeConstantOverride("separation", 12);
         column.AddChild(folderHeader);
 
-        folderHeader.AddChild(Ui.MakeLabel(Ui.T("folders.title"), 20, Accent));
+        folderHeader.AddChild(Ui.MakeSectionTitle(Ui.T("folders.title"), 19));
         folderHeader.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         var addFolder = Ui.MakeButton(Ui.T("folders.add"), OnAddFolderPressed, 15);
         addFolder.CustomMinimumSize = new Vector2(0, 40);
@@ -106,12 +106,14 @@ public sealed partial class LibraryScreen : Screen
 
         _folderList = new ItemList
         {
-            CustomMinimumSize = new Vector2(0, 96),
-            SizeFlagsVertical = SizeFlags.ShrinkEnd,
+            CustomMinimumSize = new Vector2(0, 108),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
             AutoHeight = false,
         };
         _folderList.ItemSelected += _ => RefreshRemoveButton();
-        column.AddChild(ListFactory.Wrap(_folderList, 10));
+        var folderWrap = ListFactory.Wrap(_folderList, 10);
+        folderWrap.SizeFlagsVertical = SizeFlags.ExpandFill;
+        column.AddChild(folderWrap);
 
         var removeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         removeRow.AddThemeConstantOverride("separation", 10);
@@ -133,16 +135,22 @@ public sealed partial class LibraryScreen : Screen
         AddChild(_addDialog);
 
         // 日志
-        var panel = Ui.MakePanel();
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, null, 18, 12);
         panel.SizeFlagsVertical = SizeFlags.ExpandFill;
+        panel.CustomMinimumSize = new Vector2(0, 180);
         column.AddChild(panel);
+
+        var logBox = new VBoxContainer();
+        logBox.AddThemeConstantOverride("separation", 8);
+        panel.AddChild(logBox);
+        logBox.AddChild(Ui.MakeSectionTitle(Ui.T("library.logTitle"), 17));
 
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        panel.AddChild(scroll);
+        logBox.AddChild(scroll);
 
         _log = Ui.MakeLabel("", 15, TextDim);
         _log.AutowrapMode = TextServer.AutowrapMode.Arbitrary;

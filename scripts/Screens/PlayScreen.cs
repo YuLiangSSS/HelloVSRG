@@ -91,6 +91,7 @@ public sealed partial class PlayScreen : Screen
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
+    private Label? _bestHudLabel;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
 
@@ -327,6 +328,14 @@ public sealed partial class PlayScreen : Screen
         var od = Ui.MakeLabel(Ui.T("play.od", $"{_chart.OverallDifficulty:0.#}", _keyCount), 16, TextDim);
         od.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(od);
+
+        // 本谱最佳成绩：游玩中偷偷盯着自己最好的一局，有对比更有动力
+        var best = ScoreStore.Best(_chart.ChartPath);
+        _bestHudLabel = Ui.MakeLabel(
+            best == null ? "" : Ui.T("play.bestScore", $"{best.Score:0000000}"), 15,
+            best == null ? TextDim : Accent);
+        _bestHudLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        topRight.AddChild(_bestHudLabel);
 
         // 中央连击与判定
         _comboLabel = Ui.MakeLabel("", 60, Colors.White);

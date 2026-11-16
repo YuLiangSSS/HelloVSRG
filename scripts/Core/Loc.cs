@@ -425,6 +425,7 @@ public static class Loc
 
         // 曲库（原导入页）
         ["library.title"] = ("曲库", "Library"),
+        ["library.logTitle"] = ("导入日志", "Import Log"),
         ["library.desc"] = ("把 .osz 谱面包 或 .osk 皮肤包 拖到窗口任意位置即可导入，也可以点下面的按钮选择。",
             "Drag .osz chart packs or .osk skins anywhere onto the window to import, or pick them below."),
         ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skin 下。",
@@ -485,6 +486,7 @@ public static class Loc
         ["play.retry"] = ("重试   (R)", "Retry   (R)"),
         ["play.backToSelect"] = ("返回选歌", "Song Select"),
         ["play.od"] = ("OD {0}   {1}K", "OD {0}   {1}K"),
+        ["play.bestScore"] = ("最佳 {0}", "Best {0}"),
 
         // 结算
         ["result.header"] = ("结算", "RESULT"),

@@ -77,6 +77,30 @@ public sealed partial class SongSelectScreen : Screen
 
         // 判定集下拉与预览与歌曲无关，末了统一刷一次
         RefreshJudgePicker();
+
+        // 成绩变化（游玩归来）时刷新最佳成绩显示
+        ScoreStore.Changed += OnScoresChanged;
+    }
+
+    private void OnScoresChanged()
+    {
+        if (!IsInstanceValid(this) || _song == null) return;
+        RefreshBestScore();
+        RefreshChartListScores();
+    }
+
+    /// <summary>把难度列表里的「★ 分数」后缀刷成最新成绩。</summary>
+    private void RefreshChartListScores()
+    {
+        if (_song == null) return;
+        int selected = SelectedChartIndex();
+        for (int i = 0; i < _song.Charts.Count && i < _chartList.ItemCount; i++)
+        {
+            var chart = _song.Charts[i];
+            var rec = ScoreStore.Best(chart.ChartPath);
+            _chartList.SetItemText(i, chart.DiffTag + (rec != null ? $"   ★ {rec.Score:0000000}" : ""));
+        }
+        if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
     }
 
     private void LoadLibrary()
@@ -964,6 +988,7 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _ExitTree()
     {
+        ScoreStore.Changed -= OnScoresChanged;
         _filter?.Dispose();
         base._ExitTree();
     }
