@@ -531,6 +531,54 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 辅助 / 视觉 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.assistSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        // 斜轨倾斜度（伪 3D）
+        var slantBar = new ValueSlider
+        {
+            MinValue = Settings.MinSlant,
+            MaxValue = Settings.MaxSlant,
+            Step = 5,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        slantBar.SetValueSilent(Settings.Slant);
+
+        var slantValue = Ui.MakeLabel($"{Settings.Slant:0}", 19, Accent);
+        slantValue.CustomMinimumSize = new Vector2(110, 0);
+        slantValue.VerticalAlignment = VerticalAlignment.Center;
+        slantValue.HorizontalAlignment = HorizontalAlignment.Right;
+
+        slantBar.ValueChanged += v =>
+        {
+            Settings.SetSlant((float)Math.Clamp(v, Settings.MinSlant, Settings.MaxSlant));
+            slantBar.SetValueSilent(Settings.Slant);
+            slantValue.Text = $"{Settings.Slant:0}";
+        };
+
+        box.AddChild(MakeSliderRow(Ui.T("settings.slant"), slantBar, slantValue));
+        var slantNote = Ui.MakeLabel(Ui.T("settings.slantNote"), 15, TextDim);
+        slantNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(slantNote);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // KPS 组件显示模式
+        var kpsOpt = Ui.MakeOption();
+        Ui.FillOption(kpsOpt, Ui.T("settings.kpsOff"), Ui.T("settings.kpsTotal"), Ui.T("settings.kpsPerKey"));
+        kpsOpt.Selected = (int)Settings.KpsMode;
+        kpsOpt.ItemSelected += index =>
+            Settings.SetKpsMode((Settings.KpsDisplayMode)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.kpsDisplay"), kpsOpt));
+
+        var kpsNote = Ui.MakeLabel(Ui.T("settings.kpsNote"), 15, TextDim);
+        kpsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(kpsNote);
+
+        box.AddChild(Ui.Spacer(10));
+
         // ---- 搜索延迟 ----
         box.AddChild(Ui.MakeLabel(Ui.T("settings.searchDelaySection"), 21, Accent));
         box.AddChild(Ui.Spacer(4));

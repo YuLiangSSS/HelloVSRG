@@ -73,6 +73,7 @@ public sealed partial class MainMenuScreen : Screen
         AddMenuButton(menu, Ui.T("menu.play"), () => Game.Instance?.ShowSongSelect(), isPrimary: true);
         AddMenuButton(menu, Ui.T("menu.library"), () => Game.Instance?.ShowLibrary());
         AddMenuButton(menu, Ui.T("menu.stats"), () => Game.Instance?.ShowStats());
+        AddMenuButton(menu, Ui.T("menu.keystats"), () => Game.Instance?.ShowKeyStats());
         AddMenuButton(menu, Ui.T("menu.guide"), () => Game.Instance?.ShowGuide());
         AddMenuButton(menu, Ui.T("common.settings"), () => Game.Instance?.ShowSettings());
         AddMenuButton(menu, Ui.T("menu.quit"), () => GetTree().Quit());

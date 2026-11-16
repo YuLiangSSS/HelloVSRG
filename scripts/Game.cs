@@ -114,6 +114,7 @@ public sealed partial class Game : Control
         Settings.FlushOnExit();
         KeyBindings.Save();
         ScoreStore.Save();
+        StatsStore.Flush();
 
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;
@@ -183,6 +184,7 @@ public sealed partial class Game : Control
         if (type == typeof(LibraryScreen)) return new LibraryScreen();
         if (type == typeof(GuideScreen)) return new GuideScreen();
         if (type == typeof(StatsScreen)) return new StatsScreen();
+        if (type == typeof(KeyStatsScreen)) return new KeyStatsScreen();
         if (type == typeof(SettingsScreen)) return new SettingsScreen();
         if (type == typeof(SkinEditorScreen)) return new SkinEditorScreen();
         if (type == typeof(HudEditorScreen)) return new HudEditorScreen();
@@ -208,6 +210,8 @@ public sealed partial class Game : Control
     public void ShowGuide() => Swap(new GuideScreen(), pushHistory: true);
 
     public void ShowStats() => Swap(new StatsScreen(), pushHistory: true);
+
+    public void ShowKeyStats() => Swap(new KeyStatsScreen(), pushHistory: true);
 
     /// <summary>打开判定集编辑器。</summary>
     public void ShowJudgeEditor(Action? onBack = null)

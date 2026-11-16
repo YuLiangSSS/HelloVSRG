@@ -27,6 +27,7 @@ public sealed partial class StatsScreen : Screen
         var header = Ui.MakeNavBar(Ui.T("stats.title"), () => Game.Instance?.GoBack(),
             out var actions, Ui.T("menu.title"));
         column.AddChild(header);
+        actions.AddChild(Ui.MakeButton(Ui.T("keystats.title"), () => Game.Instance?.ShowKeyStats(), 16));
         actions.AddChild(Ui.MakeButton(Ui.T("score.clearAll"), OnClearAll, 16));
 
         // 汇总卡片行

@@ -138,6 +138,41 @@ public static class Settings
         Save();
     }
 
+    // ---------- 斜轨 / KPS 显示 ----------
+
+    /// <summary>斜轨倾斜度：-100 ~ 100，0 = 不倾斜。作用于游玩区域的伪 3D 斜轨。</summary>
+    private static float _slant;
+
+    public static float Slant => _slant;
+    public const float MinSlant = -100f;
+    public const float MaxSlant = 100f;
+
+    public static void SetSlant(float value)
+    {
+        _slant = Math.Clamp(value, MinSlant, MaxSlant);
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>游玩中 KPS 组件显示模式。</summary>
+    public enum KpsDisplayMode
+    {
+        Off = 0,
+        Total = 1,
+        PerKey = 2,
+    }
+
+    private static KpsDisplayMode _kpsMode = KpsDisplayMode.Total;
+
+    public static KpsDisplayMode KpsMode => _kpsMode;
+
+    public static void SetKpsMode(KpsDisplayMode mode)
+    {
+        _kpsMode = mode is >= KpsDisplayMode.Off and <= KpsDisplayMode.PerKey ? mode : KpsDisplayMode.Total;
+        MarkModified();
+        Save();
+    }
+
     // ---------- 选歌界面记住的 Mod ----------
 
     /// <summary>上次选择的速率。</summary>
@@ -452,6 +487,9 @@ public static class Settings
         _themeAccent = (string)config.GetValue(Section, "theme_accent", "4fd6ff");
         if (_themeAccent.Length != 6) _themeAccent = "4fd6ff";
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
+        _slant = Math.Clamp((float)(double)config.GetValue(Section, "slant", 0.0), MinSlant, MaxSlant);
+        int kpsMode = (int)config.GetValue(Section, "kps_mode", (int)KpsDisplayMode.Total);
+        _kpsMode = kpsMode is >= 0 and <= 2 ? (KpsDisplayMode)kpsMode : KpsDisplayMode.Total;
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
         _rateStep = NormalizeRateStep((double)config.GetValue(Section, "rate_step", 0.025));
@@ -552,6 +590,8 @@ public static class Settings
         _uiScale = 1.0f;
         _themeAccent = "4fd6ff";
         _pacemaker = true;
+        _slant = 0f;
+        _kpsMode = KpsDisplayMode.Total;
         _modRate = 1.0;
         _rateStep = 0.025;
         _modState = "";
@@ -599,6 +639,8 @@ public static class Settings
         config.SetValue(Section, "ui_scale", (double)_uiScale);
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
+        config.SetValue(Section, "slant", (double)_slant);
+        config.SetValue(Section, "kps_mode", (int)_kpsMode);
         config.SetValue(Section, "mod_rate", _modRate);
         config.SetValue(Section, "rate_step", _rateStep);
         config.SetValue(Section, "mod_state", _modState);

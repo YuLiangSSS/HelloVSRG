@@ -15,10 +15,11 @@ shader_type canvas_item;
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 
 uniform float u_strength = 0.0;   // 0..1 风力
-uniform float u_dir = 1.0;        // +1 右 / -1 左
+uniform float u_dir = 1.0;        // +1 右 / -1 左（可为 -1..1 的连续值，用于来回变）
 uniform float u_gust = 0.3;       // 阵风抖动 0..1
 uniform float u_base_y = 0.85;    // 根部（判定线）归一化 Y
 uniform float u_time = 0.0;
+uniform int u_curve_mode = 2;     // 0=直线倾斜 1=S形 2=树干弧线
 uniform vec4 u_rect = vec4(0.0, 0.0, 1.0, 1.0); // 轨道区域 x0,0,x1,1（UV）
 
 void fragment() {
@@ -30,7 +31,14 @@ void fragment() {
 
     // 由根部往上逐渐增大；根部（判定线）几乎不动
     float h = clamp((u_base_y - uv.y) / max(0.05, u_base_y), 0.0, 1.0);
-    float curve = pow(h, 1.7);
+    float curve;
+    if (u_curve_mode == 0) {
+        curve = h;                         // 直线倾斜（整体均匀斜）
+    } else if (u_curve_mode == 1) {
+        curve = h * h * (3.0 - 2.0 * h);   // S 形：两端缓、中段快
+    } else {
+        curve = pow(h, 1.7);               // 树干弧线：越往上弯得越明显
+    }
 
     float sway = 1.0 + u_gust * (0.35 * sin(u_time * 2.1) + 0.15 * sin(u_time * 5.3 + 1.7));
     float off = u_dir * u_strength * 0.07 * curve * sway;
@@ -63,7 +71,7 @@ void fragment() {
         _ready = true;
     }
 
-    public void Configure(float strength01, float dir, float gust01, float baseY01)
+    public void Configure(float strength01, float dir, float gust01, float baseY01, int curveMode)
     {
         _strength = Mathf.Clamp(strength01, 0f, 1f);
         _dir = dir >= 0f ? 1f : -1f;
@@ -73,7 +81,15 @@ void fragment() {
         _mat.SetShaderParameter("u_dir", _dir);
         _mat.SetShaderParameter("u_gust", _gust);
         _mat.SetShaderParameter("u_base_y", Mathf.Clamp(baseY01, 0.05f, 0.99f));
+        _mat.SetShaderParameter("u_curve_mode", Mathf.Clamp(curveMode, 0, 2));
         Visible = _strength > 0.001f;
+    }
+
+    /// <summary>每帧更新风向（-1..1；来回变模式下是连续值）。</summary>
+    public void SetDirection(float dir)
+    {
+        if (!_ready) return;
+        _mat.SetShaderParameter("u_dir", Mathf.Clamp(dir, -1f, 1f));
     }
 
     /// <summary>更新轨道区域遮罩（归一化 x0/x1）与根部（判定线）归一化 Y。</summary>

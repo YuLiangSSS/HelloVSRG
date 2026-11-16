@@ -158,6 +158,8 @@ public sealed partial class PlayScreen : Screen
     private float _windSpeed = 1f;        // 倍率
     private float _windLinesAmount;       // 0..1
     private float _windTime;
+    private bool _windSwing;              // 风向来回变
+    private int _windCurveMode = 2;       // 0 直线 / 1 S形 / 2 树干弧线
 
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
@@ -169,6 +171,12 @@ public sealed partial class PlayScreen : Screen
     private readonly List<double> _pressTimes = new();
     private float _vibIntensity;          // 平滑后的震动强度 0..1
     private float _vibPhase;
+
+    // ---------- 斜轨 / KPS ----------
+    private float _slantSlope;            // 斜轨错切斜率（0 = 不倾斜）
+    private KpsOverlay? _kps;
+    private readonly List<double>?[] _lanePressTimes = new List<double>?[18];
+    private int _songPressCount;
 
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
@@ -358,6 +366,7 @@ public sealed partial class PlayScreen : Screen
             AddChild(bg);
         }
 
+        _slantSlope = Settings.Slant / 100f * 0.35f;
         _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(_area);
         AddChild(_area);
@@ -377,10 +386,14 @@ public sealed partial class PlayScreen : Screen
         {
             _windEnabled = true;
             string dir = _mods.GetText("wind", "direction", "right");
+            _windSwing = dir.Equals("swing", StringComparison.OrdinalIgnoreCase);
             _windDir = dir.Equals("left", StringComparison.OrdinalIgnoreCase) ? -1f
                 : dir.Equals("random", StringComparison.OrdinalIgnoreCase)
                     ? (GD.Randf() < 0.5f ? -1f : 1f)
                     : 1f;
+            string curve = _mods.GetText("wind", "curve", "arc");
+            _windCurveMode = curve.Equals("straight", StringComparison.OrdinalIgnoreCase) ? 0
+                : curve.Equals("s", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
             _windStrength = Mathf.Clamp(_mods.GetInt("wind", "strength", 35) / 100f, 0f, 1f);
             _windGust = Mathf.Clamp(_mods.GetInt("wind", "gust", 35) / 100f, 0f, 1f);
             _windSpeed = Mathf.Clamp(_mods.GetInt("wind", "speed", 100) / 100f, 0.1f, 5f);
@@ -392,7 +405,8 @@ public sealed partial class PlayScreen : Screen
                 _windField = new WindEffect();
                 Ui.Fill(_windField);
                 AddChild(_windField);
-                _windField.Configure(_windStrength, _windDir, _windGust, _area.JudgeLineY() / Mathf.Max(1f, Size.Y));
+                _windField.Configure(_windStrength, _windDir, _windGust,
+                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode);
             }
         }
 
@@ -422,6 +436,14 @@ public sealed partial class PlayScreen : Screen
 
         // 雨幕 / 风痕放在所有界面之上（暂停层仍在更上层）
         CreateWeatherOverlays();
+
+        // KPS 组件（设置里可选择关 / 总 KPS / 分键 KPS）
+        if (Settings.KpsMode != Settings.KpsDisplayMode.Off)
+        {
+            _kps = new KpsOverlay();
+            Ui.Fill(_kps);
+            AddChild(_kps);
+        }
 
         _toast = new Toast();
         AddChild(_toast);
@@ -956,6 +978,7 @@ public sealed partial class PlayScreen : Screen
                 UpdatePlayfieldScale(delta);
                 UpdateWeather(delta);
                 UpdateVibration(delta);
+                UpdateKpsHud();
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -981,6 +1004,7 @@ public sealed partial class PlayScreen : Screen
         UpdatePlayfieldScale(delta);
         UpdateWeather(delta);
         UpdateVibration(delta);
+        UpdateKpsHud();
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -1957,6 +1981,9 @@ public sealed partial class PlayScreen : Screen
 
         _windTime += (float)delta * _windSpeed;
 
+        // 来回变：方向用连续正弦（会平滑地从左到右再到左），其余模式是固定 ±1
+        float dirSigned = _windSwing ? Mathf.Sin(_windTime * 1.6f) : _windDir;
+
         if (_windField != null)
         {
             var rect = _area.TracksRect();
@@ -1965,6 +1992,7 @@ public sealed partial class PlayScreen : Screen
             float x1 = (rect.Position.X + rect.Size.X) * invW;
             float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
             _windField.SetRect(x0, x1, baseY);
+            _windField.SetDirection(dirSigned);
             _windField.Tick(delta, _windSpeed, _windGust);
         }
 
@@ -1972,7 +2000,7 @@ public sealed partial class PlayScreen : Screen
         {
             float sway = 1f + _windGust * (0.35f * Mathf.Sin(_windTime * 2.1f) + 0.15f * Mathf.Sin(_windTime * 5.3f + 1.7f));
             // 以底部为基准轻微倾斜 HUD，像被风吹弯
-            float k = _windDir * _windStrength * 0.05f * sway;
+            float k = dirSigned * _windStrength * 0.05f * sway;
             float angle = Mathf.Atan(k);
             var pivot = new Vector2(Size.X * 0.5f, Size.Y);
             _hudRoot.PivotOffset = pivot;
@@ -1982,7 +2010,7 @@ public sealed partial class PlayScreen : Screen
         }
 
         if (_windLines != null)
-            _windLines.Tick(delta, _windDir, _windStrength, _windSpeed, _windLinesAmount, _windGust);
+            _windLines.Tick(delta, dirSigned, _windStrength, _windSpeed, _windLinesAmount, _windGust);
     }
 
     /// <summary>
@@ -2034,6 +2062,35 @@ public sealed partial class PlayScreen : Screen
         if (!_vibEnabled) return;
         var vp = GetViewport();
         if (vp != null) vp.CanvasTransform = Transform2D.Identity;
+    }
+
+    /// <summary>更新 KPS 组件显示（总 KPS / 分键 KPS）。</summary>
+    private void UpdateKpsHud()
+    {
+        if (_kps == null) return;
+
+        const double window = 1.0;
+        while (_pressTimes.Count > 0 && _songTime - _pressTimes[0] > window)
+            _pressTimes.RemoveAt(0);
+        float total = (float)(_pressTimes.Count / window);
+
+        int n = _keyCount;
+        var laneKps = new float[n];
+        var labels = new string[n];
+        var lanes = KeyBindings.GetLanes(n);
+        for (int i = 0; i < n; i++)
+        {
+            var list = _lanePressTimes[i];
+            if (list != null)
+            {
+                while (list.Count > 0 && _songTime - list[0] > window)
+                    list.RemoveAt(0);
+                laneKps[i] = list.Count;
+            }
+            labels[i] = i < lanes.Length ? KeyBindings.KeyName(lanes[i]) : (i + 1).ToString();
+        }
+
+        _kps.SetData((int)Settings.KpsMode, total, _songPressCount, laneKps, labels);
     }
 
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
@@ -2192,11 +2249,20 @@ public sealed partial class PlayScreen : Screen
         if (IsReplayMode || _finished) return;
         _replayInputs.Add(new ReplayInput(_songTime, column, down));
 
-        // 震动 Mod：统计按键时间，用于实时 KPS
-        if (down && _vibEnabled)
+        // 按键统计：供 KPS 组件、震动 Mod、全局按键统计共用
+        if (down)
         {
+            _songPressCount++;
             _pressTimes.Add(_songTime);
-            if (_pressTimes.Count > 512) _pressTimes.RemoveRange(0, _pressTimes.Count - 512);
+            if (_pressTimes.Count > 1024) _pressTimes.RemoveRange(0, _pressTimes.Count - 1024);
+
+            if (column >= 0 && column < _lanePressTimes.Length)
+            {
+                var lane = _lanePressTimes[column] ??= new List<double>();
+                lane.Add(_songTime);
+            }
+
+            StatsStore.RecordPress(KeyBindings.LaneName(_keyCount, column));
         }
     }
 
@@ -2377,6 +2443,7 @@ public sealed partial class PlayScreen : Screen
     {
         _finished = true;
         ResetShake();
+        if (_autoplay == null && _replay == null) StatsStore.RecordPlay();
         _readyLabel.Text = "";
 
         // 变节拍回放只是观看，不产生新成绩，直接回选歌
@@ -2441,12 +2508,17 @@ public sealed partial class PlayScreen : Screen
     private sealed partial class PlayArea : Control
     {
         private readonly PlayScreen _game;
+        private readonly ShaderMaterial _slantMat;
 
         public PlayArea(PlayScreen game)
         {
             _game = game;
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Ignore;
+
+            // 斜轨：用顶点错切材质把整个游玩区域做成伪 3D 斜轨（由设置控制斜率）
+            _slantMat = SlantMaterial.Create();
+            Material = _slantMat;
         }
 
         /// <summary>
@@ -2636,12 +2708,14 @@ public sealed partial class PlayScreen : Screen
         public int ColumnAt(Vector2 position)
         {
             EnsureLayout();
+            // 斜轨是渲染期的顶点错切；点击命中要用逆变换换算回未倾斜坐标
+            float sx = position.X - _game._slantSlope * (position.Y - Size.Y * 0.5f);
             // 用实际轨道区范围（轨宽 Mod 后与原始 PlayWidth 可能不同）
-            if (position.X < _tracksLeft || position.X >= _tracksLeft + _tracksWidth) return -1;
+            if (sx < _tracksLeft || sx >= _tracksLeft + _tracksWidth) return -1;
 
             for (int c = 0; c < _colLeft.Length; c++)
             {
-                if (position.X >= _colLeft[c] && position.X < _colLeft[c] + _colWidth[c]) return c;
+                if (sx >= _colLeft[c] && sx < _colLeft[c] + _colWidth[c]) return c;
             }
 
             return _game._keyCount - 1;
@@ -2783,6 +2857,10 @@ public sealed partial class PlayScreen : Screen
             // 整条绘制路径都不创建 StyleBox：new StyleBoxFlat 实测约 3µs/个，
             // 每帧几十个就吃掉毫秒级预算，用 DrawRect 拼出同样的观感更快。
             EnsureLayout();
+
+            // 斜轨：更新顶点错切参数（以屏幕中心为错切中心）
+            _slantMat.SetShaderParameter("u_slant", _game._slantSlope);
+            _slantMat.SetShaderParameter("u_pivot_y", Size.Y * 0.5f);
 
             int keys = _game._keyCount;
             var skin = _game._skin;
