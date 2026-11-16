@@ -123,6 +123,7 @@ void fragment() {
     private Color _tint = new(1f, 0.85f, 0.66f);
     private float _tintMix = 1f;
     private float _temperature = 0.5f;
+    private float _ease = 1f;
     private float _softness = 0.22f;
     private float _vertical = 0.4f;
     private float _blur = 0.15f;
@@ -154,11 +155,12 @@ void fragment() {
     /// 从 Mod 参数配置（除 tint 外都传百分比数值）：
     /// strength 0~100、amplitude 10~300、frequency 20~300、speed 20~400、
     /// glow 0~100、softness 5~60、vertical 0~100、blur 0~100；
-    /// tint 为染色颜色、tintStrengthPct 0~100、temperaturePct 0~100（50 中性）。
+    /// tint 为染色颜色、tintStrengthPct 0~100、temperaturePct 0~100（50 中性）、
+    /// easePct 为覆盖过渡速度 20~300（100 = 默认）。
     /// </summary>
     public void Configure(float strengthPct, float amplitudePct, float frequencyPct, float speedPct,
         float glowPct, float softnessPct, float verticalPct, float blurPct,
-        Color tint, float tintStrengthPct, float temperaturePct)
+        Color tint, float tintStrengthPct, float temperaturePct, float easePct = 100f)
     {
         _strength = Mathf.Clamp(strengthPct / 100f, 0f, 1f);
         _amplitude = Mathf.Clamp(amplitudePct / 100f, 0.05f, 3f);
@@ -168,6 +170,7 @@ void fragment() {
         _tint = tint;
         _tintMix = Mathf.Clamp(tintStrengthPct / 100f, 0f, 1f);
         _temperature = Mathf.Clamp(temperaturePct / 100f, 0f, 1f);
+        _ease = Mathf.Clamp(easePct / 100f, 0.1f, 5f);
         _softness = Mathf.Clamp(softnessPct / 100f, 0.01f, 1f);
         _vertical = Mathf.Clamp(verticalPct / 100f, 0f, 2f);
         _blur = Mathf.Clamp(blurPct / 100f, 0f, 1f);
@@ -176,7 +179,8 @@ void fragment() {
 
     /// <summary>
     /// 每帧推进。<paramref name="comboLevel"/> = 连击 / 满覆盖连击数（0..1）。
-    /// 上升平滑、断连快速回落，避免视觉跳变。
+    /// 覆盖高度用指数缓出（非线性）过渡：一开始上升快、接近目标时变慢，
+    /// 视觉上就是从底部「涌上来」再稳稳停住；断连时回落也平滑。
     /// </summary>
     public void Tick(double delta, float comboLevel)
     {
@@ -184,8 +188,10 @@ void fragment() {
 
         _target = Mathf.Clamp(comboLevel, 0f, 1f);
 
-        float rate = _target > _coverage ? 2.5f : 6.0f;
-        _coverage = Mathf.MoveToward(_coverage, _target, rate * (float)delta);
+        float rate = _target > _coverage ? 4.5f : 7.0f;
+        float factor = 1f - Mathf.Exp(-rate * _ease * (float)delta);
+        _coverage = Mathf.Lerp(_coverage, _target, factor);
+        if (Mathf.Abs(_coverage - _target) < 0.0005f) _coverage = _target;
 
         bool active = _coverage > 0.002f && _strength > 0.001f;
         Visible = active;

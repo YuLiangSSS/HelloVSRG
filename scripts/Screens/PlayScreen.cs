@@ -1714,7 +1714,7 @@ public sealed partial class PlayScreen : Screen
     /// <summary>创建热浪后处理节点，按 Mod 参数配置全部视觉参数。</summary>
     private void CreateHeatWave()
     {
-        _heatFullCombo = Mathf.Max(1, _mods.GetInt("heatwave", "fullCombo", 150));
+        _heatFullCombo = _mods.GetInt("heatwave", "fullCombo", 150);
         _heatWave = new HeatWaveEffect();
         Ui.Fill(_heatWave);
         AddChild(_heatWave);
@@ -1729,7 +1729,8 @@ public sealed partial class PlayScreen : Screen
             _mods.GetInt("heatwave", "blur", 15),
             ParseModColor(_mods.GetText("heatwave", "tint", "#FFD9A8")),
             _mods.GetInt("heatwave", "tintStrength", 100),
-            _mods.GetInt("heatwave", "temperature", 50));
+            _mods.GetInt("heatwave", "temperature", 50),
+            _mods.GetInt("heatwave", "ease", 100));
     }
 
     /// <summary>把 Mod 里存的 #rrggbb 文本解析成颜色，失败时用默认暖白。</summary>
@@ -1742,11 +1743,13 @@ public sealed partial class PlayScreen : Screen
         catch { return new Color(1f, 0.85f, 0.66f); }
     }
 
-    /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击）。</summary>
+    /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击；满屏连击 = 0 时恒为整屏）。</summary>
     private void UpdateHeatWave(double delta)
     {
         if (_heatWave == null) return;
-        float level = _heatFullCombo <= 0 ? 0f : Mathf.Clamp((float)_combo / _heatFullCombo, 0f, 1f);
+        float level = _heatFullCombo <= 0
+            ? 1f
+            : Mathf.Clamp((float)_combo / _heatFullCombo, 0f, 1f);
         _heatWave.Tick(delta, level);
     }
 

@@ -40,8 +40,10 @@ public sealed class HeatWaveMod : ModDef
         ModOption.Int("vertical", "mods.heatwave.vertical", 0, 100, 40, 5),
         // 模糊强度（%）
         ModOption.Int("blur", "mods.heatwave.blur", 0, 100, 15, 5),
-        // 达到满屏所需的连击数
-        ModOption.Int("fullCombo", "mods.heatwave.fullCombo", 10, 1000, 150, 10),
+        // 达到满屏所需的连击数（0 = 不需要连击，一直覆盖整屏）
+        ModOption.Int("fullCombo", "mods.heatwave.fullCombo", 0, 1000, 150, 10),
+        // 覆盖过渡速度（%）：越大覆盖上升/回落越快
+        ModOption.Int("ease", "mods.heatwave.ease", 20, 300, 100, 10),
         // 是否连 HUD 一起扭曲（关 = 分数/连击文字保持清晰）
         ModOption.Toggle("distortHud", "mods.heatwave.distortHud", true),
     };
