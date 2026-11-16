@@ -134,6 +134,31 @@ public sealed partial class PlayScreen : Screen
     private bool _pfWiden;
     private float _pfStrength;            // 0..1，最大变化比例
     private int _pfFullCombo = 300;       // 达到最大变化所需连击
+
+    // ---------- 下雨 Mod ----------
+    private RainOverlay? _rain;
+    private bool _rainThunder;
+    private bool _flashBlackNotes;
+    private double _thunderTimer;         // 距离下一次闪电（秒）
+    private double _flashRemaining;       // 当前白闪剩余时间（秒）
+    private int _flashMs = 140;
+    private int _thunderMinMs = 15000;
+    private int _thunderMaxMs = 35000;
+    private float _lightningFlash;        // 0..1 当前白闪强度
+
+    // ---------- 刮风 Mod ----------
+    private WindEffect? _windField;
+    private WindLinesOverlay? _windLines;
+    private Control _hudRoot = null!;
+    private bool _windEnabled;
+    private bool _windBendHud = true;
+    private float _windStrength;          // 0..1
+    private float _windDir = 1f;          // +1 右 / -1 左
+    private float _windGust;              // 0..1
+    private float _windSpeed = 1f;        // 倍率
+    private float _windLinesAmount;       // 0..1
+    private float _windTime;
+
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
@@ -336,6 +361,30 @@ public sealed partial class PlayScreen : Screen
             _pfFullCombo = Mathf.Max(1, _mods.GetInt("playfieldscale", "fullCombo", 300));
         }
 
+        // 刮风 Mod：读参数；游玩区域的「吹弯」用一个只作用于轨道区的后处理实现。
+        if (_mods.IsActive("wind"))
+        {
+            _windEnabled = true;
+            string dir = _mods.GetText("wind", "direction", "right");
+            _windDir = dir.Equals("left", StringComparison.OrdinalIgnoreCase) ? -1f
+                : dir.Equals("random", StringComparison.OrdinalIgnoreCase)
+                    ? (GD.Randf() < 0.5f ? -1f : 1f)
+                    : 1f;
+            _windStrength = Mathf.Clamp(_mods.GetInt("wind", "strength", 35) / 100f, 0f, 1f);
+            _windGust = Mathf.Clamp(_mods.GetInt("wind", "gust", 35) / 100f, 0f, 1f);
+            _windSpeed = Mathf.Clamp(_mods.GetInt("wind", "speed", 100) / 100f, 0.1f, 5f);
+            _windLinesAmount = Mathf.Clamp(_mods.GetInt("wind", "lines", 35) / 100f, 0f, 1f);
+            _windBendHud = _mods.GetBool("wind", "bendHud", true);
+
+            if (_mods.GetBool("wind", "bendPlayfield", true))
+            {
+                _windField = new WindEffect();
+                Ui.Fill(_windField);
+                AddChild(_windField);
+                _windField.Configure(_windStrength, _windDir, _windGust, _area.JudgeLineY() / Mathf.Max(1f, Size.Y));
+            }
+        }
+
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
         // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
         // - 开：加在 HUD 之后 → 整个屏幕（含 HUD）一起扭曲
@@ -348,6 +397,9 @@ public sealed partial class PlayScreen : Screen
 
         if (_mods.IsActive("heatwave") && heatDistortHud)
             CreateHeatWave();
+
+        // 雨幕 / 风痕放在所有界面之上（暂停层仍在更上层）
+        CreateWeatherOverlays();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -462,6 +514,7 @@ public sealed partial class PlayScreen : Screen
         var hud = new Control { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(hud);
         AddChild(hud);
+        _hudRoot = hud;
 
         var topLeft = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         topLeft.SetAnchorsPreset(LayoutPreset.TopLeft);
@@ -878,6 +931,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateSeekBar();
                 UpdateHeatWave(delta);
                 UpdatePlayfieldScale(delta);
+                UpdateWeather(delta);
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -901,6 +955,7 @@ public sealed partial class PlayScreen : Screen
         UpdateSeekBar();
         UpdateHeatWave(delta);
         UpdatePlayfieldScale(delta);
+        UpdateWeather(delta);
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -1785,6 +1840,126 @@ public sealed partial class PlayScreen : Screen
             _playfieldScale = 1f;
     }
 
+    // ---------- 下雨 / 刮风 ----------
+
+    /// <summary>创建雨幕与风痕覆盖层（放在 HUD 之上，暂停层之下）。</summary>
+    private void CreateWeatherOverlays()
+    {
+        if (_mods.IsActive("rain"))
+        {
+            _rain = new RainOverlay();
+            Ui.Fill(_rain);
+            AddChild(_rain);
+            _rain.Configure(
+                _mods.GetInt("rain", "amount", 50),
+                _mods.GetInt("rain", "speed", 100),
+                _mods.GetInt("rain", "opacity", 60),
+                _mods.GetInt("rain", "length", 100),
+                _mods.GetInt("rain", "angle", 12),
+                ParseModColor(_mods.GetText("rain", "color", "#BCD6FF")));
+
+            _rainThunder = _mods.GetBool("rain", "thunder", false);
+            _flashBlackNotes = _mods.GetBool("rain", "flashBlackNotes", true);
+            _flashMs = Mathf.Clamp(_mods.GetInt("rain", "flashMs", 140), 40, 400);
+            _thunderMinMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMin", 15), 3, 120) * 1000;
+            _thunderMaxMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMax", 35), 3, 180) * 1000;
+            if (_thunderMaxMs < _thunderMinMs) (_thunderMinMs, _thunderMaxMs) = (_thunderMaxMs, _thunderMinMs);
+            // 第一道闪电别让玩家等太久，最多 6 秒
+            _thunderTimer = Math.Min(NextThunderDelay(), 6.0);
+        }
+
+        if (_windEnabled && _windLinesAmount > 0.001f)
+        {
+            _windLines = new WindLinesOverlay();
+            Ui.Fill(_windLines);
+            AddChild(_windLines);
+        }
+    }
+
+    /// <summary>推进下雨 / 闪电 / 刮风。暂停时不会被调用，动画自然冻结。</summary>
+    private void UpdateWeather(double delta)
+    {
+        if (_rain != null)
+        {
+            if (_rainThunder && _flashRemaining <= 0)
+            {
+                _thunderTimer -= delta;
+                if (_thunderTimer <= 0) TriggerLightning();
+            }
+
+            if (_flashRemaining > 0)
+            {
+                _flashRemaining -= delta;
+                float k = (float)Math.Clamp(_flashRemaining / Math.Max(0.001, _flashMs / 1000.0), 0, 1);
+                _lightningFlash = Mathf.Pow(k, 0.55f); // 先亮后快速衰减
+            }
+            else
+            {
+                _lightningFlash = 0f;
+            }
+
+            _rain.Tick(delta, _lightningFlash);
+        }
+        else
+        {
+            _lightningFlash = 0f;
+        }
+
+        if (_windEnabled) UpdateWind(delta);
+    }
+
+    private void TriggerLightning()
+    {
+        _flashRemaining = _flashMs / 1000.0;
+        _thunderTimer = NextThunderDelay();
+    }
+
+    private double NextThunderDelay()
+    {
+        int lo = Math.Min(_thunderMinMs, _thunderMaxMs);
+        int hi = Math.Max(_thunderMinMs, _thunderMaxMs);
+        if (hi <= lo) return lo / 1000.0;
+        return (lo + Random.Shared.NextDouble() * (hi - lo)) / 1000.0;
+    }
+
+    /// <summary>闪电高亮时是否把音符画成纯黑（黑白对比便于读谱）。</summary>
+    private bool NoteFlashBlackActive => _flashBlackNotes && _lightningFlash > 0.25f;
+
+    /// <summary>推进刮风：游玩区域弯曲 + HUD 倾斜 + 风痕。</summary>
+    private void UpdateWind(double delta)
+    {
+        if (!_windEnabled) return;
+
+        _windTime += (float)delta * _windSpeed;
+
+        if (_windField != null)
+        {
+            var rect = _area.TracksRect();
+            float invW = 1f / Mathf.Max(1f, Size.X);
+            float x0 = rect.Position.X * invW;
+            float x1 = (rect.Position.X + rect.Size.X) * invW;
+            float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
+            _windField.SetRect(x0, x1, baseY);
+            _windField.Tick(delta, _windSpeed, _windGust);
+        }
+
+        if (_windBendHud && _hudRoot != null)
+        {
+            float sway = 1f + _windGust * (0.35f * Mathf.Sin(_windTime * 2.1f) + 0.15f * Mathf.Sin(_windTime * 5.3f + 1.7f));
+            // 以底部为基准轻微倾斜 HUD，像被风吹弯
+            float k = _windDir * _windStrength * 0.05f * sway;
+            float angle = Mathf.Atan(k);
+            var pivot = new Vector2(Size.X * 0.5f, Size.Y);
+            _hudRoot.PivotOffset = pivot;
+            _hudRoot.Rotation = angle;
+            _hud.PivotOffset = pivot;
+            _hud.Rotation = angle;
+        }
+
+        if (_windLines != null)
+            _windLines.Tick(delta, _windDir, _windStrength, _windSpeed, _windLinesAmount, _windGust);
+    }
+
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
     private void UpdateSvHud()
     {
@@ -2360,6 +2535,13 @@ public sealed partial class PlayScreen : Screen
         /// <summary>判定线的 Y 坐标（画布坐标）。</summary>
         public float JudgeLineY() => JudgeY;
 
+        /// <summary>轨道区矩形（画布坐标，含轨宽 Mod 缩放后的实际宽度）。</summary>
+        public Rect2 TracksRect()
+        {
+            EnsureLayout();
+            return new Rect2(_tracksLeft, 0f, _tracksWidth, Size.Y);
+        }
+
         /// <summary>皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
         /// 我们的画布更高，所以按判定线高度 / 480 整体等比缩放一次。
         /// </summary>
@@ -2557,6 +2739,12 @@ public sealed partial class PlayScreen : Screen
                 }
             }
 
+            // 闪电白闪：先盖住轨道区，再把音符画成纯黑，形成高对比便于读谱
+            float flash = _game._lightningFlash;
+            if (flash > 0.001f)
+                DrawRect(new Rect2(Vector2.Zero, Size),
+                    new Color(1f, 1f, 1f, Mathf.Clamp(flash, 0f, 1f) * 0.95f));
+
             // 音符
             var tuning = _game._tuning;
             var visual = _game._visual;
@@ -2628,7 +2816,7 @@ public sealed partial class PlayScreen : Screen
                         else
                         {
                             DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
-                                ColumnColor(c) with { A = bodyAlpha });
+                                NoteColor(c, bodyAlpha));
                         }
                     }
 
@@ -2641,7 +2829,7 @@ public sealed partial class PlayScreen : Screen
                             if (tail != null)
                                 DrawSkinTail(tail, c, x, w, tailY, tailAlpha);
                             else
-                                DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = tailAlpha });
+                                DrawRect(new Rect2(x, tailY - 4, w, 8), NoteColor(c, tailAlpha));
                         }
                     }
 
@@ -2661,13 +2849,17 @@ public sealed partial class PlayScreen : Screen
             }
 
             // 上隐 / 下隐遮挡：画在音符之后，保证偶发穿帮的音符也被盖住
-            for (int c = 0; c < keys; c++)
+            // （闪电白闪时跳过，否则暗色遮挡会破坏整屏白与黑音符的对比）
+            if (_game._lightningFlash <= 0.001f)
             {
-                bool up = IsUp(c);
-                float laneJudge = JudgeYFor(c);
-                float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
-                DrawCover(c, _colLeft[c], _colWidth[c], laneJudge,
-                    HideTopPx(coverDist), HideBottomPx(coverDist), up);
+                for (int c = 0; c < keys; c++)
+                {
+                    bool up = IsUp(c);
+                    float laneJudge = JudgeYFor(c);
+                    float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
+                    DrawCover(c, _colLeft[c], _colWidth[c], laneJudge,
+                        HideTopPx(coverDist), HideBottomPx(coverDist), up);
+                }
             }
 
             // 按键提示文字（缓存字符串，避免每帧调用 OS.GetKeycodeString）
@@ -2806,14 +2998,30 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
+        /// <summary>闪电白闪时音符是否画成纯黑（高对比便于读谱）。</summary>
+        private bool NoteBlack => _game.NoteFlashBlackActive;
+
+        /// <summary>音符填充色：平时是列色，白闪时可切换成纯黑。</summary>
+        private Color NoteColor(int column, float alpha)
+            => NoteBlack ? new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f))
+                         : ColumnColor(column) with { A = Mathf.Clamp(alpha, 0f, 1f) };
+
+        /// <summary>皮肤音符贴图的调制色：平时白色（原色），白闪时黑色（剪影）。</summary>
+        private Color NoteTint(float alpha)
+            => NoteBlack ? new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f))
+                         : new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+
         /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
         private void DrawFallbackNote(int column, float x, float w, float y, float alpha = 1f)
         {
             alpha = Mathf.Clamp(alpha, 0f, 1f);
-            var color = ColumnColor(column) with { A = alpha };
+            var color = NoteColor(column, alpha);
             DrawRect(new Rect2(x, y - 8, w, 16), color);
-            DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f * alpha));
-            DrawRect(new Rect2(x, y + 5, w, 3), ColumnColor(column) with { A = 0.55f * alpha });
+            if (!NoteBlack)
+            {
+                DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f * alpha));
+                DrawRect(new Rect2(x, y + 5, w, 3), ColumnColor(column) with { A = 0.55f * alpha });
+            }
         }
 
         /// <summary>按键区：有皮肤贴图就画贴图（只横向拉伸，高度保持皮肤比例），否则画内置方块。</summary>
@@ -2856,8 +3064,7 @@ public sealed partial class PlayScreen : Screen
             if (height <= 0.5f) height = 8f;
 
             var rect = new Rect2(x, centerY - height * 0.5f, w, height);
-            if (alpha >= 0.999f) DrawTextureRect(texture.Texture, rect, false);
-            else DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+            DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
         }
 
         /// <summary>皮肤音符高度参考值，进入界面时算一次。</summary>
@@ -2906,8 +3113,7 @@ public sealed partial class PlayScreen : Screen
             }
 
             var rect = new Rect2(x, drawTop, w, drawHeight);
-            if (alpha >= 0.999f) DrawTextureRect(texture.Texture, rect, false);
-            else DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+            DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
         }
 
         /// <summary>由 PlayScreen 在皮肤/布局变化后刷新。</summary>
@@ -2921,7 +3127,7 @@ public sealed partial class PlayScreen : Screen
         /// <summary>长条体/尾巴这类需要拉伸的贴图。</summary>
         private void DrawSkinStretched(SkinTexture texture, Rect2 rect, float alpha)
         {
-            DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+            DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
         }
 
         /// <summary>
@@ -2946,14 +3152,14 @@ public sealed partial class PlayScreen : Screen
             float texW = texture.Texture.GetWidth();
             if (texH <= 0.01f || texW <= 0.01f)
             {
-                DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+                DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
                 return;
             }
 
             // 小尺寸图（如 128x8 的纯色面身）直接拉伸铺满，避免取样偏移导致颜色不均
             if (!shrinkTail || texH <= 32f)
             {
-                DrawTextureRect(texture.Texture, rect, false, new Color(1, 1, 1, alpha));
+                DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
                 return;
             }
 
@@ -2964,7 +3170,7 @@ public sealed partial class PlayScreen : Screen
             float srcTop = texH - srcHeight;
 
             var src = new Rect2(0, srcTop, texW, srcHeight);
-            DrawTextureRectRegion(texture.Texture, rect, src, new Color(1, 1, 1, alpha));
+            DrawTextureRectRegion(texture.Texture, rect, src, NoteTint(alpha));
         }
     }
 
