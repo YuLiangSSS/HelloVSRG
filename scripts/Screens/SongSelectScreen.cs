@@ -503,6 +503,9 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>Mod 面板：速率滑条 + 镜像/随机开关（紧凑一行，避免把右侧撑高）。</summary>
     private Control BuildModsPanel()
     {
+        // 步长可能被设置改过：先把当前速率吸附到新的步长网格上
+        SnapRateToStep();
+
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 4);
 
@@ -645,6 +648,20 @@ public sealed partial class SongSelectScreen : Screen
         _mods.Rate = Math.Clamp(value, GameMods.MinRate, GameMods.MaxRate);
         Settings.SetActiveMods(_mods);
         RefreshModsPanel();
+    }
+
+    /// <summary>把当前速率吸附到设置里的步长网格（切换步长后保持显示一致）。</summary>
+    private void SnapRateToStep()
+    {
+        double step = GameMods.RateStep;
+        if (step <= 0) return;
+
+        double snapped = Math.Round(_mods.Rate / step) * step;
+        snapped = Math.Clamp(snapped, GameMods.MinRate, GameMods.MaxRate);
+        if (Math.Abs(snapped - _mods.Rate) < 0.000001) return;
+
+        _mods.Rate = snapped;
+        Settings.SetActiveMods(_mods);
     }
 
     /// <summary>同步 Mod 面板显示与最佳成绩（最佳按速率区分）。</summary>
