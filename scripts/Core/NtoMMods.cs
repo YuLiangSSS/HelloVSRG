@@ -46,7 +46,7 @@ public sealed class NtoMMod : ModDef
     public override string DescKey => "mods.ntomNote";
     public override ModCategory Category => ModCategory.Convert;
     public override int Order => -10;
-    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder" };
+    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder", "extend_keys" };
 
     public override IReadOnlyList<ModOption> Options => new[]
     {
@@ -224,7 +224,7 @@ public sealed class NtoMAnotherMod : ModDef
     public override string DescKey => "mods.ntomAnotherNote";
     public override ModCategory Category => ModCategory.Convert;
     public override int Order => -10;
-    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder" };
+    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder", "extend_keys" };
 
     private const double Interval = 50;
     private const double LnInterval = 10;

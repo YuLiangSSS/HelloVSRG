@@ -15,7 +15,7 @@ public sealed class DoublePlayMod : ModDef
     public override string DescKey => "mods.doublePlayNote";
     public override ModCategory Category => ModCategory.Convert;
     public override int Order => -20;
-    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder" };
+    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder", "extend_keys" };
 
     public override IReadOnlyList<ModOption> Options => new[]
     {

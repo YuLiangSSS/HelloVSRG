@@ -27,10 +27,24 @@ public enum ModOptionType
     Int,
     Float,
     Text,
+    Choice,
+}
+
+/// <summary>下拉选项的一个条目。</summary>
+public sealed class ModOptionChoice
+{
+    public string Value = "";
+    public string LabelKey = "";
+
+    public ModOptionChoice(string value, string labelKey)
+    {
+        Value = value;
+        LabelKey = labelKey;
+    }
 }
 
 /// <summary>
-/// 一个 Mod 的可调参数定义。界面会根据它自动生成控件（复选框 / 滑条 / 文本框）。
+/// 一个 Mod 的可调参数定义。界面会根据它自动生成控件（复选框 / 滑条 / 文本框 / 下拉框）。
 /// </summary>
 public sealed class ModOption
 {
@@ -41,6 +55,7 @@ public sealed class ModOption
     public double Max = 1;
     public double Step = 1;
     public string DefaultText = "0";
+    public ModOptionChoice[] Choices = Array.Empty<ModOptionChoice>();
 
     public static ModOption Toggle(string id, string labelKey, bool def = false)
         => new() { Id = id, LabelKey = labelKey, Type = ModOptionType.Toggle, DefaultText = def ? "1" : "0" };
@@ -53,6 +68,9 @@ public sealed class ModOption
 
     public static ModOption Text(string id, string labelKey, string def = "")
         => new() { Id = id, LabelKey = labelKey, Type = ModOptionType.Text, DefaultText = def };
+
+    public static ModOption Choice(string id, string labelKey, string defaultText, params ModOptionChoice[] choices)
+        => new() { Id = id, LabelKey = labelKey, Type = ModOptionType.Choice, DefaultText = defaultText, Choices = choices };
 }
 
 /// <summary>
@@ -150,6 +168,7 @@ public static class ModRegistry
         Register(new NtoMAnotherMod());
         Register(new DoublePlayMod());
         Register(new GracerMod());
+        Register(new ExtendKeysMod());
     }
 
     public static void Register(ModDef def)

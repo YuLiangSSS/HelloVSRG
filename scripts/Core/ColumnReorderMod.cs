@@ -19,7 +19,7 @@ public sealed class ColumnReorderMod : ModDef
     public override string DescKey => "mods.reorderNote";
     public override ModCategory Category => ModCategory.Convert;
     public override int Order => 100;
-    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder" };
+    public override string[] Incompatible => new[] { "ntom", "ntom_another", "double_play", "reorder", "extend_keys" };
 
     public override IReadOnlyList<ModOption> Options => new[]
     {

@@ -368,6 +368,35 @@ public sealed partial class ModOverlay : Control
                 return box;
             }
 
+            case ModOptionType.Choice:
+            {
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                row.AddThemeConstantOverride("separation", 10);
+
+                var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
+                label.CustomMinimumSize = new Vector2(150, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(label);
+
+                var option = Ui.MakeOption(14);
+                option.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                var labels = opt.Choices.Select(c => Ui.T(c.LabelKey)).ToArray();
+                Ui.FillOption(option, labels);
+
+                string currentValue = _mods.GetText(def.Id, opt.Id, opt.DefaultText);
+                int selected = Array.FindIndex(opt.Choices, c => c.Value == currentValue);
+                option.Selected = selected >= 0 ? selected : 0;
+                option.ItemSelected += index =>
+                {
+                    int i = Mathf.Clamp((int)index, 0, opt.Choices.Length - 1);
+                    _mods.SetText(def.Id, opt.Id, opt.Choices[i].Value);
+                    Persist();
+                };
+
+                row.AddChild(option);
+                return row;
+            }
+
             default:
             {
                 var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
