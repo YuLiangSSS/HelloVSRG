@@ -148,6 +148,13 @@ public sealed partial class PlayScreen : Screen
     private int _thunderMinMs = 15000;
     private int _thunderMaxMs = 35000;
     private float _lightningFlash;        // 0..1 当前白闪强度
+    private WeatherAudio? _weatherAudio;
+    private bool _rainSound;
+    private bool _thunderSound;
+    private float _rainVolume;
+    private float _rainAmount01 = 0.5f;
+    private bool _windSound;
+    private float _windVolume;
 
     // ---------- 刮风 Mod ----------
     private WindEffect? _windField;
@@ -404,6 +411,8 @@ public sealed partial class PlayScreen : Screen
             _windSpeed = Mathf.Clamp(_mods.GetInt("wind", "speed", 100) / 100f, 0.1f, 5f);
             _windLinesAmount = Mathf.Clamp(_mods.GetInt("wind", "lines", 35) / 100f, 0f, 1f);
             _windBendHud = _mods.GetBool("wind", "bendHud", true);
+            _windSound = _mods.GetBool("wind", "sound", true);
+            _windVolume = Mathf.Clamp(_mods.GetInt("wind", "soundVolume", 45) / 100f, 0f, 1f);
 
             if (_mods.GetBool("wind", "bendPlayfield", true))
             {
@@ -968,6 +977,7 @@ public sealed partial class PlayScreen : Screen
     public override void _ExitTree()
     {
         _audio?.Stop();
+        _weatherAudio?.StopAll();
         ResetShake();
         base._ExitTree();
     }
@@ -1934,6 +1944,10 @@ public sealed partial class PlayScreen : Screen
 
             _rainThunder = _mods.GetBool("rain", "thunder", false);
             _flashBlackNotes = _mods.GetBool("rain", "flashBlackNotes", true);
+            _rainSound = _mods.GetBool("rain", "sound", true);
+            _thunderSound = _mods.GetBool("rain", "soundThunder", true);
+            _rainVolume = Mathf.Clamp(_mods.GetInt("rain", "soundVolume", 55) / 100f, 0f, 1f);
+            _rainAmount01 = Mathf.Clamp(_mods.GetInt("rain", "amount", 50) / 100f, 0f, 1f);
             _flashMs = Mathf.Clamp(_mods.GetInt("rain", "flashMs", 140), 40, 400);
             _thunderMinMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMin", 15), 3, 120) * 1000;
             _thunderMaxMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMax", 35), 3, 180) * 1000;
@@ -1948,6 +1962,10 @@ public sealed partial class PlayScreen : Screen
             Ui.Fill(_windLines);
             AddChild(_windLines);
         }
+
+        // 天气音效（代码合成）：有雨或风就创建，开关/音量由各 Mod 参数控制
+        if (_rain != null || _windEnabled)
+            _weatherAudio = new WeatherAudio(this);
     }
 
     /// <summary>推进下雨 / 闪电 / 刮风。暂停时不会被调用，动画自然冻结。</summary>
@@ -1980,12 +1998,27 @@ public sealed partial class PlayScreen : Screen
         }
 
         if (_windEnabled) UpdateWind(delta);
+
+        // 天气音效音量跟随雨量 / 风力
+        if (_weatherAudio != null)
+        {
+            float rainLevel = _rainSound && _rain != null
+                ? _rainVolume * (0.25f + 0.75f * _rainAmount01)
+                : 0f;
+            _weatherAudio.SetRainLevel(rainLevel);
+
+            float windLevel = _windSound && _windEnabled
+                ? _windVolume * (0.30f + 0.70f * _windStrength)
+                : 0f;
+            _weatherAudio.SetWindLevel(windLevel, _windStrength);
+        }
     }
 
     private void TriggerLightning()
     {
         _flashRemaining = _flashMs / 1000.0;
         _thunderTimer = NextThunderDelay();
+        _weatherAudio?.PlayThunder(_thunderSound ? _rainVolume : 0f);
     }
 
     private double NextThunderDelay()
@@ -2421,6 +2454,7 @@ public sealed partial class PlayScreen : Screen
         _audio.StreamPaused = true;
         _heatWave?.Freeze();
         ResetShake();
+        _weatherAudio?.SetPaused(true);
         RefreshPauseInfo();
     }
 
@@ -2428,6 +2462,7 @@ public sealed partial class PlayScreen : Screen
     {
         _paused = false;
         _pauseLayer.Visible = false;
+        _weatherAudio?.SetPaused(false);
         if (_audio.Stream != null && _started) _audio.StreamPaused = false;
     }
 

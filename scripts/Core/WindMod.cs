@@ -34,6 +34,8 @@ public sealed class WindMod : ModDef
         ModOption.Int("gust", "mods.wind.gust", 0, 100, 35, 5),
         ModOption.Int("speed", "mods.wind.speed", 20, 300, 100, 10),
         ModOption.Int("lines", "mods.wind.lines", 0, 100, 35, 5),
+        ModOption.Toggle("sound", "mods.wind.sound", true),
+        ModOption.Int("soundVolume", "mods.wind.soundVolume", 0, 100, 45, 5),
     };
 
     public override string Label(GameMods mods) => "WIND";

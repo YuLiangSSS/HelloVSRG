@@ -28,6 +28,9 @@ public sealed class RainMod : ModDef
         ModOption.Int("thunderMax", "mods.rain.thunderMax", 3, 180, 35, 1),
         ModOption.Int("flashMs", "mods.rain.flashMs", 40, 400, 140, 10),
         ModOption.Toggle("flashBlackNotes", "mods.rain.flashBlackNotes", true),
+        ModOption.Toggle("sound", "mods.rain.sound", true),
+        ModOption.Int("soundVolume", "mods.rain.soundVolume", 0, 100, 55, 5),
+        ModOption.Toggle("soundThunder", "mods.rain.soundThunder", true),
     };
 
     public override string Label(GameMods mods) => "RAIN";
