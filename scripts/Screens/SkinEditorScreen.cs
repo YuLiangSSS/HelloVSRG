@@ -97,7 +97,7 @@ public sealed partial class SkinEditorScreen : Screen
         rightBox.AddThemeConstantOverride("separation", 8);
         rightPanel.AddChild(rightBox);
 
-        rightBox.AddChild(Ui.MakeLabel(Ui.T("skin.preview"), 16, Accent));
+        rightBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.preview"), 16));
 
         _preview = new HoldPreview { SizeFlagsVertical = SizeFlags.ExpandFill };
         rightBox.AddChild(_preview);
@@ -154,7 +154,7 @@ public sealed partial class SkinEditorScreen : Screen
         _paramBox.AddChild(Ui.Spacer(8));
 
         // ---- 面尾拼接渲染 ----
-        _paramBox.AddChild(Ui.MakeLabel(Ui.T("skin.tailSection"), 18, Ui.Accent));
+        _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.tailSection"), 18));
         _paramBox.AddChild(Ui.Spacer(4));
 
         var alignToggle = new CheckBox

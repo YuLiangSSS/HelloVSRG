@@ -31,3 +31,8 @@ obj/
 
 # 截图/文档产物（不入库）
 /docs/
+
+# 开发期截图/自检脚本（不入库）
+/scripts/Dev/
+/scenes/DevShot.tscn
+/scenes/ScoreCheck.tscn
