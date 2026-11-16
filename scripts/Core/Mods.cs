@@ -157,6 +157,7 @@ public static class ModRegistry
         Register(new RandomMod());
         Register(new ConstantSpeedMod());
         Register(new HeatWaveMod());
+        Register(new PlayfieldScaleMod());
         Register(new AutoplayMod());
 
         // 转谱 / LN 系 Mod

@@ -127,6 +127,13 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>热浪达到满屏所需连击数。</summary>
     private int _heatFullCombo = 150;
+
+    /// <summary>轨宽缩放 Mod：当前横向缩放（1 = 原样，&lt;1 变窄，&gt;1 变宽）。</summary>
+    private float _playfieldScale = 1f;
+    private bool _pfEnabled;
+    private bool _pfWiden;
+    private float _pfStrength;            // 0..1，最大变化比例
+    private int _pfFullCombo = 300;       // 达到最大变化所需连击
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
@@ -318,6 +325,16 @@ public sealed partial class PlayScreen : Screen
         _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(_area);
         AddChild(_area);
+
+        // 轨宽缩放 Mod：读参数；实际横向缩放由 PlayArea.EnsureLayout 应用。
+        if (_mods.IsActive("playfieldscale"))
+        {
+            _pfEnabled = true;
+            _pfWiden = string.Equals(_mods.GetText("playfieldscale", "direction", "narrow"),
+                "wide", StringComparison.OrdinalIgnoreCase);
+            _pfStrength = Mathf.Clamp(_mods.GetInt("playfieldscale", "strength", 70) / 100f, 0f, 1f);
+            _pfFullCombo = Mathf.Max(1, _mods.GetInt("playfieldscale", "fullCombo", 300));
+        }
 
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
         // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
@@ -860,6 +877,7 @@ public sealed partial class PlayScreen : Screen
                 _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
                 UpdateSeekBar();
                 UpdateHeatWave(delta);
+                UpdatePlayfieldScale(delta);
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -882,6 +900,7 @@ public sealed partial class PlayScreen : Screen
         _area.QueueRedraw();
         UpdateSeekBar();
         UpdateHeatWave(delta);
+        UpdatePlayfieldScale(delta);
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -1712,6 +1731,38 @@ public sealed partial class PlayScreen : Screen
         _heatWave.Tick(delta, level);
     }
 
+    /// <summary>
+    /// 按连击推进轨宽缩放：ratio = 连击 / 满变化连击；
+    /// 变窄时从 1 收到 1 - 0.7*strength（最低 0.3），变宽时从 1 扩到 1 + strength（最高 2.0）。
+    /// 用指数平滑过渡，避免轨宽突变。
+    /// </summary>
+    private void UpdatePlayfieldScale(double delta)
+    {
+        if (!_pfEnabled) return;
+
+        float ratio = Mathf.Clamp((float)_combo / _pfFullCombo, 0f, 1f);
+        float target = 1f;
+        if (ratio > 0f)
+        {
+            if (_pfWiden)
+            {
+                float maxScale = 1f + _pfStrength;              // 最多 2.0x
+                target = Mathf.Lerp(1f, maxScale, ratio);
+            }
+            else
+            {
+                float minScale = 1f - 0.7f * _pfStrength;       // 最低 0.3x
+                target = Mathf.Lerp(1f, minScale, ratio);
+            }
+        }
+
+        float t = 1f - Mathf.Exp(-6f * (float)delta);
+        _playfieldScale = Mathf.Lerp(_playfieldScale, target, t);
+
+        if (Mathf.Abs(target - 1f) < 0.0005f && Mathf.Abs(_playfieldScale - 1f) < 0.0005f)
+            _playfieldScale = 1f;
+    }
+
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
     private void UpdateSvHud()
     {
@@ -2167,6 +2218,8 @@ public sealed partial class PlayScreen : Screen
         private Vector2 _layoutCacheSize = Vector2.Zero;
         private int _layoutCacheKeys = -1;
         private ulong _layoutCacheSkin;
+        /// <summary>缓存时使用的轨宽缩放（轨宽 Mod 会逐帧改变它）。</summary>
+        private float _layoutCacheScale = 1f;
 
         /// <summary>轨道区（所有列）的左边界与总宽度。</summary>
         private float _tracksLeft;
@@ -2179,7 +2232,8 @@ public sealed partial class PlayScreen : Screen
             if (_colLeft.Length == _game._keyCount
                 && _layoutCacheSize == Size
                 && _layoutCacheKeys == _game._keyCount
-                && _layoutCacheSkin == skinId)
+                && _layoutCacheSkin == skinId
+                && Mathf.IsEqualApprox(_layoutCacheScale, _game._playfieldScale))
             {
                 return;
             }
@@ -2187,6 +2241,7 @@ public sealed partial class PlayScreen : Screen
             _layoutCacheSize = Size;
             _layoutCacheKeys = _game._keyCount;
             _layoutCacheSkin = skinId;
+            _layoutCacheScale = _game._playfieldScale;
 
             int keys = _game._keyCount;
             _colLeft = new float[keys];
@@ -2206,6 +2261,7 @@ public sealed partial class PlayScreen : Screen
                 }
                 _tracksLeft = PlayLeft;
                 _tracksWidth = PlayWidth;
+                ApplyPlayfieldScale(_game._playfieldScale);
                 return;
             }
 
@@ -2234,6 +2290,26 @@ public sealed partial class PlayScreen : Screen
             float offset = (Size.X - _tracksWidth) * 0.5f - _tracksLeft;
             _tracksLeft += offset;
             for (int i = 0; i < keys; i++) _colLeft[i] += offset;
+
+            ApplyPlayfieldScale(_game._playfieldScale);
+        }
+
+        /// <summary>
+        /// 以轨道区中心为原点，把每列的左右边界与宽度按 <paramref name="scale"/> 横向缩放。
+        /// scale = 1 时无变化；&lt;1 变窄，&gt;1 变宽。列中心同步向中心收拢/外扩。
+        /// </summary>
+        private void ApplyPlayfieldScale(float scale)
+        {
+            if (Mathf.Abs(scale - 1f) < 0.0005f) return;
+
+            float cx = _tracksLeft + _tracksWidth * 0.5f;
+            for (int i = 0; i < _colLeft.Length; i++)
+            {
+                _colLeft[i] = cx + (_colLeft[i] - cx) * scale;
+                _colWidth[i] *= scale;
+            }
+            _tracksWidth *= scale;
+            _tracksLeft = cx - _tracksWidth * 0.5f;
         }
 
         /// <summary>第 c 列的左边界（相对画布）。</summary>
@@ -2270,8 +2346,8 @@ public sealed partial class PlayScreen : Screen
         public int ColumnAt(Vector2 position)
         {
             EnsureLayout();
-            float x = position.X - PlayLeft;
-            if (x < 0 || x >= PlayWidth) return -1;
+            // 用实际轨道区范围（轨宽 Mod 后与原始 PlayWidth 可能不同）
+            if (position.X < _tracksLeft || position.X >= _tracksLeft + _tracksWidth) return -1;
 
             for (int c = 0; c < _colLeft.Length; c++)
             {
@@ -2428,8 +2504,9 @@ public sealed partial class PlayScreen : Screen
             }
             else
             {
-                float playLeft = PlayLeft;
-                float playWidth = PlayWidth;
+                // 背板跟随实际轨道区（轨宽 Mod 缩放后同步变宽/变窄）
+                float playLeft = _tracksLeft;
+                float playWidth = _tracksWidth;
                 DrawRect(new Rect2(playLeft - 8, 0, playWidth + 16, Size.Y),
                     new Color(0.02f, 0.03f, 0.05f, 0.78f));
             }

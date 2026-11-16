@@ -77,6 +77,7 @@ ModRegistry.Register(new MyMod());
   读取已经画好的画面做折射 / 调色。覆盖层必须加在 HUD 之后、暂停 `CanvasLayer` 之前。
 - 每帧在 `_Process` 里推进参数（如连击）；未激活时设 `Visible = false`，完全不参与渲染。
 - 想让 HUD 保持清晰：把效果节点插在 HUD 之前（`BuildHud()` 之前）；想连 HUD 一起扭曲就插在 HUD 之后。热浪用参数 `distortHud` 在两种层级间切换，可参考。
+- 只改轨道布局（不涉及 shader）的 Mod（如轨宽缩放 `PlayfieldScaleMod`）：在 `PlayArea.EnsureLayout` 里按 Mod 参数调整 `_colLeft` / `_colWidth` 与 `_tracksLeft` / `_tracksWidth` 即可，判定不变。
 
 ## 注意
 
