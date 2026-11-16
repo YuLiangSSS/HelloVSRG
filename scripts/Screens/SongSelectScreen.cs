@@ -52,6 +52,7 @@ public sealed partial class SongSelectScreen : Screen
     private Label _artist = null!;
     private Label _meta = null!;
     private Label _bestLabel = null!;
+    private HBoxContainer _statsRow = null!;
     private Label _empty = null!;
     private Button _playButton = null!;
 
@@ -262,6 +263,11 @@ public sealed partial class SongSelectScreen : Screen
         _bestLabel.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_bestLabel);
 
+        // 谱面统计行：普通音符数 / 长条数 / (osu) OD / HP
+        _statsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
+        _statsRow.AddThemeConstantOverride("separation", 8);
+        titleCard.AddChild(_statsRow);
+
         // 难度区（空状态时整块隐藏，避免留白）
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         _chartSection.AddThemeConstantOverride("separation", 8);
@@ -275,7 +281,7 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 96),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); };
+        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
@@ -640,6 +646,7 @@ public sealed partial class SongSelectScreen : Screen
         _title.Text = "";
         _artist.Text = "";
         _meta.Text = "";
+        if (_statsRow != null) _statsRow.Visible = false;
         _chartSection.Visible = false;
         _chartPanel.Visible = false;
         _playButton.Disabled = true;
@@ -882,6 +889,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_song.Charts.Count > 0) _chartList.Select(0);
 
         RefreshBestScore();
+        RefreshChartStats();
         RefreshStartButton();
         RefreshChartPanel();
         StartPreview();
@@ -917,6 +925,40 @@ public sealed partial class SongSelectScreen : Screen
     private void RefreshStartButton()
     {
         _playButton.Disabled = _song == null || _song.Charts.Count == 0 || _chartList.ItemCount == 0;
+    }
+
+    /// <summary>刷新谱面统计行：普通音符数 / 长条数 /（osu）OD / HP。</summary>
+    private void RefreshChartStats()
+    {
+        if (_statsRow == null) return;
+
+        foreach (var child in _statsRow.GetChildren())
+        {
+            _statsRow.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        if (_song == null || _song.Charts.Count == 0)
+        {
+            _statsRow.Visible = false;
+            return;
+        }
+
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        var chart = _song.Charts[index];
+        _statsRow.Visible = true;
+
+        // 普通音符（米）/ 长条（面）
+        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statNote", chart.NoteCount), Ui.Accent, 13));
+        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statLong", chart.LongNoteCount), Ui.Pink, 13));
+
+        // osu 谱面额外显示 OD / HP
+        if (chart.IsOsu)
+        {
+            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statOd", $"{chart.OverallDifficulty:0.#}"), TextDim, 13));
+            if (chart.HpDrain >= 0)
+                _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statHp", $"{chart.HpDrain:0.#}"), TextDim, 13));
+        }
     }
 
     private int SelectedChartIndex()
@@ -1097,5 +1139,6 @@ public sealed partial class SongSelectScreen : Screen
         RefreshStartButton();
         RefreshChartPanel();
         RefreshBestScore();
+        RefreshChartStats();
     }
 }

@@ -91,6 +91,7 @@ public static class OsuParser
                 case "Difficulty":
                     if (TryValue(line, "CircleSize", out var cs)) info.KeyCount = Mathf.RoundToInt(Num(cs));
                     else if (TryValue(line, "OverallDifficulty", out var od)) info.OverallDifficulty = Num(od);
+                    else if (TryValue(line, "HPDrainRate", out var hp)) info.HpDrain = Num(hp);
                     break;
 
                 case "Events":

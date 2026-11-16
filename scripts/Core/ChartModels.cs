@@ -33,6 +33,13 @@ public sealed class ChartInfo
     public string Version = "";
     public int KeyCount = 4;
     public double OverallDifficulty = 8;
+
+    /// <summary>HP 消耗（osu 的 HPDrainRate，0~10）。仅 osu 谱面有意义。</summary>
+    public double HpDrain = -1;
+
+    /// <summary>谱面来源格式（目前只有 osu）。</summary>
+    public bool IsOsu = true;
+
     public double PreviewTime = -1;
 
     /// <summary>音频总时长（秒），扫描时读取，未知为 0。</summary>
@@ -47,6 +54,28 @@ public sealed class ChartInfo
     private ChartNote[]? _notes;
 
     public ChartNote[] Notes => _notes ??= OsuParser.ParseNotes(ChartPath, KeyCount);
+
+    /// <summary>普通音符（点按）数量。</summary>
+    public int NoteCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var note in Notes) if (!note.IsHold) n++;
+            return n;
+        }
+    }
+
+    /// <summary>长条（长按）音符数量。</summary>
+    public int LongNoteCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var note in Notes) if (note.IsHold) n++;
+            return n;
+        }
+    }
 
     public string DisplayLine => string.IsNullOrEmpty(Artist) ? Title : $"{Artist} - {Title}";
 
