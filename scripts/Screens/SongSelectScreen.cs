@@ -98,7 +98,8 @@ public sealed partial class SongSelectScreen : Screen
         {
             var chart = _song.Charts[i];
             var rec = ScoreStore.Best(chart.ChartPath);
-            _chartList.SetItemText(i, chart.DiffTag + (rec != null ? $"   ★ {rec.Score:0000000}" : ""));
+            string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
+            _chartList.SetItemText(i, $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}{suffix}");
         }
         if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
     }
@@ -847,8 +848,8 @@ public sealed partial class SongSelectScreen : Screen
         foreach (var chart in _song.Charts)
         {
             var rec = ScoreStore.Best(chart.ChartPath);
-            string suffix = rec != null ? $"   ★ {rec.Score:0000000}" : "";
-            _chartList.AddItem(chart.DiffTag + suffix);
+            string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
+            _chartList.AddItem($"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}{suffix}");
         }
         if (_song.Charts.Count > 0) _chartList.Select(0);
 
