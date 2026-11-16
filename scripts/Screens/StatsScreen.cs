@@ -139,6 +139,25 @@ public sealed partial class StatsScreen : Screen
                 acc.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(acc);
 
+                // 有回放时给一个观看按钮
+                if (rec.HasReplay)
+                {
+                    var chartRef = chart;
+                    var recRef = rec;
+                    var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
+                    {
+                        var replay = ReplayStore.Load(recRef.ReplayId);
+                        if (replay == null)
+                        {
+                            Game.Instance?.Notify(Ui.T("result.replayMissing"), "error");
+                            return;
+                        }
+                        Game.Instance?.ShowReplay(chartRef, replay);
+                    }, 13);
+                    watch.CustomMinimumSize = new Vector2(130, 36);
+                    row.AddChild(watch);
+                }
+
                 rows.AddChild(row);
             }
         }

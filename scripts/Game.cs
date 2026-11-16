@@ -255,9 +255,7 @@ public sealed partial class Game : Control
         Swap(play);
     }
 
-    /// <summary>
-    /// 进入自动回放模式：观看谱面，输入无效，判定按当前判定集自动计算。
-    /// </summary>
+    /// <summary>进入自动回放模式：观谱面，输入无效，判定按当前判定集自动计算。</summary>
     public void StartAutoplay(ChartInfo chart, double startMs)
     {
         if (chart.Notes.Length == 0)
@@ -274,6 +272,24 @@ public sealed partial class Game : Control
 
         var play = new PlayScreen();
         play.Setup(chart, autoplay);
+        Swap(play);
+    }
+
+    /// <summary>打开独立结算页面。</summary>
+    public void ShowResult(ChartInfo chart, ScoreRecord record, ScoreRecord? previousBest, bool isNewBest)
+    {
+        var screen = new ResultScreen();
+        screen.Setup(chart, record, previousBest, isNewBest);
+        // 结算页「返回」回到选歌
+        Swap(screen);
+    }
+
+    /// <summary>播放一份保存的自动回放（重放玩家输入）。</summary>
+    public void ShowReplay(ChartInfo chart, ReplayData replay)
+    {
+        if (chart.Notes.Length == 0) { ShowSongSelect(); return; }
+        var play = new PlayScreen();
+        play.SetupReplay(chart, replay);
         Swap(play);
     }
 

@@ -507,6 +507,8 @@ public static class Loc
         ["result.maxCombo"] = ("最大连击", "Max Combo"),
         ["result.retry"] = ("重试   (R)", "Retry   (R)"),
         ["result.back"] = ("返回选歌   (Esc)", "Song Select   (Esc)"),
+        ["result.watchReplay"] = ("▶ 观看回放", "▶ Watch Replay"),
+        ["result.replayMissing"] = ("回放文件缺失，无法播放", "Replay file missing"),
 
         // 成绩展示（选歌 / 曲库）
         ["score.best"] = ("最佳 {0}", "Best {0}"),

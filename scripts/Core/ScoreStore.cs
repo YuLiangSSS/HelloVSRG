@@ -27,6 +27,12 @@ public sealed class ScoreRecord
     /// <summary>各档计数（顺序与判定集档位一致）。</summary>
     public int[] JudgeCounts { get; set; } = Array.Empty<int>();
 
+    /// <summary>回放文件 id（对应 user://replays/&lt;id&gt;.json）。空串 = 无回放。</summary>
+    public string ReplayId { get; set; } = "";
+
+    /// <summary>该成绩是否有可播放的回放。</summary>
+    public bool HasReplay => !string.IsNullOrEmpty(ReplayId);
+
     public DateTime AtUtc =>
         DateTime.TryParse(At, out var t) ? t.ToLocalTime() : DateTime.MinValue;
 }
@@ -39,8 +45,22 @@ public static class ScoreStore
 {
     private const string Path = "user://scores.json";
 
+    /// <summary>
+    /// 成绩文件结构版本。加入回放功能后，旧版（无回放）成绩不再兼容——
+    /// 读取到旧版本时整体清空（连同旧回放），用户从新版本重新开始记录。
+    /// 升到 2：每条成绩带 ReplayId。
+    /// </summary>
+    private const int SchemaVersion = 2;
+
     /// <summary>每个谱面保留多少条历史（防止无限增长）。</summary>
     private const int MaxHistory = 30;
+
+    /// <summary>带版本号的存储容器。</summary>
+    private sealed class StoreFile
+    {
+        public int Version { get; set; }
+        public Dictionary<string, Entry> Data { get; set; } = new();
+    }
 
     private sealed class Entry
     {
@@ -66,9 +86,21 @@ public static class ScoreStore
             string abs = ProjectSettings.GlobalizePath(Path);
             if (!File.Exists(abs)) return;
 
-            var model = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(abs));
-            if (model == null) return;
-            foreach (var pair in model)
+            string json = File.ReadAllText(abs);
+
+            // 先读版本号。旧版本（≤1 / 缺字段）不兼容回放功能：整体清空并删掉旧回放。
+            int version = ReadVersion(json);
+            if (version < SchemaVersion)
+            {
+                GD.Print($"[ScoreStore] 旧版成绩文件（v{version}）不兼容回放，已清空。");
+                try { File.Delete(abs); } catch { /* 忽略 */ }
+                ReplayStore.DeleteAll();
+                return;
+            }
+
+            var model = JsonSerializer.Deserialize<StoreFile>(json);
+            if (model?.Data == null) return;
+            foreach (var pair in model.Data)
             {
                 if (pair.Value?.History == null) continue;
                 Data[pair.Key] = pair.Value;
@@ -80,13 +112,35 @@ public static class ScoreStore
         }
     }
 
+    /// <summary>只读文件里的 version 字段（容错旧格式）。</summary>
+    private static int ReadVersion(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("Version", out var v)
+                && v.TryGetInt32(out int ver))
+                return ver;
+
+            // 旧格式：顶层直接是 { 谱面路径: { History: [...] } }，没有 Version
+            return 1;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
+
     public static void Save()
     {
         if (!_dirty) return;
         try
         {
             string abs = ProjectSettings.GlobalizePath(Path);
-            File.WriteAllText(abs, JsonSerializer.Serialize(Data,
+            var file = new StoreFile { Version = SchemaVersion, Data = Data };
+            File.WriteAllText(abs, JsonSerializer.Serialize(file,
                 new JsonSerializerOptions { WriteIndented = false }));
             _dirty = false;
         }
@@ -125,6 +179,13 @@ public static class ScoreStore
 
             if (best != null && !trimmed.Contains(best) && entry.History.Contains(best))
                 trimmed.Add(best);
+
+            // 被裁掉的历史记录，连同它的回放文件一起删除
+            foreach (var dropped in entry.History)
+            {
+                if (!trimmed.Contains(dropped) && dropped.HasReplay)
+                    ReplayStore.Delete(dropped.ReplayId);
+            }
 
             entry.History = trimmed;
         }
@@ -192,6 +253,7 @@ public static class ScoreStore
         Data.Clear();
         _dirty = true;
         Save();
+        ReplayStore.DeleteAll();
         Changed?.Invoke();
     }
 }

@@ -67,6 +67,15 @@ public sealed partial class PlayScreen : Screen
     /// <summary>自动回放（非 null 时为回放模式，输入被忽略、时间由回放驱动）。</summary>
     private Autoplay? _autoplay;
 
+    /// <summary>变节拍回放（非 null 时为「重放玩家输入」模式）。</summary>
+    private ReplayData? _replay;
+
+    /// <summary>回放模式当前已喂到第几条输入。</summary>
+    private int _replayCursor;
+
+    /// <summary>是否处于任何回放模式（自动回放或变节拍回放）。</summary>
+    private bool IsReplayMode => _autoplay != null || _replay != null;
+
     /// <summary>HUD 布局配置。</summary>
     private HudConfig _hudConfig = new();
 
@@ -99,7 +108,6 @@ public sealed partial class PlayScreen : Screen
     /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
     private JudgeOverlay _hud = null!;
     private Control _pauseRoot = null!;
-    private ResultPanel? _result;
 
     /// <summary>回放进度条（仅自动回放时创建）。</summary>
     private SeekBar? _seekBar;
@@ -183,6 +191,45 @@ public sealed partial class PlayScreen : Screen
             GD.PushWarning($"谱面没有音符：{chart.ChartPath}");
     }
 
+    /// <summary>
+    /// 进入「重放玩家输入」模式：加载一份回放，按其中的输入时序在本屏重演判定。
+    /// 音频、判定、连击、分数都与原局一致，可拖动底部进度条跳转。
+    /// </summary>
+    public void SetupReplay(ChartInfo chart, ReplayData replay)
+    {
+        Setup(chart);
+        _replay = replay;
+
+        // 用回放里的落速/偏移/判定集还原当时的手感
+        if (replay.ScrollMs > 1) _scrollMs = Math.Clamp(replay.ScrollMs, Settings.MinScrollMs, Settings.MaxScrollMs);
+        _offsetMs = replay.OffsetMs;
+        _judgeSet = JudgeSets.ResolveById(replay.JudgeSetId, chart.OverallDifficulty);
+        _mechanics = _judgeSet.HoldMechanics.Clone();
+        _judgeCounts = new int[_judgeSet.Windows.Count];
+
+        _replayCursor = 0;
+    }
+
+    /// <summary>重放模式下，按时间轴喂入玩家的历史输入。</summary>
+    private void AdvanceReplayInputs()
+    {
+        if (_replay == null) return;
+        var inputs = _replay.Inputs;
+        while (_replayCursor < inputs.Count && inputs[_replayCursor].Time <= _songTime)
+        {
+            var ev = inputs[_replayCursor++];
+            if (ev.Down)
+            {
+                _keyHeld[ev.Column] = true;
+                TryHitColumn(ev.Column);
+            }
+            else
+            {
+                _keyHeld[ev.Column] = false;
+            }
+        }
+    }
+
     protected override void Build()
     {
         // 打击音走 HitSound 总线，优先用皮肤里的样本
@@ -232,10 +279,10 @@ public sealed partial class PlayScreen : Screen
         _readyLabel.Text = Ui.T("play.ready");
 
         // 回放模式不需要「准备…」：直接隐藏，避免底部出现多余的白字
-        if (_autoplay != null) _readyLabel.Visible = false;
+        if (IsReplayMode) _readyLabel.Visible = false;
 
-        // 回放进度条：仅在自动回放时出现，放在画面最下方，可点击/拖动跳转
-        if (_autoplay != null) BuildSeekBar();
+        // 回放进度条：自动回放 / 变节拍回放都出现，放到最下方，可点击/拖动跳转
+        if (IsReplayMode) BuildSeekBar();
 
         // 缓存按键名与皮肤尺寸，避免每帧计算
         _area.RefreshKeyLabels();
@@ -462,8 +509,55 @@ public sealed partial class PlayScreen : Screen
     /// <summary>进度条请求跳转到指定比例（0~1）。</summary>
     private void OnSeekBarSeek(double ratio)
     {
-        if (_autoplay == null) return;
-        SeekAutoplay(ratio * TotalSongMs());
+        double target = ratio * TotalSongMs();
+        if (_autoplay != null) { SeekAutoplay(target); return; }
+        if (_replay != null) SeekReplay(target);
+    }
+
+    /// <summary>
+    /// 变节拍回放跳转：重置到 0 再快速重演到目标时间，保证分数/连击/判定一致。
+    /// 重建可视音符 + 重新喂入历史输入。
+    /// </summary>
+    private void SeekReplay(double targetMs)
+    {
+        if (_replay == null) return;
+
+        double total = TotalSongMs();
+        targetMs = Math.Clamp(targetMs, 0, total);
+
+        // 重置全部判定状态
+        Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
+        _score = 0;
+        _combo = 0;
+        _maxCombo = 0;
+        _accuracySum = 0;
+        _accuracyCount = 0;
+        _visual.Clear();
+        _nextIndex = 0;
+        Array.Clear(_keyHeld, 0, _keyHeld.Length);
+        _replayCursor = 0;
+
+        // 静默重演：把 [0, target] 区间内的输入依次喂进去，直接得到目标状态
+        _songTime = targetMs;
+        UpdateNotes(0);          // 把该时间窗内的音符放进可视区
+        AdvanceReplayInputs();
+
+        // 音频跳到目标时间
+        if (_audio.Stream != null)
+        {
+            float sec = (float)(targetMs / 1000.0);
+            double cur = _audio.GetPlaybackPosition();
+            if (Math.Abs(cur - sec) > 0.05)
+            {
+                _audio.Seek(sec);
+                if (!_audio.Playing) _audio.Play();
+            }
+        }
+
+        _finished = false;
+        UpdateHud();
+        _area.QueueRedraw();
+        _seekBar?.SetRatioSilent(total <= 0 ? 0 : targetMs / total);
     }
 
     /// <summary>
@@ -497,13 +591,8 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
-        // 允许从歌曲尾部往回跳后继续播放（结算面板若已弹出则移除）
+        // 允许从歌曲尾部往回跳后继续播放
         _finished = false;
-        if (_result != null)
-        {
-            _result.QueueFree();
-            _result = null;
-        }
 
         // 同步 HUD 状态
         _judgeCounts = _autoplay.JudgeCounts;
@@ -561,6 +650,13 @@ public sealed partial class PlayScreen : Screen
         UpdateNotes(delta);
         UpdateJudgeLabel(delta);
         UpdateHud();
+
+        // 变节拍回放：按历史输入时序喂入（须在 UpdateNotes 之后，保证判定落点一致）
+        if (_replay != null)
+        {
+            AdvanceReplayInputs();
+            _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
+        }
 
         _area.QueueRedraw();
         UpdateProgressBar();
@@ -1317,6 +1413,7 @@ public sealed partial class PlayScreen : Screen
             if (column >= 0)
             {
                 _keyHeld[column] = true;
+                RecordInput(column, true);
                 TryHitColumn(column);
                 AcceptEvent();
             }
@@ -1327,9 +1424,23 @@ public sealed partial class PlayScreen : Screen
             if (column >= 0)
             {
                 _keyHeld[column] = false;
+                RecordInput(column, false);
                 AcceptEvent();
             }
         }
+    }
+
+    // ---------- 回放录制 ----------
+
+    /// <summary>本局的所有输入事件（用于保存回放）。</summary>
+    private readonly List<ReplayInput> _replayInputs = new();
+
+    /// <summary>记录一次输入事件（时间取当前歌曲时间）。</summary>
+    private void RecordInput(int column, bool down)
+    {
+        // 自动回放 / 变节拍回放都不录（没有真实输入），且只在开始后记录
+        if (IsReplayMode || _finished) return;
+        _replayInputs.Add(new ReplayInput(_songTime, column, down));
     }
 
     /// <summary>处理可自定义的快捷键，命中返回 true。</summary>
@@ -1427,11 +1538,13 @@ public sealed partial class PlayScreen : Screen
             if (mb.Pressed)
             {
                 _mouseColumn = column;
+                RecordInput(column, true);
                 TryHitColumn(column);
             }
             else if (_mouseColumn == column)
             {
                 _mouseColumn = -1;
+                RecordInput(column, false);
             }
 
             AcceptEvent();
@@ -1467,6 +1580,13 @@ public sealed partial class PlayScreen : Screen
         _finished = true;
         _readyLabel.Text = "";
 
+        // 变节拍回放只是观看，不产生新成绩，直接回选歌
+        if (_replay != null)
+        {
+            Game.Instance?.ShowSongSelect();
+            return;
+        }
+
         double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
 
         // 成绩存档：回放不计入最佳，但仍记录历史（便于复盘）
@@ -1480,27 +1600,27 @@ public sealed partial class PlayScreen : Screen
             JudgeSetId = _judgeSet.Id,
             JudgeCounts = (int[])_judgeCounts.Clone(),
         };
+
+        // 保存回放：真实游玩一律存；自动回放本身没有输入，不单独存回放
+        if (_autoplay == null && _replayInputs.Count > 0)
+        {
+            var replay = new ReplayData
+            {
+                ChartPath = _chart.ChartPath,
+                JudgeSetId = _judgeSet.Id,
+                ScrollMs = _scrollMs,
+                OffsetMs = _offsetMs,
+                Autoplay = false,
+                Inputs = new List<ReplayInput>(_replayInputs),
+            };
+            record.ReplayId = ReplayStore.Save(replay);
+        }
+
         var previousBest = ScoreStore.Best(_chart.ChartPath);
         bool improved = ScoreStore.Submit(_chart.ChartPath, record);
 
-        _result = new ResultPanel
-        {
-            Title = _chart.Title,
-            Subtitle = $"{_chart.Artist}   {_chart.DiffTag}",
-            Score = _score,
-            MaxCombo = _maxCombo,
-            Accuracy = acc,
-            JudgeSet = _judgeSet,
-            JudgeCounts = _judgeCounts,
-            IsAutoplay = _autoplay != null,
-            IsNewBest = improved,
-            PreviousBest = previousBest,
-        };
-
-        AddChild(_result);
-        Ui.Fill(_result);
-        _result.RetryPressed += () => Game.Instance?.StartPlay(_chart);
-        _result.BackPressed += () => Game.Instance?.ShowSongSelect();
+        // 改为跳转到独立的结算页面（不再用覆盖层）
+        Game.Instance?.ShowResult(_chart, record, previousBest, improved);
     }
 
     // ---------- 绘制区 ----------

@@ -74,6 +74,25 @@ public static class JudgeSets
         Save();
     }
 
+    /// <summary>
+    /// 按 id 解析判定集（回放时用：还原当时的判定规则）。
+    /// 空 id 或找不到时退回「跟随谱面 OD」。
+    /// </summary>
+    public static JudgeSet ResolveById(string? id, double chartOd)
+    {
+        if (!string.IsNullOrEmpty(id))
+        {
+            foreach (var set in Custom)
+                if (set.Id == id) return set.Clone();
+
+            foreach (var set in JudgeDefaults.Builtins())
+                if (set.Id == id) return set.Clone();
+        }
+
+        double od = chartOd > 0 ? chartOd : 8.0;
+        return JudgeDefaults.OsuMania(od);
+    }
+
     /// <summary>把某个判定集复制成可编辑的自定义副本。</summary>
     public static JudgeSet Duplicate(JudgeSet source)
     {
