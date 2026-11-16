@@ -35,6 +35,11 @@ public sealed partial class HudDragLayer : Control
     private Rect2 _dragStartRect;
     private HudConfig _dragStartConfig = new();
 
+    /// <summary>拆分模式下正在拖拽的键格下标（-1 = 拖整体）。</summary>
+    private int _kpsCell = -1;
+
+    private int KeyCount => _play?.KeyCount ?? 4;
+
     private enum DragMode
     {
         None,
@@ -69,7 +74,7 @@ public sealed partial class HudDragLayer : Control
 
     private float TrackCenterX() => _play?.TrackCenterX() ?? Size.X * 0.5f;
 
-    private Rect2 RectOf(HudLayout.Element el) => HudLayout.GetRect(_config, el, Size, JudgeLineY(), TrackCenterX());
+    private Rect2 RectOf(HudLayout.Element el) => HudLayout.GetRect(_config, el, Size, JudgeLineY(), TrackCenterX(), KeyCount);
 
     // ---------- 命中检测 ----------
 
@@ -115,6 +120,22 @@ public sealed partial class HudDragLayer : Control
 
         if (mb.Pressed)
         {
+            _kpsCell = -1;
+            // 拆分模式下：点中哪个键格就单独拖哪个
+            if (_selected == HudLayout.Element.Kps && _config.KpsSplit)
+            {
+                for (int i = 0; i < KeyCount; i++)
+                {
+                    if (!KpsLayout.CellRect(_config, Size, i, KeyCount).HasPoint(pos)) continue;
+                    _kpsCell = i;
+                    _dragMode = DragMode.Move;
+                    _dragStartMouse = pos;
+                    _dragStartConfig = _config.Clone();
+                    AcceptEvent();
+                    return;
+                }
+            }
+
             var handle = HitHandle(pos, sel);
 
             if (handle != DragMode.None)
@@ -140,6 +161,7 @@ public sealed partial class HudDragLayer : Control
             if (_dragMode != DragMode.None)
             {
                 _dragMode = DragMode.None;
+                _kpsCell = -1;
                 Accepted();
                 AcceptEvent();
             }
@@ -167,6 +189,45 @@ public sealed partial class HudDragLayer : Control
         float scaleX = Size.X / 1600f;
 
         _guideLines.Clear();
+
+        // KPS 组件：整体移动 / 拆分后单键移动 / 缩放手柄改整体缩放
+        if (_selected == HudLayout.Element.Kps)
+        {
+            switch (_dragMode)
+            {
+                case DragMode.Move:
+                    if (_kpsCell >= 0 && _kpsCell < cfg.KpsKeyX.Length)
+                    {
+                        cfg.KpsKeyX[_kpsCell] = start.KpsKeyX[_kpsCell] + (float)(dragDelta.X / scaleX);
+                        cfg.KpsKeyY[_kpsCell] = start.KpsKeyY[_kpsCell] + (float)(dragDelta.Y / scale);
+                    }
+                    else
+                    {
+                        cfg.KpsX = start.KpsX + (float)(dragDelta.X / scaleX);
+                        cfg.KpsY = start.KpsY + (float)(dragDelta.Y / scale);
+                    }
+                    break;
+                case DragMode.ResizeE:
+                case DragMode.ResizeSE:
+                case DragMode.ResizeNE:
+                    cfg.KpsScale = Mathf.Max(0.2f, start.KpsScale + (float)(dragDelta.X / 300f));
+                    break;
+                case DragMode.ResizeW:
+                case DragMode.ResizeSW:
+                case DragMode.ResizeNW:
+                    cfg.KpsScale = Mathf.Max(0.2f, start.KpsScale - (float)(dragDelta.X / 300f));
+                    break;
+                case DragMode.ResizeS:
+                    cfg.KpsScale = Mathf.Max(0.2f, start.KpsScale + (float)(dragDelta.Y / 200f));
+                    break;
+                case DragMode.ResizeN:
+                    cfg.KpsScale = Mathf.Max(0.2f, start.KpsScale - (float)(dragDelta.Y / 200f));
+                    break;
+            }
+            _play?.ApplyHudConfig(cfg);
+            QueueRedraw();
+            return;
+        }
 
         switch (_dragMode)
         {
@@ -262,7 +323,10 @@ public sealed partial class HudDragLayer : Control
     /// <summary>对元素矩形应用吸附。</summary>
     private void ApplySnap(HudConfig cfg, float scale, float scaleX)
     {
-        var rect = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX());
+        // KPS 支持自由摆放（尤其拆分模式），不参与吸附
+        if (_selected == HudLayout.Element.Kps) return;
+
+        var rect = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
 
         // 收集吸附目标线（横竖各一组）
         var vLines = new List<float>(); // 竖直吸附线（X）
@@ -280,7 +344,7 @@ public sealed partial class HudDragLayer : Control
         foreach (HudLayout.Element el in HudLayout.All)
         {
             if (el == _selected) continue;
-            var r = HudLayout.GetRect(cfg, el, Size, JudgeLineY(), TrackCenterX());
+            var r = HudLayout.GetRect(cfg, el, Size, JudgeLineY(), TrackCenterX(), KeyCount);
             if (r.Size == Vector2.Zero) continue;
             vLines.Add(r.Position.X);
             vLines.Add(r.Position.X + r.Size.X * 0.5f);
@@ -316,7 +380,7 @@ public sealed partial class HudDragLayer : Control
         // 应用吸附：把元素矩形平移到吸附线上
         if (snapX != 0)
         {
-            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX());
+            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
             float targetX = snapX;
             float deltaX = targetX - after.Position.X;
             ApplyHorizontalDelta(cfg, deltaX, scale, scaleX);
@@ -325,7 +389,7 @@ public sealed partial class HudDragLayer : Control
 
         if (snapY != 0)
         {
-            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX());
+            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
             float deltaY = snapY - after.Position.Y;
             ApplyVerticalDelta(cfg, deltaY, scale, scaleX);
             RecordGuide(false, snapY);
@@ -391,18 +455,30 @@ public sealed partial class HudDragLayer : Control
     {
         var sel = RectOf(_selected);
 
-        // 选中框
-        DrawRect(sel, new Color(0, 0, 0, 0.01f), filled: false, 2f);
+        if (_selected == HudLayout.Element.Kps && _config.KpsSplit)
+        {
+            // 拆分模式：给每个键格画独立选中框，提示可以单独拖
+            for (int i = 0; i < KeyCount; i++)
+            {
+                var cell = KpsLayout.CellRect(_config, Size, i, KeyCount);
+                DrawRect(cell, Ui.Accent with { A = 0.9f }, filled: false, 2f);
+            }
+        }
+        else
+        {
+            // 选中框
+            DrawRect(sel, new Color(0, 0, 0, 0.01f), filled: false, 2f);
 
-        // 手柄：4 角 + 4 边
-        DrawHandle(new Vector2(sel.Position.X, sel.Position.Y));
-        DrawHandle(new Vector2(sel.End.X, sel.Position.Y));
-        DrawHandle(new Vector2(sel.Position.X, sel.End.Y));
-        DrawHandle(new Vector2(sel.End.X, sel.End.Y));
-        DrawHandle(new Vector2(sel.GetCenter().X, sel.Position.Y));
-        DrawHandle(new Vector2(sel.GetCenter().X, sel.End.Y));
-        DrawHandle(new Vector2(sel.Position.X, sel.GetCenter().Y));
-        DrawHandle(new Vector2(sel.End.X, sel.GetCenter().Y));
+            // 手柄：4 角 + 4 边
+            DrawHandle(new Vector2(sel.Position.X, sel.Position.Y));
+            DrawHandle(new Vector2(sel.End.X, sel.Position.Y));
+            DrawHandle(new Vector2(sel.Position.X, sel.End.Y));
+            DrawHandle(new Vector2(sel.End.X, sel.End.Y));
+            DrawHandle(new Vector2(sel.GetCenter().X, sel.Position.Y));
+            DrawHandle(new Vector2(sel.GetCenter().X, sel.End.Y));
+            DrawHandle(new Vector2(sel.Position.X, sel.GetCenter().Y));
+            DrawHandle(new Vector2(sel.End.X, sel.GetCenter().Y));
+        }
 
         // 吸附参考线（绿）
         foreach (var line in _guideLines)

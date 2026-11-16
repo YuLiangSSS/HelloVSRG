@@ -103,6 +103,29 @@ public sealed class HudConfig
 
     public float AccRight { get; set; } = 40;
 
+    // ---------- KPS 组件 ----------
+
+    /// <summary>是否显示 KPS 组件。</summary>
+    public bool ShowKps { get; set; } = true;
+
+    /// <summary>KPS 组件左上角 X（基准 1600 宽）。</summary>
+    public float KpsX { get; set; } = 24;
+
+    /// <summary>KPS 组件左上角 Y（基准 900 高）。</summary>
+    public float KpsY { get; set; } = 700;
+
+    /// <summary>KPS 组件整体缩放。</summary>
+    public float KpsScale { get; set; } = 1.0f;
+
+    /// <summary>拆分模式：每个按键格子单独摆放（用下面的偏移）。</summary>
+    public bool KpsSplit { get; set; }
+
+    /// <summary>拆分模式下，每个键格相对默认槽位的 X 偏移（基准 1600 宽）。</summary>
+    public float[] KpsKeyX { get; set; } = new float[18];
+
+    /// <summary>拆分模式下，每个键格相对默认槽位的 Y 偏移（基准 900 高）。</summary>
+    public float[] KpsKeyY { get; set; } = new float[18];
+
     // ---------- 缩放辅助 ----------
 
     /// <summary>把基准 900p 的值换算到当前画布高度。</summary>
@@ -187,5 +210,12 @@ public sealed class HudConfig
 
     public static HudConfig ForCurrentSkin() => Load(Settings.ResolveSkin());
 
-    public HudConfig Clone() => (HudConfig)MemberwiseClone();
+    public HudConfig Clone()
+    {
+        var copy = (HudConfig)MemberwiseClone();
+        // 数组要深拷贝，否则拖拽起始快照会和实时配置共享同一份数据
+        copy.KpsKeyX = (float[])KpsKeyX.Clone();
+        copy.KpsKeyY = (float[])KpsKeyY.Clone();
+        return copy;
+    }
 }

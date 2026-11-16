@@ -21,6 +21,7 @@ public static class HudLayout
         Score,
         Accuracy,
         ProgressBar,
+        Kps,
     }
 
     public static readonly Element[] All =
@@ -32,10 +33,12 @@ public static class HudLayout
         Element.Score,
         Element.Accuracy,
         Element.ProgressBar,
+        Element.Kps,
     };
 
     /// <summary>元素在画布上的实际矩形。</summary>
-    public static Rect2 GetRect(HudConfig cfg, Element el, Vector2 viewport, float judgeY, float trackCenterX)
+    public static Rect2 GetRect(HudConfig cfg, Element el, Vector2 viewport, float judgeY, float trackCenterX,
+        int keyCount = 4)
     {
         float scale = viewport.Y / 900f;
         float scaleX = viewport.X / 1600f;
@@ -97,6 +100,9 @@ public static class HudLayout
                 float bottom = cfg.ProgressBarBottom * scale;
                 return new Rect2((viewport.X - width) * 0.5f, viewport.Y - bottom - height, width, height);
             }
+
+            case Element.Kps:
+                return KpsLayout.Bounds(cfg, viewport, keyCount);
 
             default:
                 return new Rect2();

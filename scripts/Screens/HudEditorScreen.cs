@@ -63,6 +63,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Score,
         HudLayout.Element.Accuracy,
         HudLayout.Element.ProgressBar,
+        HudLayout.Element.Kps,
     };
 
     protected override void Build()
@@ -173,6 +174,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Score => Ui.T("hud.elScore"),
         HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
         HudLayout.Element.ProgressBar => Ui.T("hud.elProgress"),
+        HudLayout.Element.Kps => Ui.T("hud.elKps"),
         _ => el.ToString(),
     };
 
@@ -294,6 +296,18 @@ public sealed partial class HudEditorScreen : Screen
                     _config.ProgressBarBottom, v => { _config.ProgressBarBottom = (float)v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
                     _config.ProgressBarOpacity, v => { _config.ProgressBarOpacity = (float)v; Apply(); }));
+                break;
+
+            case HudLayout.Element.Kps:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowKps,
+                    v => { _config.ShowKps = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.kpsScale"), 0.3, 3.0,
+                    _config.KpsScale, v => { _config.KpsScale = (float)v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.kpsSplit"), _config.KpsSplit,
+                    v => { _config.KpsSplit = v; Apply(); }));
+                var kpsHint = Ui.MakeLabel(Ui.T("hud.kpsHint"), 13, TextDim);
+                kpsHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _propBox.AddChild(kpsHint);
                 break;
         }
     }
@@ -426,6 +440,11 @@ public sealed partial class HudEditorScreen : Screen
                 break;
             case HudLayout.Element.Combo:
                 _config.ComboY += dy;
+                changed = true;
+                break;
+            case HudLayout.Element.Kps:
+                _config.KpsX += dx;
+                _config.KpsY += dy;
                 changed = true;
                 break;
         }

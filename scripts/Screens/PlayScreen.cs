@@ -82,6 +82,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>轨道中心 X（供 HUD 编辑器与吸附使用）。</summary>
     public float TrackCenterX() => _area?.TrackCenterX() ?? Size.X * 0.5f;
 
+    /// <summary>当前键数（HUD 编辑器计算 KPS 格子布局用）。</summary>
+    public int KeyCount => _keyCount;
+
     /// <summary>自动回放（非 null 时为回放模式，输入被忽略、时间由回放驱动）。</summary>
     private Autoplay? _autoplay;
 
@@ -437,13 +440,12 @@ public sealed partial class PlayScreen : Screen
         // 雨幕 / 风痕放在所有界面之上（暂停层仍在更上层）
         CreateWeatherOverlays();
 
-        // KPS 组件（设置里可选择关 / 总 KPS / 分键 KPS）
-        if (Settings.KpsMode != Settings.KpsDisplayMode.Off)
-        {
-            _kps = new KpsOverlay();
-            Ui.Fill(_kps);
-            AddChild(_kps);
-        }
+        // KPS 组件（始终创建，显隐/位置由 HUD 配置与设置共同决定，便于 HUD 编辑器里编辑）
+        _kps = new KpsOverlay();
+        Ui.Fill(_kps);
+        AddChild(_kps);
+        _kps.Configure(_hudConfig, _keyCount);
+        _kps.Visible = _hudConfig.ShowKps && Settings.KpsMode != Settings.KpsDisplayMode.Off;
 
         _toast = new Toast();
         AddChild(_toast);
@@ -544,6 +546,13 @@ public sealed partial class PlayScreen : Screen
 
         // 底部歌曲进度条
         ApplySeekBarLayout(config);
+
+        // KPS 组件（位置/缩放/拆分都由 HUD 配置驱动）
+        if (_kps != null)
+        {
+            _kps.Configure(config, _keyCount);
+            _kps.Visible = config.ShowKps && Settings.KpsMode != Settings.KpsDisplayMode.Off;
+        }
 
         _hud?.QueueRedraw();
     }
