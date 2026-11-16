@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -174,22 +175,26 @@ public static class OsuParser
     }
 
     /// <summary>
-    /// 解析 [TimingPoints] 里的滚动速度变更（osu 的绿线 / inherited 继承段）。
+    /// 解析 [TimingPoints]，计算「实际滚动速度」的变更点，语义与 osu!mania 一致：
     ///
-    /// osu!mania 的滚动速度只看继承段：`-100 / beatLength` 就是 SV 倍率，
-    /// 红线段（uninherited）只改 BPM，不影响 mania 的下落速度，因此跳过。
+    /// - **红线（uninherited）**：beatLength = 每拍毫秒数 → BPM = 60000 / beatLength。
+    ///   BPM 越高，音符下落越快（和 osu 一样）。
+    /// - **绿线（inherited）**：beatLength 为负数，SV = -100 / beatLength，在当前 BPM 上再乘一个倍率。
+    /// - 因此实际速度因子 = (基准BPM / 当前BPM) × SV；只有红绿线配合（绿线 SV 抵消 BPM 变化）时速度才保持恒定。
+    ///
+    /// 返回的相对倍率以谱面**第一条红线**的 BPM 为基准（1.0）；没有红线时只按 SV 计算。
     /// </summary>
     public static ScrollPoint[] ParseScrollVelocities(string chartPath)
     {
-        var points = new List<ScrollPoint>();
-        if (!File.Exists(chartPath)) return points.ToArray();
+        var raw = new List<(double Time, double BeatLength, bool Uninherited)>();
+        if (!File.Exists(chartPath)) return Array.Empty<ScrollPoint>();
 
         try
         {
             bool inTiming = false;
-            foreach (var raw in File.ReadLines(chartPath))
+            foreach (var lineRaw in File.ReadLines(chartPath))
             {
-                var line = raw.Trim();
+                var line = lineRaw.Trim();
                 if (line.Length == 0 || line.StartsWith("//")) continue;
 
                 if (line[0] == '[')
@@ -200,26 +205,64 @@ public static class OsuParser
                 if (!inTiming) continue;
 
                 var parts = line.Split(',');
-                if (parts.Length < 7) continue;
+                if (parts.Length < 2) continue;
                 if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double time)) continue;
                 if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double beatLength)) continue;
-                if (!int.TryParse(parts[6], out int uninherited)) continue;
 
-                // 只要继承段（绿线）：beatLength 为负数，SV = -100 / beatLength
-                if (uninherited != 0) continue;
-                if (beatLength >= 0) continue;
+                bool uninherited = true;
+                if (parts.Length >= 7 && int.TryParse(parts[6], out int flag)) uninherited = flag != 0;
 
-                double multiplier = -100.0 / beatLength;
-                if (double.IsNaN(multiplier) || double.IsInfinity(multiplier)) continue;
-                points.Add(new ScrollPoint(time, multiplier));
+                raw.Add((time, beatLength, uninherited));
             }
         }
         catch (Exception e)
         {
-            GD.PushWarning($"SV 解析失败 {chartPath}: {e.Message}");
+            GD.PushWarning($"时机点解析失败 {chartPath}: {e.Message}");
         }
 
-        points.Sort((a, b) => a.Time.CompareTo(b.Time));
+        if (raw.Count == 0) return Array.Empty<ScrollPoint>();
+
+        // 按时间稳定排序（同一时刻保持文件顺序：通常红线在前、绿线在后）
+        var ordered = raw.OrderBy(p => p.Time).ToList();
+
+        // 基准 BPM：取时间最早的一条有效红线；没有红线时用 500ms/拍（120 BPM）作为参考
+        double baseBeat = 0;
+        foreach (var p in ordered)
+        {
+            if (p.Uninherited && p.BeatLength > 0)
+            {
+                baseBeat = p.BeatLength;
+                break;
+            }
+        }
+        if (baseBeat <= 0) baseBeat = 500;
+
+        var points = new List<ScrollPoint>();
+        double currentBeat = baseBeat;
+        double currentSv = 1.0;
+        double lastFactor = 1.0;
+
+        foreach (var p in ordered)
+        {
+            if (p.Uninherited)
+            {
+                if (p.BeatLength > 0) currentBeat = p.BeatLength;
+            }
+            else
+            {
+                if (p.BeatLength >= 0) continue;
+                currentSv = -100.0 / p.BeatLength;
+            }
+
+            double factor = baseBeat / currentBeat * currentSv;
+            if (double.IsNaN(factor) || double.IsInfinity(factor)) continue;
+
+            // 只有变化超过阈值才记录，避免谱面里有大量 1.0 的绿线产生无意义节点
+            if (Math.Abs(factor - lastFactor) <= 0.0005) continue;
+            points.Add(new ScrollPoint(p.Time, factor));
+            lastFactor = factor;
+        }
+
         return points.ToArray();
     }
 

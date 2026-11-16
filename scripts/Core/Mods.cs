@@ -61,6 +61,9 @@ public abstract class ModDef
     /// <summary>音频速率倍率（在 Rate 之上再乘）。</summary>
     public virtual double AudioRate(GameMods mods) => 1.0;
 
+    /// <summary>是否忽略谱面的 BPM / SV 变速（Constant Speed 这类 Mod）。</summary>
+    public virtual bool IgnoresScrollVelocity => false;
+
     /// <summary>显示在 HUD/结算里的短标签。</summary>
     public virtual string Label(GameMods mods) => Id.ToUpperInvariant();
 }
@@ -82,6 +85,7 @@ public static class ModRegistry
     {
         Register(new MirrorMod());
         Register(new RandomMod());
+        Register(new ConstantSpeedMod());
         Register(new AutoplayMod());
     }
 
@@ -174,6 +178,21 @@ public static class ModRegistry
         public override bool ShowInPanel => false; // 由选歌界面的「自动回放」按钮单独控制
 
         public override string Label(GameMods mods) => "AUTO";
+    }
+
+    /// <summary>
+    /// Constant Speed：忽略谱面所有 BPM / SV 变速，音符始终按玩家设定的落速匀速下落。
+    /// 对应 osu!lazer mania 的 Constant Speed Mod。
+    /// </summary>
+    private sealed class ConstantSpeedMod : ModDef
+    {
+        public override string Id => "constant";
+        public override string NameKey => "mods.constant";
+        public override string DescKey => "mods.constantNote";
+        public override ModCategory Category => ModCategory.Visual;
+        public override bool IgnoresScrollVelocity => true;
+
+        public override string Label(GameMods mods) => "CS";
     }
 }
 
@@ -439,6 +458,18 @@ public sealed class GameMods
             value *= def.AudioRate(this);
         }
         return value;
+    }
+
+    /// <summary>是否有 Mod 要求忽略谱面的 BPM / SV 变速。</summary>
+    public bool IgnoresScrollVelocity
+    {
+        get
+        {
+            foreach (var def in ModRegistry.All)
+                if (IsActive(def.Id) && def.IgnoresScrollVelocity)
+                    return true;
+            return false;
+        }
     }
 }
 

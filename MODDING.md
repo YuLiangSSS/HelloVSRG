@@ -38,6 +38,7 @@ ModRegistry.Register(new MyMod());
 | `ApplyNotes(ChartNote[] notes, int keyCount, string chartPath, GameMods mods)` | 修改音符列表（加假音符、反转、变速等） |
 | `ScrollSpeedMultiplier(double songTimeMs, GameMods mods)` | 修改**视觉**滚动速度（不影响判定时间） |
 | `AudioRate(GameMods mods)` | 修改音频播放速率（会再乘到 Rate 上） |
+| `IgnoresScrollVelocity`（属性） | 返回 `true` 时忽略谱面 BPM / SV 变速（参考内置 Constant Speed） |
 | `Label(GameMods mods)` | HUD / 结算里显示的短标签 |
 
 ## 元数据

@@ -4,13 +4,16 @@ using System.Linq;
 
 namespace HelloVSRG.Core;
 
-/// <summary>osu TimingPoints 里的一条滚动速度（SV）变更点。</summary>
+/// <summary>
+/// osu TimingPoints 计算出的「实际下落速度」变更点。
+/// Multiplier 已包含 BPM 与 SV 的综合效果（1.0 = 谱面第一条红线的速度）。
+/// </summary>
 public struct ScrollPoint
 {
     /// <summary>生效时间（毫秒）。</summary>
     public double Time;
 
-    /// <summary>滚动速度倍率（1.0 = 原速）。</summary>
+    /// <summary>综合滚动速度倍率（BPM × SV，1.0 = 基准速度）。</summary>
     public double Multiplier;
 
     public ScrollPoint(double time, double multiplier)
@@ -21,12 +24,12 @@ public struct ScrollPoint
 }
 
 /// <summary>
-/// 滚动速度时间轴。把谱面的 SV 变更点整理成分段常量函数，并提供：
-/// - <see cref="MultiplierAt"/>：某时刻的 SV 倍率
-/// - <see cref="IntegralAt"/>：0 到 t 的 SV 积分（即「视觉滚动距离」的基准）
-/// - <see cref="Distance"/>：两时刻之间的视觉滚动距离（含 SV 加权）
+/// 滚动速度时间轴。把谱面的速度变更点整理成分段常量函数，并提供：
+/// - <see cref="MultiplierAt"/>：某时刻的滚动速度倍率（BPM × SV）
+/// - <see cref="IntegralAt"/>：0 到 t 的速度积分（即「视觉滚动距离」的基准）
+/// - <see cref="Distance"/>：两时刻之间的视觉滚动距离
 ///
-/// 渲染时音符的屏幕位置用 Distance 而不是纯时间差，这样 SV 变速才会真正体现在下落速度上，
+/// 渲染时音符的屏幕位置用 Distance 而不是纯时间差，这样 BPM / SV 变速才会真正体现在下落速度上，
 /// 而判定仍然完全按时间，手感不受影响。
 /// </summary>
 public sealed class SvTimeline

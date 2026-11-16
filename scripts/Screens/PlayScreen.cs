@@ -205,7 +205,9 @@ public sealed partial class PlayScreen : Screen
         // 从设置里取手感参数，进游戏时即生效
         _scrollMs = Settings.ScrollMs;
         _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
-        _svTimeline = chart.ScrollTimeline;
+
+        // Constant Speed 等 Mod 可以忽略谱面的 BPM / SV 变速
+        _svTimeline = _mods.IgnoresScrollVelocity ? SvTimeline.Flat : chart.ScrollTimeline;
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);

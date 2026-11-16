@@ -33,9 +33,9 @@ public static class Loc
         ["guide.section.calibration"] = ("延迟校准", "Offset Calibration"),
         ["guide.section.covers"] = ("SV 与上隐 / 下隐", "SV, Sudden & Hidden"),
 
-        ["guide.covers"] = ("谱面的 SV（osu 绿线）会被读取，音符下落速度随 SV 变化，判定仍然按时间不受影响。\n" +
-            "上隐 / 下隐在「皮肤编辑」里设置：上隐挡住顶部，下隐挡住判定线上方；两者都可以开启「跟随 SV」，让遮挡高度随 SV 缩放，隐藏的时间窗口保持恒定。",
-            "The chart's SV (osu green lines) is read: notes scroll faster or slower with SV while judgement stays purely time-based.\n" +
+        ["guide.covers"] = ("谱面的红线（BPM）与绿线（SV）都会影响下落速度，只有红绿线配合时速度才保持恒定；判定仍然按时间不受影响。\n" +
+            "上隐 / 下隐在「皮肤编辑」里设置：上隐挡住顶部，下隐挡住判定线上方；两者都可以开启「跟随 SV」，让遮挡高度随当前速度缩放，隐藏的时间窗口保持恒定。",
+            "Both red timing points (BPM) and green timing points (SV) affect scroll speed — only when they cancel each other out does speed stay constant. Judgement remains purely time-based.\n" +
             "Sudden / Hidden live in the Skin Editor: Sudden covers the top, Hidden covers just above the judgement line. Both can follow SV so the hidden time window stays constant."),
 
         ["guide.mods"] = ("选歌界面右侧的「Mod」面板可以调速率（0.5x~2.0x）、镜像与随机列，也可以用快捷按钮一秒切换常用速率。\n" +
@@ -170,7 +170,7 @@ public static class Loc
         ["select.statLong"] = ("面 {0}", "Long {0}"),
         ["select.statOd"] = ("OD {0}", "OD {0}"),
         ["select.statHp"] = ("HP {0}", "HP {0}"),
-        ["select.statSv"] = ("SV ×{0}", "SV ×{0}"),
+        ["select.statSv"] = ("变速 ×{0}", "Speed ×{0}"),
         ["select.play"] = ("开始游戏   (Enter)", "Play   (Enter)"),
         ["select.backToMenu"] = ("返回主菜单", "Main Menu"),
         ["select.skin"] = ("皮肤", "Skin"),
@@ -394,7 +394,7 @@ public static class Loc
         ["preview.odChip"] = ("OD {0}", "OD {0}"),
         ["preview.nps"] = ("{0} NPS", "{0} NPS"),
         ["preview.npsCurve"] = ("密度曲线 · 平均 {0} NPS", "Density curve · avg {0} NPS"),
-        ["preview.svChip"] = ("SV ×{0}", "SV ×{0}"),
+        ["preview.svChip"] = ("变速 ×{0}", "Speed ×{0}"),
         ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
             "Whole chart folded into columns · top→bottom is time · Esc to go back"),
 
@@ -707,6 +707,9 @@ public static class Loc
         ["mods.current"] = ("当前：{0}", "Current: {0}"),
         ["mods.rateNote"] = ("速率会同时改变音乐速度与判定难度；成绩按速率分别记录最佳。",
             "Rate changes music speed and difficulty; best scores are tracked per rate."),
+        ["mods.constant"] = ("恒定速度（CS）", "Constant Speed"),
+        ["mods.constantNote"] = ("忽略谱面的所有 BPM / SV 变速，音符始终按你设定的落速匀速下落（osu!lazer 的 Constant Speed）。",
+            "Ignores all BPM / SV scroll changes; notes always fall at your chosen speed (like osu!lazer's Constant Speed)."),
         ["mods.mirrorNote"] = ("左右翻转轨道，对付「手法记忆」很有用。", "Flips lanes horizontally — great for breaking mindblocks."),
         ["mods.randomNote"] = ("按谱面固定种子打乱轨道，同一张谱每次布局一致。",
             "Shuffles lanes with a per-chart seed, so the layout is the same every time."),
