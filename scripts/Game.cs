@@ -246,7 +246,7 @@ public sealed partial class Game : Control
         => _notifications?.Notify(message, kind, life);
 
     /// <summary>打开 F1 快捷键速查浮层。</summary>
-    public void ShowHelp() => _helpOverlay?.Show();
+    public void ShowHelp() => _helpOverlay?.Open();
 
     /// <summary>开始一条带进度条的常驻通知，返回句柄。</summary>
     public int BeginProgress(string message, string kind = "info")
@@ -439,8 +439,8 @@ public sealed partial class Game : Control
                 {
                     Notify(Ui.T("help.inPlay"), "info", 2.0);
                 }
-                else if (_helpOverlay.IsOpen) _helpOverlay.Hide();
-                else _helpOverlay.Show();
+                else if (_helpOverlay.IsOpen) _helpOverlay.Close();
+                else _helpOverlay.Open();
                 AcceptEvent();
                 return;
             }

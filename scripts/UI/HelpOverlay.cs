@@ -32,7 +32,7 @@ public sealed partial class HelpOverlay : Control
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         dim.GuiInput += e =>
         {
-            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Hide();
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Close();
         };
         AddChild(dim);
 
@@ -109,7 +109,7 @@ public sealed partial class HelpOverlay : Control
         box.AddChild(Ui.Spacer(4));
     }
 
-    public void Show()
+    public void Open()
     {
         _open = true;
         Visible = true;
@@ -118,7 +118,7 @@ public sealed partial class HelpOverlay : Control
         t.TweenProperty(this, "modulate:a", 1.0f, 0.12f);
     }
 
-    public void Hide()
+    public void Close()
     {
         _open = false;
         Visible = false;
@@ -132,7 +132,7 @@ public sealed partial class HelpOverlay : Control
         if (@event is InputEventKey key && key.Pressed && !key.Echo
             && key.Keycode is Key.Escape or Key.F1)
         {
-            Hide();
+            Close();
             AcceptEvent();
         }
     }
