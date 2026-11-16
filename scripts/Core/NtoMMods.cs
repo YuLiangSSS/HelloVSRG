@@ -206,7 +206,11 @@ public sealed class NtoMMod : ModDef
         => locations.Sort((a, b) =>
         {
             int t = a.Time.CompareTo(b.Time);
-            return t != 0 ? t : a.Column.CompareTo(b.Column);
+            if (t != 0) return t;
+            int c = a.Column.CompareTo(b.Column);
+            if (c != 0) return c;
+            // 与原实现一致：同一 (时间, 列) 时 Note 在 HoldNote 之前
+            return (ModNoteUtil.IsHold(a) ? 1 : 0).CompareTo(ModNoteUtil.IsHold(b) ? 1 : 0);
         });
 
     public override string Label(GameMods mods) => "NTM";
