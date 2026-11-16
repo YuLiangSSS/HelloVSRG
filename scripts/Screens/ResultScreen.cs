@@ -170,6 +170,31 @@ public sealed partial class ResultScreen : Screen
         if (_record.ModsLabel.Length > 0)
             infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));
 
+        // 本局 Mod 与参数详情（新版本成绩会记录完整 Mod 状态）
+        if (!string.IsNullOrEmpty(_record.ModsStorage))
+        {
+            var used = GameMods.FromStorage(_record.ModsStorage);
+            var lines = ModRegistry.DescribeActive(used);
+            if (lines.Count > 0)
+            {
+                var modBox = new VBoxContainer();
+                modBox.AddThemeConstantOverride("separation", 2);
+                root.AddChild(modBox);
+
+                var cap = Ui.MakeLabel(Ui.T("result.modsDetail"), 14, Ui.AccentDim);
+                cap.HorizontalAlignment = HorizontalAlignment.Center;
+                modBox.AddChild(cap);
+
+                foreach (var line in lines)
+                {
+                    var l = Ui.MakeLabel(line, 12, Ui.TextDim);
+                    l.HorizontalAlignment = HorizontalAlignment.Center;
+                    l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    modBox.AddChild(l);
+                }
+            }
+        }
+
         // ---- 核心区 ----
         var heroRow = new HBoxContainer();
         heroRow.AddThemeConstantOverride("separation", 36);

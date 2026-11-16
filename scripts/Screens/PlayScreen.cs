@@ -159,6 +159,17 @@ public sealed partial class PlayScreen : Screen
     private float _windLinesAmount;       // 0..1
     private float _windTime;
 
+    // ---------- 震动 Mod ----------
+    private bool _vibEnabled;
+    private float _vibStrength;           // 0..1 幅度
+    private float _vibFreq = 1f;          // 频率倍率
+    private float _vibRotation;           // 0..1 旋转量
+    private float _vibResponse = 1f;      // 响应速度倍率
+    private int _vibKpsRef = 8;           // 达到满震动所需 KPS
+    private readonly List<double> _pressTimes = new();
+    private float _vibIntensity;          // 平滑后的震动强度 0..1
+    private float _vibPhase;
+
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
@@ -383,6 +394,17 @@ public sealed partial class PlayScreen : Screen
                 AddChild(_windField);
                 _windField.Configure(_windStrength, _windDir, _windGust, _area.JudgeLineY() / Mathf.Max(1f, Size.Y));
             }
+        }
+
+        // 震动 Mod：按 KPS 驱动屏幕震动（在 UpdateVibration 里改 CanvasTransform）
+        if (_mods.IsActive("vibration"))
+        {
+            _vibEnabled = true;
+            _vibStrength = Mathf.Clamp(_mods.GetInt("vibration", "strength", 45) / 100f, 0f, 1f);
+            _vibKpsRef = Mathf.Max(1, _mods.GetInt("vibration", "kpsRef", 8));
+            _vibFreq = Mathf.Clamp(_mods.GetInt("vibration", "frequency", 100) / 100f, 0.2f, 3f);
+            _vibRotation = Mathf.Clamp(_mods.GetInt("vibration", "rotation", 35) / 100f, 0f, 1f);
+            _vibResponse = Mathf.Clamp(_mods.GetInt("vibration", "response", 100) / 100f, 0.1f, 3f);
         }
 
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
@@ -899,6 +921,7 @@ public sealed partial class PlayScreen : Screen
     public override void _ExitTree()
     {
         _audio?.Stop();
+        ResetShake();
         base._ExitTree();
     }
 
@@ -932,6 +955,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateHeatWave(delta);
                 UpdatePlayfieldScale(delta);
                 UpdateWeather(delta);
+                UpdateVibration(delta);
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -956,6 +980,7 @@ public sealed partial class PlayScreen : Screen
         UpdateHeatWave(delta);
         UpdatePlayfieldScale(delta);
         UpdateWeather(delta);
+        UpdateVibration(delta);
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -1960,6 +1985,57 @@ public sealed partial class PlayScreen : Screen
             _windLines.Tick(delta, _windDir, _windStrength, _windSpeed, _windLinesAmount, _windGust);
     }
 
+    /// <summary>
+    /// 震动 Mod：统计最近 1 秒的 KPS，按 KPS 决定震动强度与频率，
+    /// 直接改写 viewport 的 CanvasTransform（等价于抖动整块画布）。
+    /// </summary>
+    private void UpdateVibration(double delta)
+    {
+        if (!_vibEnabled) return;
+
+        const double window = 1.0;
+        while (_pressTimes.Count > 0 && _songTime - _pressTimes[0] > window)
+            _pressTimes.RemoveAt(0);
+        float kps = (float)(_pressTimes.Count / window);
+
+        float target = Mathf.Clamp(kps / Mathf.Max(1f, _vibKpsRef), 0f, 1f);
+
+        // 平滑：按下密集时快速起震，停手后较快回稳
+        float respRate = (target > _vibIntensity ? 6f : 9f) * _vibResponse;
+        _vibIntensity = Mathf.Lerp(_vibIntensity, target, 1f - Mathf.Exp(-respRate * (float)delta));
+
+        if (_vibIntensity <= 0.001f)
+        {
+            _vibIntensity = 0f;
+            ResetShake();
+            return;
+        }
+
+        // KPS 越高，频率越快
+        float hz = (2.5f + 9f * target) * _vibFreq;
+        _vibPhase += (float)delta * hz;
+        if (_vibPhase > 1000f) _vibPhase = Mathf.PosMod(_vibPhase, Mathf.Tau);
+
+        float amp = _vibStrength * 46f * _vibIntensity;
+        float ox = (Mathf.Sin(_vibPhase * 2.3f) + 0.45f * Mathf.Sin(_vibPhase * 5.1f + 1.3f)) * 0.62f * amp;
+        float oy = (Mathf.Cos(_vibPhase * 2.9f) + 0.45f * Mathf.Cos(_vibPhase * 6.3f + 0.7f)) * 0.62f * amp;
+        float rot = Mathf.DegToRad(Mathf.Sin(_vibPhase * 1.7f) * _vibRotation * 1.4f * _vibIntensity);
+
+        // 以屏幕中心为旋转中心：p' = center + R*(p-center) + offset
+        var center = Size * 0.5f;
+        var rotOnly = new Transform2D(rot, Vector2.Zero);
+        var origin = center - rotOnly * center + new Vector2(ox, oy);
+        GetViewport().CanvasTransform = new Transform2D(rotOnly.X, rotOnly.Y, origin);
+    }
+
+    /// <summary>把整块画布恢复到不震动的状态。</summary>
+    private void ResetShake()
+    {
+        if (!_vibEnabled) return;
+        var vp = GetViewport();
+        if (vp != null) vp.CanvasTransform = Transform2D.Identity;
+    }
+
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
     private void UpdateSvHud()
     {
@@ -2115,6 +2191,13 @@ public sealed partial class PlayScreen : Screen
         // 自动回放 / 变节拍回放都不录（没有真实输入），且只在开始后记录
         if (IsReplayMode || _finished) return;
         _replayInputs.Add(new ReplayInput(_songTime, column, down));
+
+        // 震动 Mod：统计按键时间，用于实时 KPS
+        if (down && _vibEnabled)
+        {
+            _pressTimes.Add(_songTime);
+            if (_pressTimes.Count > 512) _pressTimes.RemoveRange(0, _pressTimes.Count - 512);
+        }
     }
 
     /// <summary>处理可自定义的快捷键，命中返回 true。</summary>
@@ -2246,6 +2329,7 @@ public sealed partial class PlayScreen : Screen
         _pauseLayer.Visible = true;
         _audio.StreamPaused = true;
         _heatWave?.Freeze();
+        ResetShake();
         RefreshPauseInfo();
     }
 
@@ -2292,6 +2376,7 @@ public sealed partial class PlayScreen : Screen
     private void Finish()
     {
         _finished = true;
+        ResetShake();
         _readyLabel.Text = "";
 
         // 变节拍回放只是观看，不产生新成绩，直接回选歌
@@ -2319,6 +2404,7 @@ public sealed partial class PlayScreen : Screen
             Practice = _practice.Enabled,
             ChartLevel = ChartRating.For(_chart).Level,
             ModsText = _mods.ShortLabel(),
+            ModsStorage = _mods.StorageLabel(),
             HitHistogram = (int[])_hitHistogram.Clone(),
             AccCurve = _accSamples.ToArray(),
             ComboCurve = _comboSamples.ToArray(),

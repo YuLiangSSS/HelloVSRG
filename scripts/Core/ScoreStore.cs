@@ -66,6 +66,12 @@ public sealed class ScoreRecord
     /// <summary>本局使用的 Mod 文本（如 "1.2x MIR RND"），新版本写入；旧档为空时回退到旧字段拼装。</summary>
     public string ModsText { get; set; } = "";
 
+    /// <summary>
+    /// 本局完整的 Mod 状态（GameMods.StorageLabel：启用了哪些 Mod + 每个参数的值 + 速率）。
+    /// 用于结算/统计里还原「用了什么 Mod、参数如何」。旧存档为空。
+    /// </summary>
+    public string ModsStorage { get; set; } = "";
+
     /// <summary>mod 短标签（如 "1.2x MIR"）。</summary>
     public string ModsLabel
     {

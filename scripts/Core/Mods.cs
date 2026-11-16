@@ -166,6 +166,7 @@ public static class ModRegistry
         Register(new PlayfieldScaleMod());
         Register(new RainMod());
         Register(new WindMod());
+        Register(new VibrationMod());
         Register(new AutoplayMod());
 
         // 转谱 / LN 系 Mod
@@ -214,6 +215,49 @@ public static class ModRegistry
             if (string.Equals(opt.Id, optId, StringComparison.OrdinalIgnoreCase))
                 return opt.DefaultText;
         return "0";
+    }
+
+    /// <summary>
+    /// 把一组 Mod 状态整理成人类可读的多行文本（结算页用）：
+    /// 每行一个 Mod，带名称与所有参数值；第一行是速率（非原速时）。
+    /// </summary>
+    public static List<string> DescribeActive(GameMods mods)
+    {
+        var lines = new List<string>();
+
+        if (Math.Abs(mods.Rate - 1.0) > 0.0001)
+            lines.Add($"{Loc.T("mods.rate")}: {mods.Rate:0.###}x");
+
+        foreach (var def in Defs)
+        {
+            if (!mods.IsActive(def.Id)) continue;
+
+            var parts = new List<string>();
+            foreach (var opt in def.Options)
+            {
+                string value = mods.GetText(def.Id, opt.Id, opt.DefaultText);
+                switch (opt.Type)
+                {
+                    case ModOptionType.Choice:
+                        var choice = opt.Choices.FirstOrDefault(c =>
+                            string.Equals(c.Value, value, StringComparison.OrdinalIgnoreCase));
+                        if (choice != null) value = Loc.T(choice.LabelKey);
+                        break;
+                    case ModOptionType.Toggle:
+                        value = value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase)
+                            ? Loc.T("mods.paramOn")
+                            : Loc.T("mods.paramOff");
+                        break;
+                }
+                parts.Add($"{Loc.T(opt.LabelKey)}: {value}");
+            }
+
+            string name = Loc.T(def.NameKey);
+            lines.Add(parts.Count > 0 ? $"{name} — {string.Join("，", parts)}" : name);
+        }
+
+        if (mods.Autoplay) lines.Add("AUTO");
+        return lines;
     }
 }
 
