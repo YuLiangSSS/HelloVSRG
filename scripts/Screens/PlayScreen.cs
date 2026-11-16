@@ -128,7 +128,6 @@ public sealed partial class PlayScreen : Screen
     /// <summary>实时 SV 倍率标签。</summary>
     private Label? _svHudLabel;
     private int _shownSvPermille = -1;
-    private PlayProgress? _progressBar;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
 
@@ -340,7 +339,8 @@ public sealed partial class PlayScreen : Screen
         if (IsReplayMode || _practice.Enabled) _readyLabel.Visible = false;
 
         // 回放进度条：自动回放 / 变节拍回放都出现，放到最下方，可点击/拖动跳转
-        if (IsReplayMode) BuildSeekBar();
+        // 普通游玩也会显示（只读），位置/尺寸由 HUD 配置控制
+        BuildSeekBar();
 
         // 缓存按键名与皮肤尺寸，避免每帧计算
         _area.RefreshKeyLabels();
@@ -357,6 +357,7 @@ public sealed partial class PlayScreen : Screen
         RepositionReadyLabel();
         RepositionJudgeLabel();
         ApplyHudConfig(_hudConfig);
+        ApplySeekBarLayout(_hudConfig);
         _hud?.Configure(_judgeSet, _judgeCounts, _hudConfig);
     }
 
@@ -394,6 +395,9 @@ public sealed partial class PlayScreen : Screen
 
         // 「准备…」（回放模式永远不显示）
         _readyLabel.Visible = config.ShowReady && _autoplay == null;
+
+        // 底部歌曲进度条
+        ApplySeekBarLayout(config);
 
         _hud?.QueueRedraw();
     }
@@ -473,14 +477,7 @@ public sealed partial class PlayScreen : Screen
             topRight.AddChild(_paceLabel);
         }
 
-        // 顶部中央：歌曲进度条 + 时间（不影响判定，只做进度提示）
-        _progressBar = new PlayProgress { MouseFilter = MouseFilterEnum.Ignore };
-        _progressBar.SetAnchorsPreset(LayoutPreset.TopWide);
-        _progressBar.OffsetLeft = 40;
-        _progressBar.OffsetRight = -40;
-        _progressBar.OffsetTop = 108;
-        _progressBar.OffsetBottom = 108 + 20;
-        hud.AddChild(_progressBar);
+        // 顶部中央：歌曲进度条已移除，统一使用底部可配置进度条（HUD 编辑器可调）
 
         // 中央连击与判定
         _comboLabel = Ui.MakeLabel("", 60, Colors.White);
@@ -645,19 +642,45 @@ public sealed partial class PlayScreen : Screen
     /// <summary>在画面最下方创建一条可点击/拖动的回放进度条。</summary>
     private void BuildSeekBar()
     {
-        _seekBar = new SeekBar { MouseFilter = MouseFilterEnum.Stop };
-        _seekBar.SetAnchorsPreset(LayoutPreset.BottomWide);
-        _seekBar.OffsetLeft = 0;
-        _seekBar.OffsetRight = 0;
-        _seekBar.OffsetTop = -44;
-        _seekBar.OffsetBottom = -8;
+        _seekBar = new SeekBar
+        {
+            // 普通游玩时只读（不抢鼠标），回放时可拖动跳转
+            MouseFilter = IsReplayMode ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore,
+        };
         AddChild(_seekBar);
 
-        // 点击/拖动：立刻跳到对应时间
-        _seekBar.SeekRequested += OnSeekBarSeek;
-        _seekBar.DragToggled += dragging => _seekDragging = dragging;
+        if (IsReplayMode)
+        {
+            // 点击/拖动：立刻跳到对应时间
+            _seekBar.SeekRequested += OnSeekBarSeek;
+            _seekBar.DragToggled += dragging => _seekDragging = dragging;
+        }
 
         _seekBar.Configure(TotalSongMs());
+        ApplySeekBarLayout(_hudConfig);
+    }
+
+    /// <summary>按 HUD 配置摆放底部进度条（居中、宽高、距底、透明度、显隐）。</summary>
+    private void ApplySeekBarLayout(HudConfig config)
+    {
+        if (_seekBar == null) return;
+
+        float w = Mathf.Max(100, HudConfig.ScaleX(this, config.ProgressBarWidth));
+        float h = Mathf.Max(8, HudConfig.ScaleY(this, config.ProgressBarHeight));
+        float bottom = Mathf.Max(0, HudConfig.ScaleY(this, config.ProgressBarBottom));
+
+        _seekBar.AnchorLeft = 0.5f;
+        _seekBar.AnchorRight = 0.5f;
+        _seekBar.AnchorTop = 1f;
+        _seekBar.AnchorBottom = 1f;
+        _seekBar.OffsetLeft = -w * 0.5f;
+        _seekBar.OffsetRight = w * 0.5f;
+        _seekBar.OffsetTop = -(bottom + h);
+        _seekBar.OffsetBottom = -bottom;
+
+        _seekBar.Visible = config.ShowProgressBar;
+        _seekBar.Modulate = new Color(1, 1, 1, Mathf.Clamp(config.ProgressBarOpacity, 0f, 1f));
+        _seekBar.QueueRedraw();
     }
 
     /// <summary>谱面总时长（毫秒），至少 1 毫秒避免除零。</summary>
@@ -802,7 +825,7 @@ public sealed partial class PlayScreen : Screen
                 _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
                 _area.QueueRedraw();
                 _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
-                _progressBar?.SetProgress(_songTime / TotalSongMs(), _songTime, TotalSongMs());
+                UpdateSeekBar();
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -823,7 +846,7 @@ public sealed partial class PlayScreen : Screen
         }
 
         _area.QueueRedraw();
-        UpdateProgressBar();
+        UpdateSeekBar();
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -2389,22 +2412,61 @@ public sealed partial class PlayScreen : Screen
                 var bg = skin.ColumnBackground(column);
                 DrawRect(new Rect2(x, 0, w, judgeY + 40), bg);
 
-                if (held)
-                {
-                    var light = skin.ColumnLight(column);
-                    DrawRect(new Rect2(x, 0, w, judgeY + 40), light with { A = light.A * 0.28f });
-                }
+                DrawLaneGlow(column, x, w, judgeY, held);
 
                 return;
             }
 
             var baseColor = ColumnColor(column);
-            var fill = baseColor with { A = held ? 0.22f : 0.07f };
+            var fill = baseColor with { A = held ? 0.10f : 0.07f };
             var edge = baseColor with { A = held ? 0.85f : 0.3f };
 
             DrawRect(new Rect2(x + 1, 0, w - 2, judgeY + 40), fill);
             DrawRect(new Rect2(x + 1, 0, 1, judgeY + 40), edge);
             DrawRect(new Rect2(x + w - 2, 0, 1, judgeY + 40), edge);
+
+            DrawLaneGlow(column, x, w, judgeY, held);
+        }
+
+        /// <summary>
+        /// 按下时的轨道光效：从判定线向上渐隐的一段渐变，而不是整条轨道一起闪。
+        /// 高度 / 透明度 / 颜色都可以在皮肤编辑器里调。
+        /// </summary>
+        private void DrawLaneGlow(int column, float x, float w, float judgeY, bool held)
+        {
+            if (!held) return;
+
+            var tuning = _game._tuning;
+            float height = judgeY * Mathf.Clamp(tuning.LaneLightHeight, 0.02f, 0.8f);
+            if (height < 1) return;
+
+            float alpha = Mathf.Clamp(tuning.LaneLightOpacity, 0f, 1f);
+            if (alpha <= 0.001f) return;
+
+            Color color;
+            if (!tuning.LaneLightUseSkinColor && tuning.LaneLightColor.Length >= 6)
+            {
+                color = new Color(tuning.LaneLightColor);
+            }
+            else
+            {
+                var skin = _game._skin;
+                color = skin is { HasKeyModeConfig: true } ? skin.ColumnLight(column) : ColumnColor(column);
+            }
+
+            // 用若干横条拼出向上渐隐的渐变，避免每帧创建 StyleBox
+            const int bands = 14;
+            float bandH = height / bands;
+            for (int i = 0; i < bands; i++)
+            {
+                float t = i / (float)bands;          // 0 = 靠近判定线
+                float a = alpha * (1f - t) * (1f - t);
+                float y = judgeY - bandH * (i + 1);
+                DrawRect(new Rect2(x, y, w, bandH + 0.6f), color with { A = a });
+            }
+
+            // 判定线处一条更亮的窄边，强调按键位置
+            DrawRect(new Rect2(x, judgeY - 2, w, 2), color with { A = alpha * 0.85f });
         }
 
         /// <summary>
@@ -2598,71 +2660,16 @@ public sealed partial class PlayScreen : Screen
         }
     }
 
-    /// <summary>同步顶部进度条（谱面时间已知总长时）。</summary>
-    private void UpdateProgressBar()
+    /// <summary>同步底部歌曲进度条（普通游玩只读，回放可拖动）。</summary>
+    private void UpdateSeekBar()
     {
-        if (_progressBar == null) return;
+        if (_seekBar == null) return;
         double total = TotalSongMs();
         double pos = Math.Max(0, _songTime);
-        _progressBar.SetProgress(total <= 0 ? 0 : pos / total, pos, total);
+        _seekBar.SetRatioSilent(total <= 0 ? 0 : pos / total);
     }
 
-    // ---------- 回放进度条控件 ----------
-
-    /// <summary>
-    /// 游玩时的顶部进度条：一条细线 + 已播放比例 + 右侧时间文字。
-    /// 只读、不拦截鼠标，纯展示，不干扰判定。
-    /// </summary>
-    private sealed partial class PlayProgress : Control
-    {
-        private double _ratio;
-        private double _posMs;
-        private double _totalMs;
-
-        public PlayProgress()
-        {
-            MouseFilter = MouseFilterEnum.Ignore;
-        }
-
-        public void SetProgress(double ratio, double posMs, double totalMs)
-        {
-            double clamped = Math.Clamp(ratio, 0, 1);
-            // 只在分钟/百分比变化明显时重绘，省得每帧刷
-            if (Math.Abs(clamped - _ratio) < 0.0008
-                && Math.Abs(posMs - _posMs) < 200
-                && Math.Abs(totalMs - _totalMs) < 1) return;
-            _ratio = clamped;
-            _posMs = posMs;
-            _totalMs = totalMs;
-            QueueRedraw();
-        }
-
-        public override void _Draw()
-        {
-            float w = Size.X;
-            if (w < 10) return;
-
-            float y = 4;
-            float h = 4;
-            DrawRect(new Rect2(0, y, w, h), new Color(1, 1, 1, 0.12f));
-            float fw = w * (float)_ratio;
-            if (fw > 0)
-                DrawRect(new Rect2(0, y, fw, h), Ui.Accent with { A = 0.85f });
-            // 播放头
-            DrawCircle(new Vector2(fw, y + h * 0.5f), 5, Ui.Accent);
-
-            var font = GetThemeDefaultFont();
-            if (font != null)
-            {
-                string text = $"{TimeText(_posMs / 1000.0)} / {TimeText(_totalMs / 1000.0)}";
-                DrawString(font, new Vector2(w - 120, y + 18), text,
-                    HorizontalAlignment.Right, 120, 12, new Color(1, 1, 1, 0.5f));
-            }
-        }
-
-        private static string TimeText(double seconds)
-            => $"{(int)(seconds / 60)}:{(int)(seconds % 60):00}";
-    }
+    // ---------- 歌曲进度条控件 ----------
 
     /// <summary>
     /// 回放进度条：底部一条细进度轨，可点击跳转、拖动定位。
@@ -2702,11 +2709,11 @@ public sealed partial class PlayScreen : Screen
             QueueRedraw();
         }
 
-        private const float TrackHeight = 6;
+        private float TrackHeight => Mathf.Clamp(Size.Y * 0.24f, 4f, 10f);
 
-        private float TrackLeft => 40;
-        private float TrackRight => Size.X - 40;
-        private float TrackY => Size.Y * 0.5f;
+        private float TrackLeft => 6;
+        private float TrackRight => Size.X - 6;
+        private float TrackY => Size.Y * 0.62f;
 
         private float HandleX => Mathf.Lerp(TrackLeft, TrackRight, (float)_ratio);
 
@@ -2766,19 +2773,31 @@ public sealed partial class PlayScreen : Screen
             float right = Mathf.Max(TrackLeft, TrackRight);
             if (right - left < 4) return;
 
+            float trackH = TrackHeight;
+
             // 轨道底
-            DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight),
+            DrawRect(new Rect2(left, y - trackH / 2, right - left, trackH),
                 new Color(1, 1, 1, 0.14f));
 
             // 已播放部分
             float gx = HandleX;
             if (gx > left)
-                DrawRect(new Rect2(left, y - TrackHeight / 2, gx - left, TrackHeight),
+                DrawRect(new Rect2(left, y - trackH / 2, gx - left, trackH),
                     new Color(Ui.Accent.R, Ui.Accent.G, Ui.Accent.B, 0.85f));
 
             // 手柄
             float radius = _hover || _dragging ? 10f : 8f;
             DrawCircle(new Vector2(gx, y), radius, _hover || _dragging ? Colors.White : Ui.Accent);
+
+            // 时间文字（右上角，普通游玩也能看到进度）
+            var font = GetThemeDefaultFont();
+            if (font == null || Size.Y < 18) return;
+
+            double posSec = _ratio * _totalMs / 1000.0;
+            double totalSec = _totalMs / 1000.0;
+            string text = $"{(int)(posSec / 60)}:{(int)(posSec % 60):00} / {(int)(totalSec / 60)}:{(int)(totalSec % 60):00}";
+            DrawString(font, new Vector2(left, Math.Max(12, y - trackH / 2 - 4)), text,
+                HorizontalAlignment.Right, right - left, 11, new Color(1, 1, 1, 0.55f));
         }
     }
 }

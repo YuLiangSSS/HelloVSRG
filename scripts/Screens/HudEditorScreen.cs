@@ -62,6 +62,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Combo,
         HudLayout.Element.Score,
         HudLayout.Element.Accuracy,
+        HudLayout.Element.ProgressBar,
     };
 
     protected override void Build()
@@ -171,6 +172,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Combo => Ui.T("hud.elCombo"),
         HudLayout.Element.Score => Ui.T("hud.elScore"),
         HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
+        HudLayout.Element.ProgressBar => Ui.T("hud.elProgress"),
         _ => el.ToString(),
     };
 
@@ -279,6 +281,19 @@ public sealed partial class HudEditorScreen : Screen
                     v => { _config.ShowAccuracy = v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.right"), 0, 300,
                     _config.AccRight, v => { _config.AccRight = (float)v; Apply(); }));
+                break;
+
+            case HudLayout.Element.ProgressBar:
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowProgressBar,
+                    v => { _config.ShowProgressBar = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.width"), 400, 1500,
+                    _config.ProgressBarWidth, v => { _config.ProgressBarWidth = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.height"), 10, 60,
+                    _config.ProgressBarHeight, v => { _config.ProgressBarHeight = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.bottom"), 0, 200,
+                    _config.ProgressBarBottom, v => { _config.ProgressBarBottom = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
+                    _config.ProgressBarOpacity, v => { _config.ProgressBarOpacity = (float)v; Apply(); }));
                 break;
         }
     }

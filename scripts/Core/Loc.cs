@@ -235,6 +235,15 @@ public static class Loc
         ["skin.defaultTitle"] = ("内置默认皮肤", "Built-in Default Skin"),
         ["skin.defaultScope"] = ("当前使用内置默认皮肤；下面的设置依然会保存并生效（存在 user://）。",
             "You are using the built-in default skin. Settings below still save and apply (stored under user://)."),
+
+        // 轨道光效
+        ["skin.laneLightSection"] = ("轨道光效", "Lane Light"),
+        ["skin.laneLightNote"] = ("按下时从判定线向上渐隐的光效，不再整条轨道一起闪；高度、强度与颜色都可调。",
+            "A gradient glow that fades upward from the judgement line when you press a lane — no more whole-lane flashing. Height, strength and colour are adjustable."),
+        ["skin.laneLightHeight"] = ("渐变高度", "Gradient Height"),
+        ["skin.laneLightOpacity"] = ("光效强度", "Light Strength"),
+        ["skin.laneLightUseSkin"] = ("使用皮肤自带的按键光颜色", "Use skin's key light colour"),
+        ["skin.laneLightColor"] = ("自定义颜色", "Custom Colour"),
         ["skin.tailDiagnostics"] = ("面尾贴图 {0}：上留白 {1}px，下留白 {2}px，内容 {3}x{4}px。",
             "Tail texture {0}: top padding {1}px, bottom padding {2}px, content {3}x{4}px."),
         ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 3.0，可 0.01 微调。",
@@ -337,6 +346,7 @@ public static class Loc
         ["hud.elCombo"] = ("连击", "Combo"),
         ["hud.elScore"] = ("分数", "Score"),
         ["hud.elAccuracy"] = ("准确率", "Accuracy"),
+        ["hud.elProgress"] = ("进度条", "Progress Bar"),
         ["hud.show"] = ("显示", "Show"),
         ["hud.width"] = ("宽度", "Width"),
         ["hud.height"] = ("高度", "Height"),

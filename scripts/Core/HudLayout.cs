@@ -20,6 +20,7 @@ public static class HudLayout
         Combo,
         Score,
         Accuracy,
+        ProgressBar,
     }
 
     public static readonly Element[] All =
@@ -30,6 +31,7 @@ public static class HudLayout
         Element.Combo,
         Element.Score,
         Element.Accuracy,
+        Element.ProgressBar,
     };
 
     /// <summary>元素在画布上的实际矩形。</summary>
@@ -86,6 +88,14 @@ public static class HudLayout
                 float top = cfg.ScorePos * scale;
                 float right = cfg.AccRight * scaleX;
                 return new Rect2(viewport.X - right - 320 * scaleX, top, 320 * scaleX, 40 * scale);
+            }
+
+            case Element.ProgressBar:
+            {
+                float width = cfg.ProgressBarWidth * scaleX;
+                float height = cfg.ProgressBarHeight * scale;
+                float bottom = cfg.ProgressBarBottom * scale;
+                return new Rect2((viewport.X - width) * 0.5f, viewport.Y - bottom - height, width, height);
             }
 
             default:

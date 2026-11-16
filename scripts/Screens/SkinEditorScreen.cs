@@ -254,6 +254,56 @@ public sealed partial class SkinEditorScreen : Screen
         hiddenSv.Toggled += on => { _tuning.HiddenFollowSv = on; ApplyAndPreview(); };
         _paramBox.AddChild(hiddenSv);
 
+        _paramBox.AddChild(Ui.Spacer(12));
+
+        // ---- 轨道光效（按下时的渐变光） ----
+        _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.laneLightSection"), 18));
+
+        var lightNote = Ui.MakeLabel(Ui.T("skin.laneLightNote"), 13, TextDim);
+        lightNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(lightNote);
+
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.laneLightHeight"),
+            0.02, 0.8, 0.01, _tuning.LaneLightHeight,
+            v => { _tuning.LaneLightHeight = (float)v; ApplyAndPreview(); }));
+
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.laneLightOpacity"),
+            0.0, 1.0, 0.01, _tuning.LaneLightOpacity,
+            v => { _tuning.LaneLightOpacity = (float)v; ApplyAndPreview(); }));
+
+        var useSkinColor = new CheckBox
+        {
+            Text = Ui.T("skin.laneLightUseSkin"),
+            ButtonPressed = _tuning.LaneLightUseSkinColor,
+        };
+        useSkinColor.Toggled += on => { _tuning.LaneLightUseSkinColor = on; ApplyAndPreview(); };
+        _paramBox.AddChild(useSkinColor);
+
+        var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        colorRow.AddThemeConstantOverride("separation", 12);
+        var colorLabel = Ui.MakeLabel(Ui.T("skin.laneLightColor"), 15, Ui.Text);
+        colorLabel.CustomMinimumSize = new Vector2(150, 0);
+        colorLabel.VerticalAlignment = VerticalAlignment.Center;
+        colorRow.AddChild(colorLabel);
+
+        var colorPicker = new ColorPickerButton
+        {
+            Color = new Color(_tuning.LaneLightColor),
+            CustomMinimumSize = new Vector2(140, 34),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        colorPicker.ColorChanged += c =>
+        {
+            _tuning.LaneLightColor = c.ToHtml(false);
+            _tuning.LaneLightUseSkinColor = false;
+            ApplyAndPreview();
+        };
+        colorRow.AddChild(colorPicker);
+        colorRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        _paramBox.AddChild(colorRow);
+
         _paramBox.AddChild(Ui.Spacer(10));
 
         var reset = Ui.MakeButton(Ui.T("skin.resetAll"), () =>
@@ -528,6 +578,25 @@ public sealed partial class SkinEditorScreen : Screen
             {
                 float y = top + (bottom - top) * (0.10f + i * 0.13f);
                 DrawRect(new Rect2(left + 6, y - 5, laneW - 12, 10), new Color(0.45f, 0.72f, 0.95f));
+            }
+
+            // 轨道光效预览（从判定线向上渐隐）
+            {
+                float glowH = (judgeY - top) * Math.Clamp(_tuning.LaneLightHeight, 0.02f, 0.8f);
+                float glowA = Math.Clamp(_tuning.LaneLightOpacity, 0f, 1f);
+                Color glowColor = _tuning.LaneLightUseSkinColor
+                    ? new Color(0.45f, 0.72f, 0.95f)
+                    : new Color(_tuning.LaneLightColor);
+
+                const int bands = 10;
+                float bandH = glowH / bands;
+                for (int i = 0; i < bands; i++)
+                {
+                    float t = i / (float)bands;
+                    float a = glowA * (1f - t) * (1f - t);
+                    DrawRect(new Rect2(left, judgeY - bandH * (i + 1), laneW, bandH + 0.5f),
+                        glowColor with { A = a });
+                }
             }
 
             // 判定线

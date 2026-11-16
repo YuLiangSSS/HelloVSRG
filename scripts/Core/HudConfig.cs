@@ -29,6 +29,23 @@ public sealed class HudConfig
     public bool ShowAccuracy { get; set; } = true;
     public bool ShowReady { get; set; } = true;
 
+    /// <summary>是否显示底部歌曲进度条（原来的顶部进度条已移除）。</summary>
+    public bool ShowProgressBar { get; set; } = true;
+
+    // ---------- 底部进度条 ----------
+
+    /// <summary>进度条宽度（像素，基准 1600 宽，居中）。</summary>
+    public float ProgressBarWidth { get; set; } = 1200;
+
+    /// <summary>进度条高度（像素，基准 900 高）。</summary>
+    public float ProgressBarHeight { get; set; } = 22;
+
+    /// <summary>距屏幕底部的距离（像素）。</summary>
+    public float ProgressBarBottom { get; set; } = 6;
+
+    /// <summary>进度条整体透明度 0~1。</summary>
+    public float ProgressBarOpacity { get; set; } = 0.9f;
+
     // ---------- 计数条 ----------
 
     /// <summary>计数条宽度（像素，基准 900p，会随分辨率缩放）。</summary>

@@ -176,17 +176,25 @@ public sealed partial class HudDragLayer : Control
             case DragMode.ResizeN:
                 cfg.JudgeTextOffset = start.JudgeTextOffset - (float)(dragDelta.Y / scale);
                 cfg.ComboY = start.ComboY + (float)(dragDelta.Y / scale);
+                if (_selected == HudLayout.Element.ProgressBar)
+                    cfg.ProgressBarHeight = Math.Max(8, start.ProgressBarHeight - (float)(dragDelta.Y / scale));
                 break;
             case DragMode.ResizeS:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarHeight = Math.Max(30, start.ErrorBarHeight + (float)(dragDelta.Y / scale));
+                if (_selected == HudLayout.Element.ProgressBar)
+                    cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - (float)(dragDelta.Y / scale));
                 break;
             case DragMode.ResizeW:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth - (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth - (float)(dragDelta.X / scale));
+                if (_selected == HudLayout.Element.ProgressBar)
+                    cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth - (float)(dragDelta.X * 2 / scaleX));
                 break;
             case DragMode.ResizeE:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth + (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth + (float)(dragDelta.X / scale));
+                if (_selected == HudLayout.Element.ProgressBar)
+                    cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth + (float)(dragDelta.X * 2 / scaleX));
                 break;
         }
 
@@ -234,6 +242,13 @@ public sealed partial class HudDragLayer : Control
             {
                 cfg.AccRight = Math.Max(0, start.AccRight - (float)(delta.X / scale));
                 cfg.ScorePos = Math.Max(0, start.ScorePos + (float)(delta.Y / scale));
+                break;
+            }
+
+            case HudLayout.Element.ProgressBar:
+            {
+                // 水平居中，只支持上下移动
+                cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - (float)(delta.Y / scale));
                 break;
             }
         }
@@ -336,6 +351,9 @@ public sealed partial class HudDragLayer : Control
             case HudLayout.Element.Accuracy:
                 cfg.AccRight -= deltaX / scaleX;
                 break;
+            case HudLayout.Element.ProgressBar:
+                // 进度条水平居中，不响应水平位移
+                break;
         }
     }
 
@@ -345,6 +363,9 @@ public sealed partial class HudDragLayer : Control
         {
             case HudLayout.Element.ErrorBar:
                 cfg.ErrorBarBottom -= deltaY / scale;
+                break;
+            case HudLayout.Element.ProgressBar:
+                cfg.ProgressBarBottom = Math.Max(0, cfg.ProgressBarBottom - deltaY / scale);
                 break;
             case HudLayout.Element.JudgeCounter:
                 cfg.JudgeCounterY += deltaY / scale / Size.Y;

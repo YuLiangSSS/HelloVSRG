@@ -69,6 +69,20 @@ public sealed class SkinTuning
     /// <summary>下隐高度是否跟随当前 SV 倍率缩放（beatoraja 没有，这里补上）。</summary>
     public bool HiddenFollowSv { get; set; }
 
+    // ---------- 轨道光效（按下时从判定线向上渐隐，不再整条轨道闪烁） ----------
+
+    /// <summary>光效高度，占判定线到顶部距离的比例（0.02 ~ 0.8）。</summary>
+    public float LaneLightHeight { get; set; } = 0.18f;
+
+    /// <summary>光效最大不透明度（0~1）。</summary>
+    public float LaneLightOpacity { get; set; } = 0.55f;
+
+    /// <summary>是否跟随皮肤自带的 ColumnLight 颜色。</summary>
+    public bool LaneLightUseSkinColor { get; set; } = true;
+
+    /// <summary>自定义光效颜色（hex，LaneLightUseSkinColor = false 时生效）。</summary>
+    public string LaneLightColor { get; set; } = "4fd6ff";
+
     public static SkinTuning Default => new();
 
     private const string UserPath = "user://skin_tuning_default.json";
