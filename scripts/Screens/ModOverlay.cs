@@ -231,6 +231,20 @@ public sealed partial class ModOverlay : Control
         };
         row.AddChild(btn);
 
+        var detailBtn = new Button
+        {
+            Text = "›",
+            CustomMinimumSize = new Vector2(36, 40),
+            Disabled = false,
+        };
+        detailBtn.AddThemeFontSizeOverride("font_size", 18);
+        detailBtn.Pressed += () =>
+        {
+            _selectedId = def.Id;
+            RebuildDetail();
+        };
+        row.AddChild(detailBtn);
+
         if (blocked)
         {
             var why = Ui.MakeLabel(Ui.T("mods.blocked"), 12, Ui.Danger);
