@@ -57,10 +57,24 @@ public sealed partial class ScreenshotHarness : Node
                         Game.Instance?.ShowChartPreview(songs[0].Charts[0]);
                     break;
                 }
+                case "play":
+                {
+                    var songs = Core.ChartLibrary.Scan();
+                    if (songs.Count > 0 && songs[0].Charts.Count > 0)
+                        Game.Instance?.StartPlay(songs[0].Charts[0]);
+                    break;
+                }
+                case "autoplay":
+                {
+                    var songs = Core.ChartLibrary.Scan();
+                    if (songs.Count > 0 && songs[0].Charts.Count > 0)
+                        Game.Instance?.StartAutoplay(songs[0].Charts[0], 40000);
+                    break;
+                }
                 default: continue;
             }
 
-            await WaitFrames(6);
+            await WaitFrames(step is "play" or "autoplay" ? 150 : 6);
             Capture(outDir, step);
             GD.Print($"[shot] {step} -> {Path.Combine(outDir, step + ".png")}");
         }

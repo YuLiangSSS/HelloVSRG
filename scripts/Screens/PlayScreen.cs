@@ -380,22 +380,34 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(center);
         _pauseRoot.AddChild(center);
 
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) };
-        box.AddThemeConstantOverride("separation", 14);
-        center.AddChild(box);
+        var card = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 36, 18);
+        card.CustomMinimumSize = new Vector2(400, 0);
+        center.AddChild(card);
 
-        var label = Ui.MakeLabel(Ui.T("play.pause"), 40, Colors.White);
+        var inner = new VBoxContainer();
+        inner.AddThemeConstantOverride("separation", 14);
+        card.AddChild(inner);
+
+        var label = Ui.MakeLabel(Ui.T("play.pause"), 42, Colors.White);
         label.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(label);
+        inner.AddChild(label);
 
-        box.AddChild(Ui.MakeButton(Ui.T("play.resume"), Resume));
-        box.AddChild(Ui.MakeButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart)));
-        box.AddChild(Ui.MakeButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect()));
+        var resume = Ui.MakeButton(Ui.T("play.resume"), Resume);
+        resume.CustomMinimumSize = new Vector2(0, 54);
+        inner.AddChild(resume);
+
+        var retry = Ui.MakeButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart));
+        retry.CustomMinimumSize = new Vector2(0, 54);
+        inner.AddChild(retry);
+
+        var backBtn = Ui.MakeButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect());
+        backBtn.CustomMinimumSize = new Vector2(0, 54);
+        inner.AddChild(backBtn);
 
         // 暂停时也能看到当前的落速与偏移，方便校准
         _pauseInfo = Ui.MakeLabel("", 16, TextDim);
         _pauseInfo.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(_pauseInfo);
+        inner.AddChild(_pauseInfo);
     }
 
     private Label _pauseInfo = null!;
