@@ -102,6 +102,30 @@ public static class Settings
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
 
+    /// <summary>主题主色（hex）。默认青色。</summary>
+    private static string _themeAccent = "4fd6ff";
+
+    /// <summary>可选主题主色：hex + 显示名 key。</summary>
+    public static readonly (string Hex, string Key)[] AccentPresets =
+    {
+        ("4fd6ff", "theme.cyan"),
+        ("ff5fa2", "theme.pink"),
+        ("7dffb0", "theme.green"),
+        ("ffb45c", "theme.orange"),
+        ("b58bff", "theme.purple"),
+        ("ff6b6b", "theme.red"),
+    };
+
+    public static string ThemeAccent => _themeAccent;
+
+    public static void SetThemeAccent(string hex)
+    {
+        _themeAccent = hex;
+        UI.Ui.SetAccent(new Color(hex));
+        MarkModified();
+        Save();
+    }
+
     /// <summary>游玩界面显示 Pacemaker（与最佳成绩的实时差值）。</summary>
     private static bool _pacemaker = true;
 
@@ -390,6 +414,8 @@ public static class Settings
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
+        _themeAccent = (string)config.GetValue(Section, "theme_accent", "4fd6ff");
+        if (_themeAccent.Length != 6) _themeAccent = "4fd6ff";
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
@@ -475,6 +501,7 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
+        _themeAccent = "4fd6ff";
         _pacemaker = true;
         _modRate = 1.0;
         _modMirror = false;
@@ -521,6 +548,7 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
+        config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
         config.SetValue(Section, "mod_mirror", _modMirror);
@@ -954,6 +982,7 @@ public static class Settings
         Load();
         KeyBindings.Load();
         Loc.SetLanguage(_language);
+        UI.Ui.SetAccent(new Color(_themeAccent));
         ApplyDisplay();
         ApplyFrameRate();
         ApplyVolumes();

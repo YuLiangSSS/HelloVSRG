@@ -13,8 +13,20 @@ namespace HelloVSRG.UI;
     public static readonly Color Bg = new("0b0d12");
     public static readonly Color Panel = new("151a23");
     public static readonly Color PanelLight = new("1d2430");
-    public static readonly Color Accent = new("4fd6ff");
-    public static readonly Color AccentDim = new("2a7f99");
+
+    /// <summary>主题主色（可在设置 → 界面里切换，改变按钮/高亮/标题的颜色）。</summary>
+    public static Color Accent { get; private set; } = new("4fd6ff");
+
+    /// <summary>主色的暗调版本（由主色派生）。</summary>
+    public static Color AccentDim { get; private set; } = new("2a7f99");
+
+    /// <summary>设置主题主色（同时派生暗调色）。</summary>
+    public static void SetAccent(Color accent)
+    {
+        Accent = accent;
+        AccentDim = accent.Darkened(0.38f);
+    }
+
     public static readonly Color Pink = new("ff5fa2");
     public static readonly Color Text = new("e6ecf5");
     public static readonly Color TextDim = new("8b95a8");

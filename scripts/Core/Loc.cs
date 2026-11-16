@@ -530,6 +530,16 @@ public static class Loc
         ["settings.uiScale"] = ("缩放比例", "Scale"),
         ["settings.uiScaleNote"] = ("把界面整体放大或缩小，适合高分屏或远距离观看。改动后重开设置页生效。",
             "Enlarge or shrink the whole interface — handy for high-DPI screens or viewing from a distance. Reopen Settings to apply."),
+        ["settings.themeSection"] = ("主题外观", "Theme"),
+        ["settings.themeColor"] = ("主题主色", "Accent Color"),
+        ["settings.themeNote"] = ("按钮、高亮与标题会使用该颜色；切换后重新打开界面即可看到效果。",
+            "Buttons, highlights and headings use this colour. Reopen a screen to see the change."),
+        ["theme.cyan"] = ("青色（默认）", "Cyan (default)"),
+        ["theme.pink"] = ("粉色", "Pink"),
+        ["theme.green"] = ("绿色", "Green"),
+        ["theme.orange"] = ("橙色", "Orange"),
+        ["theme.purple"] = ("紫色", "Purple"),
+        ["theme.red"] = ("红色", "Red"),
 
         // 跳段
         ["settings.skipSection"] = ("跳段（前奏 / 休息段）", "Skipping (Intro / Rest)"),

@@ -824,6 +824,30 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.uiScaleNote"), 13, TextDim));
 
+        box.AddChild(Ui.Spacer(10));
+
+        // ---- 主题色 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.themeSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var themeOption = Ui.MakeOption();
+        var themeLabels = new List<string>();
+        foreach (var preset in Settings.AccentPresets) themeLabels.Add(Ui.T(preset.Key));
+        Ui.FillOption(themeOption, themeLabels.ToArray());
+
+        int themeIndex = Array.FindIndex(Settings.AccentPresets,
+            p => string.Equals(p.Hex, Settings.ThemeAccent, StringComparison.OrdinalIgnoreCase));
+        themeOption.Selected = themeIndex >= 0 ? themeIndex : 0;
+        themeOption.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, Settings.AccentPresets.Length - 1);
+            Settings.SetThemeAccent(Settings.AccentPresets[i].Hex);
+            Game.Instance?.ShowSettings(OnBack);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.themeColor"), themeOption));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.themeNote"), 13, TextDim));
+
         return panel;
     }
 

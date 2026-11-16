@@ -8,7 +8,10 @@ namespace HelloVSRG.Screens;
 public abstract partial class Screen : Control
 {
     protected static readonly Color Bg = UI.Ui.Bg;
-    protected static readonly Color Accent = UI.Ui.Accent;
+
+    /// <summary>主题主色（属性，跟随设置里的主题色实时变化）。</summary>
+    protected static Color Accent => UI.Ui.Accent;
+
     protected static readonly Color TextColor = UI.Ui.Text;
     protected static readonly Color TextDim = UI.Ui.TextDim;
 
