@@ -126,6 +126,12 @@ namespace HelloVSRG.UI;
         
 var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 2, 2);
         var checkHoverFlat = Style(0, new Color(1, 1, 1, 0.05f), new Color(0, 0, 0, 0), 0, 0, 2, 2);
+
+        // 自绘勾选图标：Godot 默认图标在纯暗色主题下几乎看不见（黑方块），
+        // 这里用 SVG 生成高对比度的「未选中空心框 / 选中带主色勾」。
+        var checkOffIcon = MakeCheckIcon(false);
+        var checkOnIcon = MakeCheckIcon(true);
+
         foreach (var type in new[] { "CheckBox", "CheckButton" })
         {
             theme.SetStylebox("normal", type, checkFlat);
@@ -141,6 +147,12 @@ var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 2, 
             theme.SetFontSize("font_size", type, 20);
             theme.SetConstant("outline_size", type, 0);
             theme.SetConstant("h_separation", type, 10);
+
+            theme.SetIcon("checked", type, checkOnIcon);
+            theme.SetIcon("unchecked", type, checkOffIcon);
+            theme.SetIcon("checked_disabled", type, checkOnIcon);
+            theme.SetIcon("unchecked_disabled", type, checkOffIcon);
+            theme.SetConstant("icon_max_width", type, 20);
         }
 
         theme.SetStylebox("normal", "OptionButton", optionNormal);
@@ -231,10 +243,38 @@ theme.SetConstant("slider_width", "HSlider", 8);
     }
 
     /// <summary>
-    /// 生成一?StyleBoxFlat。paddingX/paddingY 为内容内边距? 表示不留白）?    
-/// ?-1 时使?margin 作为四边等距内边距?    /// </summary>
-    
-        public static StyleBoxFlat Style(int margin, Color bg, Color border, int borderWidth, int radius,
+    /// 生成高对比度的复选框图标（20×20 SVG）：未选中为浅描边空心框，选中为主色勾。
+    /// 纯代码绘制主题下 Godot 默认图标在暗色背景上几乎不可见。
+    /// </summary>
+    private static ImageTexture MakeCheckIcon(bool on)
+    {
+        string accent = "#" + Accent.ToHtml(false);
+        string check = on
+            ? "<path d=\"M5 10.4 L8.2 13.6 L15 6.6\" fill=\"none\" stroke=\"" + accent +
+              "\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+            : "";
+
+        string svg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 20 20\">" +
+            "<rect x=\"1.5\" y=\"1.5\" width=\"17\" height=\"17\" rx=\"4\" fill=\"#1b2430\" stroke=\"#7f8ea6\" stroke-width=\"2\"/>" +
+            check +
+            "</svg>";
+
+        var image = new Image();
+        if (image.LoadSvgFromString(svg, 1.0f) != Error.Ok)
+        {
+            image = Image.CreateEmpty(20, 20, false, Image.Format.Rgba8);
+            image.Fill(new Color("1b2430"));
+        }
+        return ImageTexture.CreateFromImage(image);
+    }
+
+
+    /// <summary>
+    /// 生成一个 StyleBoxFlat。margin 为默认四边等距内边距；
+    /// paddingX / paddingY 传入时覆盖水平 / 垂直内边距。
+    /// </summary>
+    public static StyleBoxFlat Style(int margin, Color bg, Color border, int borderWidth, int radius,
         int paddingX = -1, int paddingY = -1)
     {
         var sb = new StyleBoxFlat
