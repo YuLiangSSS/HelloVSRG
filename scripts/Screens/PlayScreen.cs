@@ -2418,7 +2418,8 @@ public sealed partial class PlayScreen : Screen
             }
 
             var baseColor = ColumnColor(column);
-            var fill = baseColor with { A = held ? 0.10f : 0.07f };
+            // 轨道底色保持稳定，不再随按键整条变亮（按键反馈交给下方渐变光效）
+            var fill = baseColor with { A = 0.07f };
             var edge = baseColor with { A = held ? 0.85f : 0.3f };
 
             DrawRect(new Rect2(x + 1, 0, w - 2, judgeY + 40), fill);
