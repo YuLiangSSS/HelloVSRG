@@ -91,6 +91,8 @@ public static class Loc
         ["menu.library"] = ("曲库", "Library"),
         ["menu.guide"] = ("游玩说明", "How to Play"),
         ["menu.quit"] = ("退出", "Quit"),
+        ["menu.continueLabel"] = ("继续游玩 / 上次在听", "Continue / Last played"),
+        ["menu.continuePlay"] = ("继续 ▶", "Resume ▶"),
         ["menu.status"] = ("曲库：{0} 首歌 / {1} 个难度", "Library: {0} songs / {1} charts"),
         ["menu.empty"] = ("Mapset 为空，先导入 osz\n{0}", "Mapset is empty — import an .osz first\n{0}"),
 

@@ -7,7 +7,8 @@ using HelloVSRG.Core;
 namespace HelloVSRG.UI;
 
 /// <summary>纯代码 UI 的公共外观：配色、字体、控件工厂。</summary>
-public static class Ui
+
+        public static class Ui
 {
     public static readonly Color Bg = new("0b0d12");
     public static readonly Color Panel = new("151a23");
@@ -19,8 +20,19 @@ public static class Ui
     public static readonly Color TextDim = new("8b95a8");
     public static readonly Color Danger = new("ff6b6b");
 
+    /// <summary>派生配色：卡片/渐层等固定值集中在这里，方便整体调色。</summary>
+    
+        public static class Presets
+    {
+        public static readonly Color CardBg = new("171d27");
+        public static readonly Color CardBgHi = new("1e2632");
+        public static readonly Color AccentCardBg = new("132a33");
+        public static readonly Color Glass = new(1f, 1f, 1f, 0.04f);
+    }
+
     // 统一的内边距，避免文字贴边
-    public const int PadPanel = 26;
+    
+        public const int PadPanel = 26;
     public const int PadButtonX = 26;
     public const int PadButtonY = 13;
     public const int PadList = 18;
@@ -43,6 +55,7 @@ public static class Ui
 
         // ---- Button ----
         // OptionButton 右侧有下拉箭头，右侧内边距要留够，否则文字顶到箭头上
+        
         var normal = Style(0, new Color("1f2836"), new Color("39465a"), 1, 10, PadButtonX, PadButtonY);
         var hover = Style(0, new Color("2b3849"), Accent, 1, 10, PadButtonX, PadButtonY);
         var pressed = Style(0, new Color("0f1620"), Accent, 2, 10, PadButtonX, PadButtonY);
@@ -50,6 +63,7 @@ public static class Ui
         var focus = Style(0, new Color(0, 0, 0, 0), Accent, 1, 10, PadButtonX, PadButtonY);
 
         // 下拉框背景要比面板更亮一档，否则看不出是控件
+        
         var optionNormal = Style(0, new Color("232c3a"), AccentDim, 1, 8, PadButtonX, PadButtonY);
         optionNormal.ContentMarginRight = PadButtonX + 24;
         var optionHover = Style(0, new Color("2c3849"), Accent, 1, 8, PadButtonX, PadButtonY);
@@ -79,9 +93,9 @@ public static class Ui
         }
 
         // ---- CheckBox ----
-        // 单独处理：勾选框不该像按钮那样随 hover 换边框，否则文字会被内容边距推挤到勾选框上。
-        // 这里所有状态的 StyleBox 保持完全一致（无边框、同样内边距），只换字体颜色。
-        var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 2, 2);
+        // 单独处理：勾选框不该像按钮那样随 hover 换边框，否则文字会被内容边距推挤到勾选框上?        // 这里所有状态的 StyleBox 保持完全一致（无边框、同样内边距），只换字体颜色?        
+        
+var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 2, 2);
         var checkHoverFlat = Style(0, new Color(1, 1, 1, 0.05f), new Color(0, 0, 0, 0), 0, 0, 2, 2);
         foreach (var type in new[] { "CheckBox", "CheckButton" })
         {
@@ -120,8 +134,9 @@ public static class Ui
         theme.SetColor("font_color", "Label", Text);
 
         // ---- ItemList ----
-        // 外框和内外边距都由 ListFactory.Wrap 的容器负责，这里只保留选中/悬停配色。
-        theme.SetStylebox("panel", "ItemList", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 0, 0));
+        // 外框和内外边距都?ListFactory.Wrap 的容器负责，这里只保留选中/悬停配色?        
+        
+theme.SetStylebox("panel", "ItemList", Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, 0, 0));
         theme.SetStylebox("selected", "ItemList",
             Style(0, new Color("1b3442"), Accent, 1, 6, 14, 7));
         theme.SetStylebox("selected_focus", "ItemList",
@@ -147,6 +162,7 @@ public static class Ui
         theme.SetFontSize("font_size", "LineEdit", 18);
 
         // ---- PopupMenu（OptionButton 的下拉） ----
+        
         theme.SetStylebox("panel", "PopupMenu", Style(10, Panel, new Color(1, 1, 1, 0.1f), 1, 10));
         theme.SetStylebox("hover", "PopupMenu", Style(0, new Color("1b3442"), new Color(0, 0, 0, 0), 0, 6, 12, 8));
         theme.SetColor("font_color", "PopupMenu", Text);
@@ -162,16 +178,18 @@ public static class Ui
         theme.SetStylebox("fill", "ProgressBar", Style(0, Accent, Accent, 0, 6, 0, 0));
 
         // ---- HSlider / VSlider ----
-        // Godot 默认滑条是亮灰色，在暗色主题里非常突兀；槽要比面板亮一档才看得见
-        var sliderTrack = Style(0, new Color("39465a"), new Color(0, 0, 0, 0), 0, 4, 0, 0);
+        // Godot 默认滑条是亮灰色，在暗色主题里非常突兀；槽要比面板亮一档才看得?        
+        
+var sliderTrack = Style(0, new Color("39465a"), new Color(0, 0, 0, 0), 0, 4, 0, 0);
         var sliderFill = Style(0, AccentDim, new Color(0, 0, 0, 0), 0, 4, 0, 0);
         var sliderFillHover = Style(0, Accent, new Color(0, 0, 0, 0), 0, 4, 0, 0);
 
         theme.SetStylebox("slider", "HSlider", sliderTrack);
         theme.SetStylebox("grabber_area", "HSlider", sliderFill);
         theme.SetStylebox("grabber_area_highlight", "HSlider", sliderFillHover);
-        // slider_width 控制槽的粗细，继承来的值可能是 0，导致槽完全看不见
-        theme.SetConstant("slider_width", "HSlider", 8);
+        // slider_width 控制槽的粗细，继承来的值可能是 0，导致槽完全看不?        
+        
+theme.SetConstant("slider_width", "HSlider", 8);
         theme.SetConstant("center_grabber", "HSlider", 0);
 
         theme.SetStylebox("slider", "VSlider", sliderTrack);
@@ -184,10 +202,10 @@ public static class Ui
     }
 
     /// <summary>
-    /// 生成一个 StyleBoxFlat。paddingX/paddingY 为内容内边距（0 表示不留白）；
-    /// 传 -1 时使用 margin 作为四边等距内边距。
-    /// </summary>
-    public static StyleBoxFlat Style(int margin, Color bg, Color border, int borderWidth, int radius,
+    /// 生成一?StyleBoxFlat。paddingX/paddingY 为内容内边距? 表示不留白）?    
+/// ?-1 时使?margin 作为四边等距内边距?    /// </summary>
+    
+        public static StyleBoxFlat Style(int margin, Color bg, Color border, int borderWidth, int radius,
         int paddingX = -1, int paddingY = -1)
     {
         var sb = new StyleBoxFlat
@@ -235,8 +253,9 @@ public static class Ui
         return button;
     }
 
-    /// <summary>下拉选择框，宽度按最长选项自适应。</summary>
-    public static OptionButton MakeOption(int fontSize = 18)
+    /// <summary>下拉选择框，宽度按最长选项自适应?/summary>
+    
+        public static OptionButton MakeOption(int fontSize = 18)
     {
         var option = new OptionButton
         {
@@ -247,8 +266,9 @@ public static class Ui
         return option;
     }
 
-    /// <summary>设置页的每个设置项都是「左边标题 + 右边控件」一行。</summary>
-    public static HBoxContainer MakeSettingRow(string title, Control control, float labelWidth = 200)
+    /// <summary>设置页的每个设置项都是「左边标?+ 右边控件」一行?/summary>
+    
+        public static HBoxContainer MakeSettingRow(string title, Control control, float labelWidth = 200)
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
         row.AddThemeConstantOverride("separation", 20);
@@ -276,13 +296,73 @@ public static class Ui
         return panel;
     }
 
+    /// <summary>
+    /// 卡片面板：比普通面板更厚的内边距、更圆角、更明显的描边，用于突出主要信息块?    
+/// </summary>
+    
+        public static PanelContainer MakeCard(Color? bg = null, Color? border = null, int padding = 28, int radius = 16)
+    {
+        var panel = new PanelContainer();
+        panel.AddThemeStyleboxOverride("panel",
+            Style(padding, bg ?? Panel, border ?? new Color(1, 1, 1, 0.08f), 1, radius));
+        return panel;
+    }
+
+    /// <summary>强调卡片：用主色描边 + 轻微高光，用于「当前选中 / 主操作」?/summary>
+    
+        public static PanelContainer MakeAccentCard(int padding = 28, int radius = 16)
+    {
+        var panel = new PanelContainer();
+        var sb = Style(padding, Presets.AccentCardBg, Accent with { A = 0.55f }, 2, radius);
+        panel.AddThemeStyleboxOverride("panel", sb);
+        return panel;
+    }
+
+    /// <summary>分区标题：左侧一条主色竖?+ 标题文字，比纯文字更有层次?/summary>
+    
+        public static Control MakeSectionTitle(string title, int fontSize = 20)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+
+        var bar = new ColorRect
+        {
+            Color = Accent,
+            CustomMinimumSize = new Vector2(4, 0),
+            SizeFlagsVertical = Control.SizeFlags.Fill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        row.AddChild(bar);
+
+        var label = MakeLabel(title, fontSize, Colors.White);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        return row;
+    }
+
+    /// <summary>胶囊标签：小号圆角背?+ 文字，用于难度标签、状态标记等?/summary>
+    
+        public static PanelContainer MakeChip(string text, Color color, int fontSize = 14)
+    {
+        var panel = new PanelContainer();
+        var sb = Style(0, color with { A = 0.16f }, color with { A = 0.55f }, 1, 8, 12, 5);
+        panel.AddThemeStyleboxOverride("panel", sb);
+        panel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+
+        var label = MakeLabel(text, fontSize, color);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        panel.AddChild(label);
+        return panel;
+    }
+
     public static void Fill(Control control)
     {
         control.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
     }
 
-    /// <summary>屏幕统一的外边距容器。</summary>
-    public static MarginContainer MakeScreenMargin(int x = ScreenMarginX, int y = ScreenMarginY)
+    /// <summary>屏幕统一的外边距容器?/summary>
+    
+        public static MarginContainer MakeScreenMargin(int x = ScreenMarginX, int y = ScreenMarginY)
     {
         var margin = new MarginContainer();
         Fill(margin);
@@ -293,8 +373,9 @@ public static class Ui
         return margin;
     }
 
-    /// <summary>标题栏：左边是一组按钮，右边放提示文字。</summary>
-    public static HBoxContainer MakeHeader(string title, out HBoxContainer actions)
+    /// <summary>标题栏：左边是一组按钮，右边放提示文字?/summary>
+    
+        public static HBoxContainer MakeHeader(string title, out HBoxContainer actions)
     {
         var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
         header.AddThemeConstantOverride("separation", 12);
@@ -309,8 +390,9 @@ public static class Ui
         return header;
     }
 
-    /// <summary>下拉框里按顺序填入文案，并返回选中项的下标。</summary>
-    public static int FillOption(OptionButton option, params string[] items)
+    /// <summary>下拉框里按顺序填入文案，并返回选中项的下标?/summary>
+    
+        public static int FillOption(OptionButton option, params string[] items)
     {
         option.Clear();
         foreach (var item in items) option.AddItem(item);
@@ -318,16 +400,18 @@ public static class Ui
         return 0;
     }
 
-    /// <summary>把控件从父节点上摘掉并释放。</summary>
-    public static void Destroy(Node? node)
+    /// <summary>把控件从父节点上摘掉并释放?/summary>
+    
+        public static void Destroy(Node? node)
     {
         if (node == null || !GodotObject.IsInstanceValid(node)) return;
         node.GetParent()?.RemoveChild(node);
         node.QueueFree();
     }
 
-    /// <summary>取当前语言的文案。</summary>
-    public static string T(string key) => Loc.T(key);
+    /// <summary>取当前语言的文案?/summary>
+    
+        public static string T(string key) => Loc.T(key);
 
     public static string T(string key, params object[] args) => Loc.T(key, args);
 }
