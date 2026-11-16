@@ -20,10 +20,11 @@ public sealed partial class SongSelectScreen : Screen
     private SongFilterEngine? _filter;
 
     /// <summary>搜索/筛选参数。</summary>
+    /// <summary>搜索/筛选参数。用 static 记住上次选择，跨界面返回时不丢。</summary>
     private string _query = "";
-    private int _keyFilter;
-    private SongSort _sort = SongSort.Title;
-    private SongGroup _group;
+    private static int _keyFilter;
+    private static SongSort _sort = SongSort.Title;
+    private static SongGroup _group;
 
     /// <summary>搜索延迟计时（0 = 立即）。</summary>
     private double _searchDelayTimer;
@@ -667,6 +668,7 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 38),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClearButtonEnabled = true,
+            Text = _query,
         };
         _searchBox.TextChanged += OnSearchTextChanged;
         row1.AddChild(_searchBox);
@@ -687,6 +689,10 @@ public sealed partial class SongSelectScreen : Screen
         var keyLabels = new List<string> { Ui.T("select.allKeyModes") };
         foreach (int k in KeyBindings.KeyModes) keyLabels.Add($"{k}K");
         Ui.FillOption(keyOption, keyLabels.ToArray());
+        // 恢复上次的键数筛选
+        keyOption.Selected = _keyFilter <= 0
+            ? 0
+            : Mathf.Max(0, Array.IndexOf(KeyBindings.KeyModes, _keyFilter) + 1);
         keyOption.ItemSelected += index =>
         {
             _keyFilter = index <= 0
