@@ -148,6 +148,7 @@ public sealed partial class SongSelectScreen : Screen
         _collectionFilter.Clear();
         _collectionFilter.AddItem(Ui.T("collections.all"));
         _collectionFilter.AddItem(Ui.T("collections.favorites"));
+        _collectionFilter.AddItem(Ui.T("collections.unplayed"));
         foreach (var name in Collections.PlaylistNames) _collectionFilter.AddItem($"♪ {name}");
 
         if (_collectionMode >= _collectionFilter.ItemCount) _collectionMode = 0;
@@ -260,14 +261,22 @@ public sealed partial class SongSelectScreen : Screen
         listHolder.AddChild(_loadingLabel);
 
         // 右：信息面板（上：曲绘 + 元数据；中：难度列表；下：操作）
-        var info = new VBoxContainer
+        // 右：信息面板（可滚动，小分辨率下不会被裁掉）
+        var infoScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        body.AddChild(infoScroll);
+
+        var info = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsStretchRatio = 1f,
         };
         info.AddThemeConstantOverride("separation", 9);
-        body.AddChild(info);
+        infoScroll.AddChild(info);
 
         _empty = Ui.MakeLabel(Ui.T("select.empty"), 22, TextDim);
         _empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -866,6 +875,9 @@ public sealed partial class SongSelectScreen : Screen
         }
         if (level > 0) parts.Add($"LV {level}");
 
+        // 已游玩标记：一眼区分新谱与老谱
+        if (song.Charts.Exists(c => ScoreStore.HasPlayed(c.ChartPath))) parts.Add("✓");
+
         if (Settings.ListShowKeys)
         {
             string keys = KeyTagText(song);
@@ -1223,10 +1235,21 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前歌单筛选对应的谱面集合；未选歌单时返回 null。</summary>
     private HashSet<string>? BuildPlaylistFilter()
     {
-        if (_collectionMode < 2) return null;
+        // 未游玩：把所有还没成绩的谱面路径收集起来
+        if (_collectionMode == 2)
+        {
+            var unplayed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var song in _songs)
+                foreach (var chart in song.Charts)
+                    if (!ScoreStore.HasPlayed(chart.ChartPath))
+                        unplayed.Add(chart.ChartPath);
+            return unplayed;
+        }
+
+        if (_collectionMode < 3) return null;
 
         var names = Collections.PlaylistNames;
-        int index = _collectionMode - 2;
+        int index = _collectionMode - 3;
         if (index < 0 || index >= names.Count)
         {
             _collectionMode = 0;

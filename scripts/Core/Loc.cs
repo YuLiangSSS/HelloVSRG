@@ -718,6 +718,7 @@ public static class Loc
         ["fav.starred"] = ("★", "★"),
         ["collections.all"] = ("全部曲目", "All charts"),
         ["collections.favorites"] = ("☆ 收藏", "☆ Favorites"),
+        ["collections.unplayed"] = ("未游玩", "Unplayed"),
 
         // ===== 校准 =====
         ["calib.title"] = ("延迟校准", "Offset Calibration"),

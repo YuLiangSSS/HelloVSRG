@@ -121,9 +121,18 @@ public sealed partial class ResultScreen : Screen
             header.AddChild(replayBtn);
         }
 
-        // ---- 主体卡片 ----
-        var body = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        column.AddChild(body);
+        // ---- 主体卡片（放在滚动容器里，小分辨率下也能完整查看） ----
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+        };
+        column.AddChild(scroll);
+
+        var body = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        scroll.AddChild(body);
 
         var card = Ui.MakeCard(Ui.Panel, accentResult ? Ui.Accent : new Color(1, 1, 1, 0.09f),
             accentResult ? 28 : 24, 18);
