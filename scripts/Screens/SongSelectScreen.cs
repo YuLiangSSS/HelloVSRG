@@ -656,6 +656,7 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         RefreshBestScore();
+        if (_song != null) RefreshChartListScores();
     }
 
     private void OnEditSkinPressed()
@@ -1653,7 +1654,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             string? name = SelectedPlaylist();
             if (name == null || _song == null) return;
-            foreach (var c in _song.Charts) Collections.AddToPlaylist(name, c.ChartPath);
+            Collections.AddSongToPlaylist(name, _song.Charts.Select(c => c.ChartPath));
             Game.Instance?.Notify(Ui.T("playlist.added", name), "success", 2.0);
             RefreshPlaylistDialog();
         }, 14);
@@ -1664,7 +1665,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             string? name = SelectedPlaylist();
             if (name == null || _song == null) return;
-            foreach (var c in _song.Charts) Collections.RemoveFromPlaylist(name, c.ChartPath);
+            Collections.RemoveSongFromPlaylist(name, _song.Charts.Select(c => c.ChartPath));
             Game.Instance?.Notify(Ui.T("playlist.removed", name), "success", 2.0);
             RefreshPlaylistDialog();
         }, 14);

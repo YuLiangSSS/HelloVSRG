@@ -196,6 +196,44 @@ public static class Collections
         return Playlists.TryGetValue(name, out var set) && set.Contains(chartPath);
     }
 
+    /// <summary>把整首歌加入歌单（只写一次盘、发一次通知）。返回新增数量。</summary>
+    public static int AddSongToPlaylist(string name, IEnumerable<string> chartPaths)
+    {
+        Load();
+        if (!Playlists.TryGetValue(name, out var set)) return 0;
+
+        int added = 0;
+        foreach (var path in chartPaths)
+            if (set.Add(path)) added++;
+
+        if (added > 0)
+        {
+            _dirty = true;
+            Save();
+            Changed?.Invoke();
+        }
+        return added;
+    }
+
+    /// <summary>把整首歌从歌单移出（只写一次盘）。</summary>
+    public static int RemoveSongFromPlaylist(string name, IEnumerable<string> chartPaths)
+    {
+        Load();
+        if (!Playlists.TryGetValue(name, out var set)) return 0;
+
+        int removed = 0;
+        foreach (var path in chartPaths)
+            if (set.Remove(path)) removed++;
+
+        if (removed > 0)
+        {
+            _dirty = true;
+            Save();
+            Changed?.Invoke();
+        }
+        return removed;
+    }
+
     public static int PlaylistCount(string name)
     {
         Load();

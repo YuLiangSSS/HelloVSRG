@@ -185,6 +185,10 @@ public static class Achievements
     public static List<Achievement> Evaluate()
     {
         Load();
+
+        // 全部解锁后不再扫描成绩，避免每次结算都遍历整个曲库
+        if (Unlocked.Count >= All.Count) return new List<Achievement>();
+
         var stats = CollectStats();
         var newly = new List<Achievement>();
 
