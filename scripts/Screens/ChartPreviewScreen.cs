@@ -64,6 +64,14 @@ public sealed partial class ChartPreviewScreen : Screen
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
+        // 概览胶囊：判定集 / BPM 未知 / 最佳成绩
+        header.AddChild(Ui.MakeChip($"{_chart.KeyCount}K", Ui.Accent, 13));
+        header.AddChild(Ui.MakeChip(Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
+
+        var best = ScoreStore.Best(_chart.ChartPath);
+        if (best != null)
+            header.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
+
         _infoLabel = Ui.MakeLabel("", 13, TextDim);
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
         header.AddChild(_infoLabel);
@@ -86,8 +94,12 @@ public sealed partial class ChartPreviewScreen : Screen
         int holds = 0;
         foreach (var n in _notes) { last = Math.Max(last, n.EndTime); if (n.IsHold) holds++; }
 
+        double seconds = last / 1000.0;
+        double nps = seconds > 0.01 ? _notes.Length / seconds : 0;
+
         _infoLabel.Text = Ui.T("preview.info",
-            _notes.Length, holds, _chart.KeyCount, TimeText(last / 1000.0));
+            _notes.Length, holds, _chart.KeyCount, TimeText(seconds))
+            + "   ·   " + Ui.T("preview.nps", $"{nps:0.##}");
     }
 
     private static string TimeText(double seconds)
@@ -228,13 +240,14 @@ public sealed partial class ChartPreviewScreen : Screen
                 }
             }
 
-            // 底部提示
+            // 底部提示（带半透明底衬，避免与音符色块糊在一起看不清）
             var font = GetThemeDefaultFont();
             if (font != null)
             {
                 string hint = Loc.T("preview.hintFolded");
-                DrawString(font, new Vector2(8, size.Y - 8), hint,
-                    HorizontalAlignment.Left, size.X - 16, 12, new Color(1, 1, 1, 0.28f));
+                DrawRect(new Rect2(0, size.Y - 26, size.X, 26), new Color(0.02f, 0.03f, 0.05f, 0.72f));
+                DrawString(font, new Vector2(10, size.Y - 8), hint,
+                    HorizontalAlignment.Left, size.X - 20, 12, new Color(1, 1, 1, 0.55f));
             }
         }
     }

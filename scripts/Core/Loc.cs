@@ -281,6 +281,8 @@ public static class Loc
         ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · 时长 {3}",
             "{0} notes · {1} holds · {2}K · {3} long"),
         ["preview.hint"] = ("滚轮缩放 · 拖动平移 · Esc 返回", "Wheel to zoom · Drag to pan · Esc to go back"),
+        ["preview.odChip"] = ("OD {0}", "OD {0}"),
+        ["preview.nps"] = ("{0} NPS", "{0} NPS"),
         ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
             "Whole chart folded into columns · top→bottom is time · Esc to go back"),
 
