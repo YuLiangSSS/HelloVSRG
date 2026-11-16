@@ -40,10 +40,10 @@ public static class Loc
             "Sudden / Hidden live in the Skin Editor: each has Solid (instant hide) and Gradient fade (gradient length = fade duration) styles, both can follow SV.\n" +
             "The top progress bar is gone; the bottom song progress bar also shows during normal play and can be adjusted in the HUD editor."),
 
-        ["guide.mods"] = ("选歌界面右侧的「Mod」面板可以调速率（0.5x~2.0x）、镜像与随机列，也可以用快捷按钮一秒切换常用速率。\n" +
-            "速率会同时改变音乐速度与判定难度，成绩按速率分别记录最佳；镜像与随机只改轨道排列，不改时间轴。",
-            "The Mod panel on the right of Song Select adjusts rate (0.5x–2.0x), mirror and random lanes, with quick buttons for common rates.\n" +
-            "Rate changes both music speed and difficulty — best scores are tracked per rate. Mirror and Random only rearrange lanes, never the timing."),
+        ["guide.mods"] = ("选歌界面右侧「打开 Mod 菜单…」会弹出独立 Mod 覆盖层：可多选、每个 Mod 有自己的参数，与已选 Mod 不兼容的项会立刻变灰。\n" +
+            "速率会同时改变音乐速度与判定难度，成绩按速率分别记录最佳；镜像可以设置镜像概率；随机类 Mod 的种子留空时每次游玩都不同。",
+            "The \"Open Mods…\" button on Song Select opens a separate Mod overlay: multi-select, per-mod options, and incompatible mods are greyed out immediately.\n" +
+            "Rate changes music speed and difficulty (best scores tracked per rate); Mirror has a mirror chance; seeded mods pick a new seed each play when left blank."),
 
         ["guide.practice"] = ("点「练习」可以选择段落起点 / 终点并循环练习，适合攻克难点。练习成绩不计入最佳成绩，但会保留历史与回放。",
             "\"Practice\" lets you pick a start and end point and loop that section — great for hard parts. Practice runs don't count as best, but history and replays are kept."),
