@@ -34,9 +34,11 @@ public static class Loc
         ["guide.section.covers"] = ("SV 与上隐 / 下隐", "SV, Sudden & Hidden"),
 
         ["guide.covers"] = ("谱面的红线（BPM）与绿线（SV）都会影响下落速度，只有红绿线配合时速度才保持恒定；判定仍然按时间不受影响。\n" +
-            "上隐 / 下隐在「皮肤编辑」里设置：上隐挡住顶部，下隐挡住判定线上方；两者都可以开启「跟随 SV」，让遮挡高度随当前速度缩放，隐藏的时间窗口保持恒定。",
+            "上隐 / 下隐在「皮肤编辑」里设置：每种都有「纯色块（进入立即隐藏）」和「渐变淡入淡出（渐变长度=淡入/淡出时长）」两种形式，都可以跟随 SV。\n" +
+            "顶部进度条已移除；底部歌曲进度条在普通游玩时也会显示，并可在 HUD 编辑器里调整位置与大小。",
             "Both red timing points (BPM) and green timing points (SV) affect scroll speed — only when they cancel each other out does speed stay constant. Judgement remains purely time-based.\n" +
-            "Sudden / Hidden live in the Skin Editor: Sudden covers the top, Hidden covers just above the judgement line. Both can follow SV so the hidden time window stays constant."),
+            "Sudden / Hidden live in the Skin Editor: each has Solid (instant hide) and Gradient fade (gradient length = fade duration) styles, both can follow SV.\n" +
+            "The top progress bar is gone; the bottom song progress bar also shows during normal play and can be adjusted in the HUD editor."),
 
         ["guide.mods"] = ("选歌界面右侧的「Mod」面板可以调速率（0.5x~2.0x）、镜像与随机列，也可以用快捷按钮一秒切换常用速率。\n" +
             "速率会同时改变音乐速度与判定难度，成绩按速率分别记录最佳；镜像与随机只改轨道排列，不改时间轴。",
@@ -220,13 +222,18 @@ public static class Loc
         // 上隐 / 下隐（皮肤编辑器）
         ["skin.coverSection"] = ("上隐 / 下隐", "Sudden / Hidden"),
         ["skin.coverNote"] = ("隐藏轨道的一部分来增加读谱难度：上隐挡住顶部（音符接近判定线才出现），下隐挡住判定线上方（音符提前消失）。\n" +
+            "每种都有两种形式：「纯色块」进入遮挡区立即隐藏；「渐变淡入淡出」用渐变矩形过渡，矩形长度就是淡入/淡出的持续时间。\n" +
             "这些是纯视觉设置，不影响判定，也不作为 Mod 记录。默认皮肤与所有自定义皮肤都会保存。",
             "Hide part of the lane to raise reading difficulty: Sudden covers the top (notes appear late), Hidden covers just above the judgement line (notes disappear early).\n" +
+            "Each has two styles: Solid (instantly hidden inside the cover) or Gradient fade (the gradient length is the fade duration).\n" +
             "These are pure visual settings — they don't affect judgement and aren't recorded as mods. Works for the default skin and custom skins."),
         ["skin.sudden"] = ("启用上隐（Sudden）", "Enable Sudden"),
-        ["skin.suddenHeight"] = ("上隐高度", "Sudden Height"),
+        ["skin.coverStyle"] = ("形式", "Style"),
+        ["skin.coverStyleHard"] = ("纯色块（进入立刻消失）", "Solid block (instant)"),
+        ["skin.coverStyleFade"] = ("渐变淡入淡出（推荐）", "Gradient fade (recommended)"),
+        ["skin.suddenHeight"] = ("上隐高度 / 渐变长度", "Sudden Height / Fade Length"),
         ["skin.hidden"] = ("启用下隐（Hidden）", "Enable Hidden"),
-        ["skin.hiddenHeight"] = ("下隐高度", "Hidden Height"),
+        ["skin.hiddenHeight"] = ("下隐高度 / 渐变长度", "Hidden Height / Fade Length"),
         ["skin.followSv"] = ("跟随 SV", "Follow SV"),
         ["skin.followSvNote"] = ("开启后遮挡高度随当前 SV 倍率缩放，隐藏的「时间窗口」保持恒定（参考 beatoraja 的上隐跟随 SV；下隐同样支持）。",
             "When on, the cover height scales with the current SV multiplier so the hidden time window stays constant (beatoraja-style Sudden SV follow; Hidden is supported too)."),

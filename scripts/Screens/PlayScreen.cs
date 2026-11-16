@@ -1077,6 +1077,13 @@ public sealed partial class PlayScreen : Screen
         double lead = Settings.SkipLeadMs;
         double threshold = Settings.RestSkipThresholdSec * 1000.0;
 
+        // 正按着长条时不允许跳段，否则会把正在按的长条跳过去
+        foreach (var n in _notes)
+        {
+            if (n.IsHold && _songTime >= n.Time && _songTime <= n.EndTime)
+                return;
+        }
+
         // 找出 nextNote：第一个 Time >= _songTime 的音符
         double nextNote = double.PositiveInfinity;
         foreach (var n in _notes)
@@ -1135,7 +1142,23 @@ public sealed partial class PlayScreen : Screen
             float sec = (float)((targetMs + latency + _offsetMs) / 1000.0);
             sec = Mathf.Max(0, sec);
             _audio.Seek(sec);
-            if (_started && !_audio.Playing) _audio.Play();
+
+            // 关键：前奏阶段（还没开始播放）跳过时也要正式进入游玩状态，
+            // 否则 UpdateTime 会把 _songTime 重新从 0 开始，看起来就像“跳过没生效”。
+            if (!_started)
+            {
+                _started = true;
+                _startDelay = 0;
+                _readyLabel.Text = "";
+            }
+            if (!_audio.Playing) _audio.Play();
+        }
+        else
+        {
+            // 无音频时也直接进入游玩状态
+            _started = true;
+            _startDelay = 0;
+            _readyLabel.Text = "";
         }
 
         // 重置平滑时钟，避免跳转后被「追赶」逻辑慢慢拉回去
@@ -2221,29 +2244,80 @@ public sealed partial class PlayScreen : Screen
             return Math.Clamp(height, 0, judgeY * 0.95f);
         }
 
+        /// <summary>
+        /// 音符在遮挡区内的可见度：
+        /// - 渐变模式：上隐从顶部 0 渐到边界 1（淡入）；下隐从边界 1 渐到判定线 0（淡出）
+        /// - 硬切模式：不参与 alpha（由调用方直接裁剪）
+        /// </summary>
+        private float CoverAlphaAt(float y, float judgeY, float hideTop, float hideBottom)
+        {
+            var tuning = _game._tuning;
+            float alpha = 1f;
+
+            if (hideTop > 0.5f && tuning.SuddenGradient)
+                alpha *= Mathf.Clamp(y / hideTop, 0f, 1f);
+
+            if (hideBottom > 0.5f && tuning.HiddenGradient)
+                alpha *= Mathf.Clamp((judgeY - y) / hideBottom, 0f, 1f);
+
+            return alpha;
+        }
+
         /// <summary>绘制遮挡区域（只盖轨道范围，保留判定线可见）。</summary>
         private void DrawCover(float hideTop, float judgeY, float hideBottom)
         {
             if (hideTop <= 0.5f && hideBottom <= 0.5f) return;
 
-            var cover = new Color(0.02f, 0.03f, 0.05f, 0.94f);
+            var tuning = _game._tuning;
             float left = _tracksLeft - 4;
             float width = _tracksWidth + 8;
 
             if (hideTop > 0.5f)
             {
-                DrawRect(new Rect2(left, 0, width, hideTop), cover);
-                // 边缘一条淡线，让遮挡边界不是硬切
-                DrawRect(new Rect2(left, hideTop - 2, width, 2), new Color(1, 1, 1, 0.10f));
+                if (tuning.SuddenGradient)
+                {
+                    // 从顶部不透明渐变到边界透明，模拟「淡入」
+                    const int bands = 28;
+                    float bandH = hideTop / bands;
+                    for (int i = 0; i < bands; i++)
+                    {
+                        float t = (i + 1) / (float)bands;          // 0 顶部 → 1 边界
+                        float a = 0.94f * (1f - t) * (1f - t);
+                        DrawRect(new Rect2(left, i * bandH, width, bandH + 0.6f),
+                            new Color(0.02f, 0.03f, 0.05f, a));
+                    }
+                }
+                else
+                {
+                    DrawRect(new Rect2(left, 0, width, hideTop),
+                        new Color(0.02f, 0.03f, 0.05f, 0.94f));
+                    DrawRect(new Rect2(left, hideTop - 2, width, 2), new Color(1, 1, 1, 0.10f));
+                }
             }
 
             if (hideBottom > 0.5f)
             {
                 float top = judgeY - hideBottom;
                 float height = Math.Max(0, hideBottom - 2.5f);
-                if (height > 0.5f)
+                if (height <= 0.5f) return;
+
+                if (tuning.HiddenGradient)
                 {
-                    DrawRect(new Rect2(left, top, width, height), cover);
+                    // 从边界透明渐变到判定线不透明，模拟「淡出」
+                    const int bands = 28;
+                    float bandH = height / bands;
+                    for (int i = 0; i < bands; i++)
+                    {
+                        float t = i / (float)bands;                 // 0 边界 → 1 判定线
+                        float a = 0.94f * t * t;
+                        DrawRect(new Rect2(left, top + i * bandH, width, bandH + 0.6f),
+                            new Color(0.02f, 0.03f, 0.05f, a));
+                    }
+                }
+                else
+                {
+                    DrawRect(new Rect2(left, top, width, height),
+                        new Color(0.02f, 0.03f, 0.05f, 0.94f));
                     DrawRect(new Rect2(left, top, width, 2), new Color(1, 1, 1, 0.10f));
                 }
             }
@@ -2294,10 +2368,13 @@ public sealed partial class PlayScreen : Screen
             }
 
             // 音符
+            var tuning = _game._tuning;
             float hideTop = HideTopPx(judgeY);
             float hideBottom = HideBottomPx(judgeY);
-            float visibleTop = hideTop;
-            float visibleBottom = judgeY - hideBottom;
+
+            // 硬切模式：进入遮挡区直接裁剪；渐变模式：不裁剪，按位置算 alpha 淡入/淡出
+            float clipTop = hideTop > 0.5f && !tuning.SuddenGradient ? hideTop : -10000f;
+            float clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? judgeY - hideBottom : judgeY + 10000f;
 
             var visual = _game._visual;
             for (int i = 0; i < visual.Count; i++)
@@ -2307,6 +2384,8 @@ public sealed partial class PlayScreen : Screen
                 float x = _colLeft[c];
                 float w = _colWidth[c];
                 float y = NoteY(note.Data.Time);
+
+                float coverAlpha = CoverAlphaAt(y, judgeY, hideTop, hideBottom);
 
                 if (note.Data.IsHold)
                 {
@@ -2319,51 +2398,57 @@ public sealed partial class PlayScreen : Screen
                     float top = Math.Max(tailY, -20);
                     float bottom = note.Hit ? Math.Min(y, judgeY) : y;
 
-                    // 上隐 / 下隐：把长条体裁剪到可见区域，避免穿帮
-                    float drawTop = Math.Max(top, visibleTop);
-                    float drawBottom = Math.Min(bottom, visibleBottom);
+                    float drawTop = Math.Max(top, clipTop);
+                    float drawBottom = Math.Min(bottom, clipBottom);
 
-                    // 长条体、头、尾都用同一张图、同样的不透明度，保证整条颜色一致。
-                    // 只有未命中的长条才降低透明度做视觉区分。
-                    float alpha = note.Missed ? 0.35f : 1f;
+                    float baseAlpha = note.Missed ? 0.35f : 1f;
+                    float headAlpha = baseAlpha * coverAlpha;
+                    // 长条体可能跨过遮挡渐变区：取两端可见度的较大值，避免整条突然消失
+                    float bodyAlpha = baseAlpha * Mathf.Max(
+                        CoverAlphaAt(drawTop, judgeY, hideTop, hideBottom),
+                        CoverAlphaAt(drawBottom, judgeY, hideTop, hideBottom));
 
-                    if (drawBottom > drawTop)
+                    if (drawBottom > drawTop && bodyAlpha > 0.01f)
                     {
                         var body = skin?.NoteBody[c] ?? skin?.Note[c];
                         if (body != null)
                         {
                             // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
                             bool shrink = skin?.BodyShouldRepeat ?? false;
-                            DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), alpha, shrink);
+                            DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
                         }
                         else
                         {
                             DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
-                                ColumnColor(c) with { A = alpha });
+                                ColumnColor(c) with { A = bodyAlpha });
                         }
                     }
 
-                    if (tailY >= visibleTop && tailY <= visibleBottom)
+                    if (tailY >= clipTop && tailY <= clipBottom)
                     {
-                        var tail = skin?.NoteTail[c];
-                        if (tail != null)
-                            DrawSkinTail(tail, c, x, w, tailY, alpha);
-                        else
-                            DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = alpha });
+                        float tailAlpha = baseAlpha * CoverAlphaAt(tailY, judgeY, hideTop, hideBottom);
+                        if (tailAlpha > 0.01f)
+                        {
+                            var tail = skin?.NoteTail[c];
+                            if (tail != null)
+                                DrawSkinTail(tail, c, x, w, tailY, tailAlpha);
+                            else
+                                DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = tailAlpha });
+                        }
                     }
 
-                    if (!note.Hit && !note.Missed && y >= visibleTop && y <= visibleBottom)
+                    if (!note.Hit && !note.Missed && y >= clipTop && y <= clipBottom && headAlpha > 0.01f)
                     {
                         var head = skin?.NoteHead[c] ?? skin?.Note[c];
-                        if (head != null) DrawSkinNote(head, c, x, w, y);
-                        else DrawFallbackNote(c, x, w, y);
+                        if (head != null) DrawSkinNote(head, c, x, w, y, headAlpha);
+                        else DrawFallbackNote(c, x, w, y, headAlpha);
                     }
                 }
-                else if (!note.Missed && y >= visibleTop && y <= visibleBottom)
+                else if (!note.Missed && y >= clipTop && y <= clipBottom && coverAlpha > 0.01f)
                 {
                     var tex = skin?.Note[c];
-                    if (tex != null) DrawSkinNote(tex, c, x, w, y);
-                    else DrawFallbackNote(c, x, w, y);
+                    if (tex != null) DrawSkinNote(tex, c, x, w, y, coverAlpha);
+                    else DrawFallbackNote(c, x, w, y, coverAlpha);
                 }
             }
 
@@ -2503,12 +2588,13 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
-        private void DrawFallbackNote(int column, float x, float w, float y)
+        private void DrawFallbackNote(int column, float x, float w, float y, float alpha = 1f)
         {
-            var color = ColumnColor(column);
+            alpha = Mathf.Clamp(alpha, 0f, 1f);
+            var color = ColumnColor(column) with { A = alpha };
             DrawRect(new Rect2(x, y - 8, w, 16), color);
-            DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f));
-            DrawRect(new Rect2(x, y + 5, w, 3), color with { A = 0.55f });
+            DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f * alpha));
+            DrawRect(new Rect2(x, y + 5, w, 3), ColumnColor(column) with { A = 0.55f * alpha });
         }
 
         /// <summary>按键区：有皮肤贴图就画贴图（只横向拉伸，高度保持皮肤比例），否则画内置方块。</summary>
@@ -2802,3 +2888,4 @@ public sealed partial class PlayScreen : Screen
         }
     }
 }
+

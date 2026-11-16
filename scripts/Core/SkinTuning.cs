@@ -69,6 +69,12 @@ public sealed class SkinTuning
     /// <summary>下隐高度是否跟随当前 SV 倍率缩放（beatoraja 没有，这里补上）。</summary>
     public bool HiddenFollowSv { get; set; }
 
+    /// <summary>上隐形式：true = 渐变淡入（矩形渐变带 = 淡入时长），false = 纯色块硬切。</summary>
+    public bool SuddenGradient { get; set; } = true;
+
+    /// <summary>下隐形式：true = 渐变淡出，false = 纯色块硬切。</summary>
+    public bool HiddenGradient { get; set; } = true;
+
     // ---------- 轨道光效（按下时从判定线向上渐隐，不再整条轨道闪烁） ----------
 
     /// <summary>光效高度，占判定线到顶部距离的比例（0.02 ~ 0.8）。</summary>

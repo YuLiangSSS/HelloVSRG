@@ -258,7 +258,7 @@ public static class Settings
     private static double _restSkipThresholdSec = 5.0;
 
     /// <summary>跳过时提前量（毫秒）：跳到目标段第一个音符之前这么多，给玩家反应时间。</summary>
-    private static double _skipLeadMs = 1000.0;
+    private static double _skipLeadMs = 1500.0;
 
     public static double RestSkipThresholdSec => _restSkipThresholdSec;
     public static double SkipLeadMs => _skipLeadMs;
@@ -490,8 +490,10 @@ public static class Settings
 
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
-        _skipLeadMs = Math.Clamp((double)config.GetValue(Section, "skip_lead_ms", 1000.0),
-            MinSkipLeadMs, MaxSkipLeadMs);
+        // 旧版本默认提前量是 1000ms；升级后统一迁移到新的 1500ms 默认值
+        double skipLead = (double)config.GetValue(Section, "skip_lead_ms", 1500.0);
+        if (Math.Abs(skipLead - 1000.0) < 0.01) skipLead = 1500.0;
+        _skipLeadMs = Math.Clamp(skipLead, MinSkipLeadMs, MaxSkipLeadMs);
 
         int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
         _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
@@ -574,7 +576,7 @@ public static class Settings
         _activeMods = "";
         _modValues = "";
         _restSkipThresholdSec = 5.0;
-        _skipLeadMs = 1000.0;
+        _skipLeadMs = 1500.0;
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;

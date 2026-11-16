@@ -215,6 +215,9 @@ public sealed partial class SkinEditorScreen : Screen
         suddenToggle.Toggled += on => { _tuning.SuddenEnabled = on; ApplyAndPreview(); };
         _paramBox.AddChild(suddenToggle);
 
+        _paramBox.AddChild(CoverStyleRow(_tuning.SuddenGradient,
+            on => { _tuning.SuddenGradient = on; ApplyAndPreview(); }));
+
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.suddenHeight"),
             0.0, 0.9, 0.01, _tuning.SuddenHeight,
@@ -239,6 +242,9 @@ public sealed partial class SkinEditorScreen : Screen
         };
         hiddenToggle.Toggled += on => { _tuning.HiddenEnabled = on; ApplyAndPreview(); };
         _paramBox.AddChild(hiddenToggle);
+
+        _paramBox.AddChild(CoverStyleRow(_tuning.HiddenGradient,
+            on => { _tuning.HiddenGradient = on; ApplyAndPreview(); }));
 
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.hiddenHeight"),
@@ -320,9 +326,31 @@ public sealed partial class SkinEditorScreen : Screen
     }
 
     /// <summary>一行参数：标题 + 滑条 + 数值。</summary>
-    private Control SliderRow(string title, double min, double max, double step,
-        float initial, Action<double> onChange)
+    /// <summary>上隐/下隐形式选择：纯色块（硬切）或 渐变淡入淡出。</summary>
+    private Control CoverStyleRow(bool gradient, Action<bool> onChange)
     {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row.AddThemeConstantOverride("separation", 12);
+
+        var label = Ui.MakeLabel(Ui.T("skin.coverStyle"), 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var option = Ui.MakeOption(14);
+        Ui.FillOption(option,
+            Ui.T("skin.coverStyleHard"),
+            Ui.T("skin.coverStyleFade"));
+        option.Selected = gradient ? 1 : 0;
+        option.ItemSelected += index => onChange(index == 1);
+        option.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(option);
+
+        return row;
+    }
+
+    private Control SliderRow(string title, double min, double max, double step,
+        float initial, Action<double> onChange)    {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
         row.AddThemeConstantOverride("separation", 12);
 
@@ -610,12 +638,27 @@ public sealed partial class SkinEditorScreen : Screen
             if (_tuning.SuddenEnabled)
             {
                 float h = (judgeY - top) * Math.Clamp(_tuning.SuddenHeight, 0f, 0.95f);
-                DrawRect(new Rect2(left, top, laneW, h), cover);
-                DrawRect(new Rect2(left, top + h - 1, laneW, 1), edge);
+                if (_tuning.SuddenGradient)
+                {
+                    const int bands = 10;
+                    float bandH = h / bands;
+                    for (int i = 0; i < bands; i++)
+                    {
+                        float t = (i + 1) / (float)bands;
+                        float a = 0.94f * (1f - t) * (1f - t);
+                        DrawRect(new Rect2(left, top + i * bandH, laneW, bandH + 0.5f), cover with { A = a });
+                    }
+                }
+                else
+                {
+                    DrawRect(new Rect2(left, top, laneW, h), cover);
+                    DrawRect(new Rect2(left, top + h - 1, laneW, 1), edge);
+                }
 
                 if (font != null)
                     DrawString(font, new Vector2(pad, 14),
-                        $"{Ui.T("skin.sudden")}  {_tuning.SuddenHeight * 100:0}%" +
+                        $"{Ui.T("skin.sudden")}  {_tuning.SuddenHeight * 100:0}%  " +
+                        (_tuning.SuddenGradient ? Ui.T("skin.coverStyleFade") : Ui.T("skin.coverStyleHard")) +
                         (_tuning.SuddenFollowSv ? "  SV" : ""),
                         HorizontalAlignment.Left, size.X * 0.5f - pad, 12, new Color(1, 1, 1, 0.6f));
             }
@@ -623,12 +666,28 @@ public sealed partial class SkinEditorScreen : Screen
             if (_tuning.HiddenEnabled)
             {
                 float h = (judgeY - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f);
-                DrawRect(new Rect2(left, judgeY - h, laneW, Math.Max(0, h - 2)), cover);
-                DrawRect(new Rect2(left, judgeY - h, laneW, 1), edge);
+                if (_tuning.HiddenGradient)
+                {
+                    const int bands = 10;
+                    float bandH = Math.Max(0.5f, (h - 2f) / bands);
+                    for (int i = 0; i < bands; i++)
+                    {
+                        float t = i / (float)bands;
+                        float a = 0.94f * t * t;
+                        DrawRect(new Rect2(left, judgeY - h + i * bandH, laneW, bandH + 0.5f),
+                            cover with { A = a });
+                    }
+                }
+                else
+                {
+                    DrawRect(new Rect2(left, judgeY - h, laneW, Math.Max(0, h - 2)), cover);
+                    DrawRect(new Rect2(left, judgeY - h, laneW, 1), edge);
+                }
 
                 if (font != null)
                     DrawString(font, new Vector2(size.X * 0.5f + pad, 14),
-                        $"{Ui.T("skin.hidden")}  {_tuning.HiddenHeight * 100:0}%" +
+                        $"{Ui.T("skin.hidden")}  {_tuning.HiddenHeight * 100:0}%  " +
+                        (_tuning.HiddenGradient ? Ui.T("skin.coverStyleFade") : Ui.T("skin.coverStyleHard")) +
                         (_tuning.HiddenFollowSv ? "  SV" : ""),
                         HorizontalAlignment.Right, size.X * 0.5f - pad, 12, new Color(1, 1, 1, 0.6f));
             }
