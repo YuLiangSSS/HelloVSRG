@@ -275,6 +275,7 @@ public static class Loc
         ["select.loading"] = ("加载中…", "Loading…"),
         ["select.countShort"] = ("{0} 首 / {1} 难度", "{0} songs / {1} charts"),
         ["select.allKeyModes"] = ("全部键数", "All Keys"),
+        ["select.random"] = ("随机", "Random"),
 
         // 全谱预览
         ["preview.open"] = ("全谱预览", "Chart Preview"),

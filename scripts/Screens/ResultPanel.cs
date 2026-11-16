@@ -160,6 +160,31 @@ public sealed partial class ResultPanel : Control
         back.CustomMinimumSize = new Vector2(0, 56);
         back.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(back);
+
+        // 带入场：轻微上浮 + 淡入，比硬邦邦弹出更舒服
+        Modulate = new Color(1, 1, 1, 0);
+        card.Scale = new Vector2(0.96f, 0.96f);
+        card.PivotOffset = new Vector2(410, 0);
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(this, "modulate:a", 1.0f, 0.20f).SetTrans(Tween.TransitionType.Sine);
+        tween.TweenProperty(card, "scale", Vector2.One, 0.24f)
+            .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
+    /// <summary>回车直接重试，Esc 返回选歌——和游玩界面手感应一致。</summary>
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+        if (key.Keycode is Key.Enter or Key.KpEnter)
+        {
+            RetryPressed?.Invoke();
+            AcceptEvent();
+        }
+        else if (key.Keycode == Key.Escape)
+        {
+            BackPressed?.Invoke();
+            AcceptEvent();
+        }
     }
 
     private static Control Stat(string label, string value, int size, Color color, float minWidth = 240)

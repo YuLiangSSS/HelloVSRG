@@ -726,6 +726,28 @@ public sealed partial class SongSelectScreen : Screen
             RequestFilter();
         };
         row2.AddChild(groupOption);
+
+        // 随机选歌：在当前筛选结果里随机挑一首并选中
+        var randomBtn = Ui.MakeButton(Ui.T("select.random"), OnRandomPressed, 14);
+        randomBtn.CustomMinimumSize = new Vector2(0, 34);
+        row2.AddChild(randomBtn);
+    }
+
+    /// <summary>在当前筛选结果里随机选一首歌。</summary>
+    private void OnRandomPressed()
+    {
+        if (_visible.Count == 0) return;
+        int current = _song == null ? -1 : _visible.IndexOf(_song);
+        if (_visible.Count == 1) { SelectSong(0); return; }
+
+        int pick;
+        int guard = 0;
+        do
+        {
+            pick = (int)(GD.Randi() % (uint)_visible.Count);
+        } while (pick == current && ++guard < 12);
+
+        SelectSong(pick);
     }
 
     /// <summary>搜索框输入：按设置延迟触发刷新，避免大数据量下每字符都重算。</summary>
