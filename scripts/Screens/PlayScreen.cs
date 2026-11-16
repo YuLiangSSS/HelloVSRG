@@ -465,6 +465,53 @@ public sealed partial class PlayScreen : Screen
         _pauseInfo = Ui.MakeLabel("", 16, TextDim);
         _pauseInfo.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_pauseInfo);
+
+        // 鼠标微调：落速 / 偏移各配 −/+，不方便记快捷键时也能调
+        var tuneRow = new HBoxContainer();
+        tuneRow.AddThemeConstantOverride("separation", 10);
+        tuneRow.Alignment = BoxContainer.AlignmentMode.Center;
+        inner.AddChild(tuneRow);
+
+        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), 14));
+        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), 14));
+        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), 14));
+        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), 14));
+
+        // 次要操作：设置 / 打开文件夹
+        var minorRow = new HBoxContainer();
+        minorRow.AddThemeConstantOverride("separation", 12);
+        minorRow.Alignment = BoxContainer.AlignmentMode.Center;
+        inner.AddChild(minorRow);
+
+        var settingsBtn = Ui.MakeButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), 15);
+        settingsBtn.CustomMinimumSize = new Vector2(0, 44);
+        minorRow.AddChild(settingsBtn);
+
+        var folderBtn = Ui.MakeButton(Ui.T("common.openFolder"), () =>
+        {
+            AppPaths.EnsureDataDirectories();
+            OS.ShellShowInFileManager(AppPaths.DataRoot);
+        }, 15);
+        folderBtn.CustomMinimumSize = new Vector2(0, 44);
+        minorRow.AddChild(folderBtn);
+    }
+
+    /// <summary>暂停界面里的鼠标微调：直接改落速 / 偏移并刷新底部信息。</summary>
+    private void NudgeInPause(double scroll = 0, double offset = 0)
+    {
+        if (scroll != 0)
+        {
+            _scrollMs = Math.Clamp(_scrollMs + scroll, Settings.MinScrollMs, Settings.MaxScrollMs);
+            Settings.SetScrollMs(_scrollMs);
+        }
+        if (offset != 0)
+        {
+            if (Settings.OffsetAffectsGlobal)
+                Settings.SetGlobalOffsetMs(Settings.GlobalOffsetMs + offset);
+            else
+                Settings.SetChartOffset(_chart.ChartPath, Settings.GetChartOffset(_chart.ChartPath) + offset);
+        }
+        RefreshPauseInfo();
     }
 
     private Label _pauseInfo = null!;
