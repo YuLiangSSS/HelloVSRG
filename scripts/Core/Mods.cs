@@ -2,137 +2,143 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
-
-using HelloVSRG.Core;
 
 namespace HelloVSRG.Core;
 
-/// <summary>
-/// 游玩 Mod（参考 osu! / Interlude / Etterna 的 mod 概念）。
-///
-/// 设计原则：
-/// - 每个 mod 都能独立开关，互不干扰；
-/// - Rate 改变音频播放速度（音高随之变化，和 osu 的 DT/HT 一致）；
-/// - Mirror / Random 只改列映射，不改时间，因此回放与判定完全兼容；
-/// - 同一个谱面 + 同一组 mod 的列映射是确定的（Random 用谱面路径做种子），
-///   这样同一张谱每次打都是同一个布局，成绩可比较。
-/// </summary>
-public sealed class GameMods
+/// <summary>Mod 分类（用于界面分组与排序）。</summary>
+public enum ModCategory
 {
-    /// <summary>速率（0.5 ~ 2.0）。1.0 = 原速。</summary>
-    public double Rate = 1.0;
+    Rate = 0,
+    Mirror = 1,
+    Random = 2,
+    Visual = 3,
+    Gameplay = 4,
+    Fun = 5,
+}
 
-    /// <summary>镜像：左右翻转轨道。</summary>
-    public bool Mirror;
+/// <summary>
+/// 一个 Mod 的定义。新 Mod 只需要继承本类并 <see cref="ModRegistry.Register"/> 即可：
+///
+/// - 只改列：重写 <see cref="ApplyColumnMap"/>
+/// - 改音符（如反转、加假音符）：重写 <see cref="ApplyNotes"/>
+/// - 改视觉滚动速度：重写 <see cref="ScrollSpeedMultiplier"/>
+/// - 改音频速率：重写 <see cref="AudioRate"/>
+/// - 只是展示/特殊流程（如 Autoplay）：保留默认实现，由游戏逻辑读取 <see cref="GameMods.IsActive"/>
+///
+/// 所有钩子都拿到 <see cref="GameMods"/>，因此 Mod 可以读取自己的参数或其它 Mod 的状态。
+/// </summary>
+public abstract class ModDef
+{
+    /// <summary>唯一 id（存档/回放用，不要改）。</summary>
+    public abstract string Id { get; }
 
-    /// <summary>随机：按谱面种子打乱轨道。</summary>
-    public bool Random;
+    /// <summary>本地化显示名 key。</summary>
+    public abstract string NameKey { get; }
 
-    /// <summary>自动游玩（观谱面，不记录最佳）。</summary>
-    public bool Autoplay;
+    /// <summary>本地化说明 key。</summary>
+    public abstract string DescKey { get; }
 
-    public const double MinRate = 0.5;
-    public const double MaxRate = 2.0;
-    public const double RateStep = 0.05;
+    public virtual ModCategory Category => ModCategory.Gameplay;
 
-    public bool IsVanilla =>
-        Math.Abs(Rate - 1.0) < 0.0001 && !Mirror && !Random;
+    /// <summary>是否是一个「开关型」Mod（界面上显示为复选框）。Rate 这类数值 Mod 为 false。</summary>
+    public virtual bool IsToggle => true;
 
-    public bool HasAnyVisualMod => Mirror || Random;
+    /// <summary>是否在选歌界面的 Mod 面板中显示。</summary>
+    public virtual bool ShowInPanel => true;
 
-    public GameMods Clone() => new()
+    /// <summary>列映射钩子：直接修改 map（长度 = 键数，map[i] = 新列）。</summary>
+    public virtual void ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods) { }
+
+    /// <summary>音符钩子：返回新的音符数组（可以复用原数组，但不要原地修改谱面缓存）。</summary>
+    public virtual ChartNote[] ApplyNotes(ChartNote[] notes, int keyCount, string chartPath, GameMods mods)
+        => notes;
+
+    /// <summary>视觉滚动速度倍率（不影响判定时间）。</summary>
+    public virtual double ScrollSpeedMultiplier(double songTimeMs, GameMods mods) => 1.0;
+
+    /// <summary>音频速率倍率（在 Rate 之上再乘）。</summary>
+    public virtual double AudioRate(GameMods mods) => 1.0;
+
+    /// <summary>显示在 HUD/结算里的短标签。</summary>
+    public virtual string Label(GameMods mods) => Id.ToUpperInvariant();
+}
+
+/// <summary>
+/// Mod 注册表。内置 Mod 在静态构造里注册；后续要加新 Mod：
+/// <code>
+/// ModRegistry.Register(new MyMod());
+/// </code>
+/// 只要实现 <see cref="ModDef"/>，界面会自动出现开关，存档/回放会自动记录 id。
+/// </summary>
+public static class ModRegistry
+{
+    private static readonly List<ModDef> Defs = new();
+    private static readonly Dictionary<string, ModDef> ById =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    static ModRegistry()
     {
-        Rate = Rate,
-        Mirror = Mirror,
-        Random = Random,
-        Autoplay = Autoplay,
-    };
-
-    /// <summary>短标签，如 "1.2x  M  R"；无 mod 时返回空串。</summary>
-    public string ShortLabel()
-    {
-        var parts = new List<string>(4);
-        if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.##}x");
-        if (Mirror) parts.Add("MIR");
-        if (Random) parts.Add("RND");
-        if (Autoplay) parts.Add("AUTO");
-        return string.Join(" ", parts);
+        Register(new MirrorMod());
+        Register(new RandomMod());
+        Register(new AutoplayMod());
     }
 
-    /// <summary>回放/成绩里保存的精简描述。</summary>
-    public string StorageLabel()
+    /// <summary>注册一个 Mod（重复 id 会覆盖并打印警告，方便热重载时替换）。</summary>
+    public static void Register(ModDef def)
     {
-        if (IsVanilla && !Autoplay) return "";
-        var sb = new StringBuilder();
-        if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.##};");
-        if (Mirror) sb.Append("M;");
-        if (Random) sb.Append("X;");
-        if (Autoplay) sb.Append("A;");
-        return sb.ToString();
-    }
+        if (string.IsNullOrWhiteSpace(def.Id)) return;
 
-    /// <summary>从存储标签解析（容错）。</summary>
-    public static GameMods FromStorage(string? label)
-    {
-        var mods = new GameMods();
-        if (string.IsNullOrEmpty(label)) return mods;
-
-        foreach (var part in label.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        if (ById.TryGetValue(def.Id, out var existing))
         {
-            switch (part[0])
-            {
-                case 'R':
-                    if (double.TryParse(part[1..], System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out double r))
-                        mods.Rate = Math.Clamp(r, MinRate, MaxRate);
-                    break;
-                case 'M': mods.Mirror = true; break;
-                case 'X': mods.Random = true; break;
-                case 'A': mods.Autoplay = true; break;
-            }
+            GD.PushWarning($"Mod id 重复注册：{def.Id}，后者覆盖前者");
+            Defs.Remove(existing);
         }
-        return mods;
+
+        ById[def.Id] = def;
+        Defs.Add(def);
     }
 
-    /// <summary>
-    /// 把 mod 应用到音符数组上。返回新数组（不修改原始谱面数据，保证多次游玩互不影响）。
-    /// </summary>
-    public ChartNote[] Apply(ChartNote[] notes, int keyCount, string chartPath)
-    {
-        if (!HasAnyVisualMod) return notes;
+    public static IReadOnlyList<ModDef> All => Defs;
 
-        int[] map = BuildColumnMap(keyCount, chartPath);
-        var result = new ChartNote[notes.Length];
-        for (int i = 0; i < notes.Length; i++)
+    public static ModDef? Find(string id)
+        => id.Length > 0 && ById.TryGetValue(id, out var def) ? def : null;
+
+    /// <summary>面板里要显示的开关型 Mod（按分类排序）。</summary>
+    public static IEnumerable<ModDef> PanelToggles =>
+        Defs.Where(d => d.IsToggle && d.ShowInPanel).OrderBy(d => (int)d.Category);
+
+    /// <summary>按 id 解析显示名（找不到时返回 id 本身）。</summary>
+    public static string NameOf(string id) => Find(id) is { } d ? Loc.T(d.NameKey) : id;
+
+    // ---------- 内置 Mod ----------
+
+    private sealed class MirrorMod : ModDef
+    {
+        public override string Id => "mirror";
+        public override string NameKey => "mods.mirror";
+        public override string DescKey => "mods.mirrorNote";
+        public override ModCategory Category => ModCategory.Mirror;
+
+        public override void ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods)
         {
-            var n = notes[i];
-            int col = n.Column;
-            if (col >= 0 && col < map.Length) col = map[col];
-            result[i] = new ChartNote
-            {
-                Time = n.Time,
-                EndTime = n.EndTime,
-                Column = col,
-                Kind = n.Kind,
-            };
+            for (int i = 0; i < keyCount; i++) map[i] = keyCount - 1 - map[i];
         }
-        return result;
+
+        public override string Label(GameMods mods) => "MIR";
     }
 
-    /// <summary>
-    /// 生成列映射表。Mirror 与 Random 同时开启时先 Random 再 Mirror（结果仍然确定）。
-    /// </summary>
-    public int[] BuildColumnMap(int keyCount, string chartPath)
+    private sealed class RandomMod : ModDef
     {
-        keyCount = Math.Max(1, keyCount);
-        var map = new int[keyCount];
-        for (int i = 0; i < keyCount; i++) map[i] = i;
+        public override string Id => "random";
+        public override string NameKey => "mods.random";
+        public override string DescKey => "mods.randomNote";
+        public override ModCategory Category => ModCategory.Random;
 
-        if (Random)
+        public override void ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods)
         {
             var rng = new Random(StableSeed(chartPath, keyCount));
-            // Fisher-Yates
             for (int i = keyCount - 1; i > 0; i--)
             {
                 int j = rng.Next(i + 1);
@@ -140,26 +146,263 @@ public sealed class GameMods
             }
         }
 
-        if (Mirror)
-            for (int i = 0; i < keyCount; i++) map[i] = keyCount - 1 - map[i];
+        public override string Label(GameMods mods) => "RND";
 
+        /// <summary>跨进程稳定的字符串哈希种子（不能用 string.GetHashCode，它每次进程不同）。</summary>
+        private static int StableSeed(string text, int keyCount)
+        {
+            unchecked
+            {
+                uint hash = 2166136261u;
+                foreach (char c in text ?? "")
+                {
+                    hash ^= c;
+                    hash *= 16777619u;
+                }
+                hash ^= (uint)keyCount * 2654435761u;
+                return (int)(hash & 0x7FFFFFFF);
+            }
+        }
+    }
+
+    private sealed class AutoplayMod : ModDef
+    {
+        public override string Id => "autoplay";
+        public override string NameKey => "mods.autoplay";
+        public override string DescKey => "mods.autoplayNote";
+        public override ModCategory Category => ModCategory.Fun;
+        public override bool ShowInPanel => false; // 由选歌界面的「自动回放」按钮单独控制
+
+        public override string Label(GameMods mods) => "AUTO";
+    }
+}
+
+/// <summary>
+/// 一组 Mod 状态：速率 + 已启用的开关型 Mod。
+///
+/// 设计成「id 集合 + 注册表钩子」而不是写死字段，
+/// 这样后续加 Mod 不需要改 GameMods 本身，也不怕存档字段膨胀。
+/// </summary>
+public sealed class GameMods
+{
+    /// <summary>速率（0.5 ~ 2.0）。1.0 = 原速。</summary>
+    public double Rate = 1.0;
+
+    /// <summary>自动游玩（观谱面，不记录最佳）。</summary>
+    public bool Autoplay;
+
+    private readonly HashSet<string> _active = new(StringComparer.OrdinalIgnoreCase);
+
+    public const double MinRate = 0.5;
+    public const double MaxRate = 2.0;
+    public const double RateStep = 0.05;
+
+    // ---------- 常用便捷属性（保持旧代码可读） ----------
+
+    public bool Mirror
+    {
+        get => IsActive("mirror");
+        set => SetActive("mirror", value);
+    }
+
+    public bool Random
+    {
+        get => IsActive("random");
+        set => SetActive("random", value);
+    }
+
+    // ---------- 开关集合 ----------
+
+    public bool IsActive(string id) => _active.Contains(id);
+
+    public void SetActive(string id, bool on)
+    {
+        if (on) _active.Add(id);
+        else _active.Remove(id);
+    }
+
+    public IReadOnlyCollection<string> ActiveIds => _active;
+
+    public void ClearMods() => _active.Clear();
+
+    /// <summary>是否有任何非原速/非自动的 Mod。</summary>
+    public bool IsVanilla => Math.Abs(Rate - 1.0) < 0.0001 && _active.Count == 0;
+
+    /// <summary>是否有会改变列映射的 Mod。</summary>
+    public bool HasAnyVisualMod
+    {
+        get
+        {
+            foreach (var id in _active)
+                if (ModRegistry.Find(id) is { Category: ModCategory.Mirror or ModCategory.Random })
+                    return true;
+            return false;
+        }
+    }
+
+    public GameMods Clone()
+    {
+        var copy = new GameMods
+        {
+            Rate = Rate,
+            Autoplay = Autoplay,
+        };
+        foreach (var id in _active) copy._active.Add(id);
+        return copy;
+    }
+
+    // ---------- 标签 / 存档 ----------
+
+    /// <summary>短标签，如 "1.2x MIR RND"；无 mod 时返回空串。</summary>
+    public string ShortLabel()
+    {
+        var parts = new List<string>(4);
+        if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.##}x");
+
+        foreach (var def in ModRegistry.All)
+            if (IsActive(def.Id))
+                parts.Add(def.Label(this));
+
+        if (Autoplay) parts.Add("AUTO");
+        return string.Join(" ", parts);
+    }
+
+    /// <summary>回放/成绩里保存的精简描述，如 "R1.2;mirror;random;A;"。</summary>
+    public string StorageLabel()
+    {
+        if (IsVanilla && !Autoplay) return "";
+
+        var sb = new StringBuilder();
+        if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.##};");
+        foreach (var id in _active) sb.Append(id).Append(';');
+        if (Autoplay) sb.Append("A;");
+        return sb.ToString();
+    }
+
+    /// <summary>从存储标签解析（兼容旧的 R/M/X/A 写法）。</summary>
+    public static GameMods FromStorage(string? label)
+    {
+        var mods = new GameMods();
+        if (string.IsNullOrEmpty(label)) return mods;
+
+        foreach (var part in label.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part.Length == 0) continue;
+
+            // 旧格式：单字母
+            switch (part)
+            {
+                case "M": mods.SetActive("mirror", true); continue;
+                case "X": mods.SetActive("random", true); continue;
+                case "A": mods.Autoplay = true; continue;
+            }
+
+            switch (part[0])
+            {
+                case 'R':
+                    if (double.TryParse(part[1..], System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out double r))
+                        mods.Rate = Math.Clamp(r, MinRate, MaxRate);
+                    break;
+
+                default:
+                    // 新格式：直接是 Mod id
+                    if (ModRegistry.Find(part) != null) mods.SetActive(part, true);
+                    break;
+            }
+        }
+        return mods;
+    }
+
+    // ---------- 应用 ----------
+
+    /// <summary>
+    /// 把 mod 应用到音符数组上。返回新数组（不修改原始谱面数据，保证多次游玩互不影响）。
+    /// 依次执行所有已启用 Mod 的列映射与音符变换钩子。
+    /// </summary>
+    public ChartNote[] Apply(ChartNote[] notes, int keyCount, string chartPath)
+    {
+        keyCount = Math.Max(1, keyCount);
+
+        // 1) 列映射
+        int[] map = new int[keyCount];
+        for (int i = 0; i < keyCount; i++) map[i] = i;
+
+        bool identity = true;
+        foreach (var def in ModRegistry.All)
+        {
+            if (!IsActive(def.Id)) continue;
+            def.ApplyColumnMap(map, keyCount, chartPath, this);
+        }
+        for (int i = 0; i < keyCount; i++)
+            if (map[i] != i) { identity = false; break; }
+
+        ChartNote[] result = notes;
+        if (!identity)
+        {
+            result = new ChartNote[notes.Length];
+            for (int i = 0; i < notes.Length; i++)
+            {
+                var n = notes[i];
+                int col = n.Column;
+                if (col >= 0 && col < map.Length) col = map[col];
+                result[i] = new ChartNote
+                {
+                    Time = n.Time,
+                    EndTime = n.EndTime,
+                    Column = col,
+                    Kind = n.Kind,
+                };
+            }
+        }
+
+        // 2) 音符级变换
+        foreach (var def in ModRegistry.All)
+        {
+            if (!IsActive(def.Id)) continue;
+            result = def.ApplyNotes(result, keyCount, chartPath, this);
+        }
+
+        return result;
+    }
+
+    /// <summary>生成列映射表（供调试/测试；正式渲染走 Apply）。</summary>
+    public int[] BuildColumnMap(int keyCount, string chartPath)
+    {
+        keyCount = Math.Max(1, keyCount);
+        var map = new int[keyCount];
+        for (int i = 0; i < keyCount; i++) map[i] = i;
+
+        foreach (var def in ModRegistry.All)
+        {
+            if (!IsActive(def.Id)) continue;
+            def.ApplyColumnMap(map, keyCount, chartPath, this);
+        }
         return map;
     }
 
-    /// <summary>跨进程稳定的字符串哈希种子（不能用 string.GetHashCode，它每次进程不同）。</summary>
-    private static int StableSeed(string text, int keyCount)
+    /// <summary>当前时刻所有 Mod 叠加后的视觉滚动速度倍率。</summary>
+    public double ScrollSpeedMultiplier(double songTimeMs)
     {
-        unchecked
+        double value = 1.0;
+        foreach (var def in ModRegistry.All)
         {
-            uint hash = 2166136261u;
-            foreach (char c in text ?? "")
-            {
-                hash ^= c;
-                hash *= 16777619u;
-            }
-            hash ^= (uint)keyCount * 2654435761u;
-            return (int)(hash & 0x7FFFFFFF);
+            if (!IsActive(def.Id)) continue;
+            value *= def.ScrollSpeedMultiplier(songTimeMs, this);
         }
+        return value;
+    }
+
+    /// <summary>当前所有 Mod 叠加后的音频速率倍率。</summary>
+    public double AudioRateMultiplier()
+    {
+        double value = 1.0;
+        foreach (var def in ModRegistry.All)
+        {
+            if (!IsActive(def.Id)) continue;
+            value *= def.AudioRate(this);
+        }
+        return value;
     }
 }
 
@@ -190,11 +433,9 @@ public sealed class PracticeSettings
     {
         if (!Enabled) return "";
         string start = TimeText(StartMs);
-        string end = EndMs > 0 ? TimeText(EndMs) : UiText("toEnd");
+        string end = EndMs > 0 ? TimeText(EndMs) : Loc.T("practice.toEnd");
         return Loop ? $"PRACTICE {start}–{end} LOOP" : $"PRACTICE {start}–{end}";
     }
-
-    private static string UiText(string key) => Loc.T(key);
 
     private static string TimeText(double ms)
     {

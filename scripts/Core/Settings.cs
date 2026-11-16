@@ -143,23 +143,29 @@ public static class Settings
     /// <summary>上次选择的速率。</summary>
     private static double _modRate = 1.0;
 
-    /// <summary>上次是否开启镜像。</summary>
-    private static bool _modMirror;
-
-    /// <summary>上次是否开启随机列。</summary>
-    private static bool _modRandom;
+    /// <summary>上次启用的开关型 Mod（分号分隔的 id 列表）。</summary>
+    private static string _activeMods = "";
 
     public static double ModRate => _modRate;
-    public static bool ModMirror => _modMirror;
-    public static bool ModRandom => _modRandom;
 
     /// <summary>当前记住的 mod 组合（不含 Autoplay）。</summary>
-    public static GameMods CurrentMods() => new()
+    public static GameMods CurrentMods()
     {
-        Rate = _modRate,
-        Mirror = _modMirror,
-        Random = _modRandom,
-    };
+        var mods = new GameMods { Rate = _modRate };
+        foreach (var id in _activeMods.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (ModRegistry.Find(id) != null)
+                mods.SetActive(id, true);
+        return mods;
+    }
+
+    /// <summary>保存一整组 Mod 状态（速率 + 启用的 Mod 列表）。</summary>
+    public static void SetActiveMods(GameMods mods)
+    {
+        _modRate = Math.Clamp(mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+        _activeMods = string.Join(";", mods.ActiveIds);
+        MarkModified();
+        Save();
+    }
 
     public static void SetModRate(double rate)
     {
@@ -170,16 +176,16 @@ public static class Settings
 
     public static void SetModMirror(bool on)
     {
-        _modMirror = on;
-        MarkModified();
-        Save();
+        var mods = CurrentMods();
+        mods.Mirror = on;
+        SetActiveMods(mods);
     }
 
     public static void SetModRandom(bool on)
     {
-        _modRandom = on;
-        MarkModified();
-        Save();
+        var mods = CurrentMods();
+        mods.Random = on;
+        SetActiveMods(mods);
     }
 
     /// <summary>可选的界面缩放档位（给设置页下拉用）。</summary>
@@ -419,8 +425,15 @@ public static class Settings
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
-        _modMirror = (bool)config.GetValue(Section, "mod_mirror", false);
-        _modRandom = (bool)config.GetValue(Section, "mod_random", false);
+        _activeMods = (string)config.GetValue(Section, "active_mods", "");
+        if (_activeMods.Length == 0)
+        {
+            // 兼容旧存档：以前只存 mod_mirror / mod_random 两个布尔
+            var legacy = new List<string>(2);
+            if ((bool)config.GetValue(Section, "mod_mirror", false)) legacy.Add("mirror");
+            if ((bool)config.GetValue(Section, "mod_random", false)) legacy.Add("random");
+            _activeMods = string.Join(";", legacy);
+        }
 
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
@@ -504,8 +517,7 @@ public static class Settings
         _themeAccent = "4fd6ff";
         _pacemaker = true;
         _modRate = 1.0;
-        _modMirror = false;
-        _modRandom = false;
+        _activeMods = "";
         _restSkipThresholdSec = 5.0;
         _skipLeadMs = 1000.0;
         _frameMode = FrameMode.Limited;
@@ -551,8 +563,10 @@ public static class Settings
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
-        config.SetValue(Section, "mod_mirror", _modMirror);
-        config.SetValue(Section, "mod_random", _modRandom);
+        config.SetValue(Section, "active_mods", _activeMods);
+        // 旧字段继续写一份，回退到旧版本时不会丢镜像/随机
+        config.SetValue(Section, "mod_mirror", _activeMods.Contains("mirror", StringComparison.OrdinalIgnoreCase));
+        config.SetValue(Section, "mod_random", _activeMods.Contains("random", StringComparison.OrdinalIgnoreCase));
         config.SetValue(Section, "rest_skip_threshold_sec", _restSkipThresholdSec);
         config.SetValue(Section, "skip_lead_ms", _skipLeadMs);
         config.SetValue(Section, "frame_mode", (int)_frameMode);

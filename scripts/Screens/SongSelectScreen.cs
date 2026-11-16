@@ -75,9 +75,10 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>UI：Mod 面板控件。</summary>
     private ValueSlider _rateBar = null!;
     private Label _rateValue = null!;
-    private CheckBox _mirrorToggle = null!;
-    private CheckBox _randomToggle = null!;
     private Label _modsChip = null!;
+
+    /// <summary>按 Mod id 生成的开关（新 Mod 注册后会自动出现在这里）。</summary>
+    private readonly System.Collections.Generic.Dictionary<string, CheckBox> _modToggles = new();
 
     /// <summary>落速快捷滑条（与设置同步）。</summary>
     private ValueSlider _scrollBar = null!;
@@ -262,13 +263,21 @@ public sealed partial class SongSelectScreen : Screen
 
         // 右：信息面板（上：曲绘 + 元数据；中：难度列表；下：操作）
         // 右：信息面板（可滚动，小分辨率下不会被裁掉）
+        var rightCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        rightCol.AddThemeConstantOverride("separation", 8);
+        body.AddChild(rightCol);
+
         var infoScroll = new ScrollContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        body.AddChild(infoScroll);
+        rightCol.AddChild(infoScroll);
 
         var info = new VBoxContainer
         {
@@ -464,10 +473,10 @@ public sealed partial class SongSelectScreen : Screen
         // ---- Mod 面板 ----
         panelBox.AddChild(BuildModsPanel());
 
-        // 底部：开始 / 练习 / 设置 / 返回
-        var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 58) };
+        // 底部：开始 / 练习 / 设置 / 返回（固定在滚动区外，永远可见）
+        var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
         rowActions.AddThemeConstantOverride("separation", 12);
-        info.AddChild(rowActions);
+        rightCol.AddChild(rowActions);
 
         _playButton = Ui.MakeButton(Ui.T("select.play"), StartSelected, 20);
         _playButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -509,10 +518,8 @@ public sealed partial class SongSelectScreen : Screen
 
         var reset = Ui.MakeButton(Ui.T("mods.reset"), () =>
         {
-            Settings.SetModRate(1.0);
-            Settings.SetModMirror(false);
-            Settings.SetModRandom(false);
-            _mods = Settings.CurrentMods();
+            _mods = new GameMods();
+            Settings.SetActiveMods(_mods);
             RefreshModsPanel();
         }, 13);
         reset.CustomMinimumSize = new Vector2(0, 30);
@@ -543,33 +550,38 @@ public sealed partial class SongSelectScreen : Screen
         _rateValue.CustomMinimumSize = new Vector2(56, 0);
         _rateValue.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(_rateValue);
-
-        _mirrorToggle = new CheckBox { Text = Ui.T("mods.mirror"), ButtonPressed = _mods.Mirror };
-        _mirrorToggle.AddThemeFontSizeOverride("font_size", 14);
-        _mirrorToggle.TooltipText = Ui.T("mods.mirrorNote");
-        _mirrorToggle.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        _mirrorToggle.Toggled += on =>
-        {
-            Settings.SetModMirror(on);
-            _mods = Settings.CurrentMods();
-            RefreshModsPanel();
-        };
-        row.AddChild(_mirrorToggle);
-
-        _randomToggle = new CheckBox { Text = Ui.T("mods.random"), ButtonPressed = _mods.Random };
-        _randomToggle.AddThemeFontSizeOverride("font_size", 14);
-        _randomToggle.TooltipText = Ui.T("mods.randomNote");
-        _randomToggle.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        _randomToggle.Toggled += on =>
-        {
-            Settings.SetModRandom(on);
-            _mods = Settings.CurrentMods();
-            RefreshModsPanel();
-        };
-        row.AddChild(_randomToggle);
-
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(row);
+
+        // 开关型 Mod：从注册表自动生成（后续新增 Mod 无需改这里）
+        var toggles = new HFlowContainer { CustomMinimumSize = new Vector2(0, 34) };
+        toggles.AddThemeConstantOverride("h_separation", 14);
+        toggles.AddThemeConstantOverride("v_separation", 4);
+
+        _modToggles.Clear();
+        foreach (var def in ModRegistry.PanelToggles)
+        {
+            string id = def.Id;
+            var cb = new CheckBox
+            {
+                Text = Ui.T(def.NameKey),
+                ButtonPressed = _mods.IsActive(id),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                TooltipText = Ui.T(def.DescKey),
+            };
+            cb.AddThemeFontSizeOverride("font_size", 14);
+            cb.Toggled += on =>
+            {
+                _mods.SetActive(id, on);
+                Settings.SetActiveMods(_mods);
+                RefreshModsPanel();
+            };
+            _modToggles[id] = cb;
+            toggles.AddChild(cb);
+        }
+
+        toggles.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(toggles);
 
         // 常用速率一键切换
         var quick = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
@@ -583,8 +595,8 @@ public sealed partial class SongSelectScreen : Screen
             double r = rate;
             var b = Ui.MakeButton($"{rate:0.##}x", () =>
             {
-                Settings.SetModRate(r);
-                _mods = Settings.CurrentMods();
+                _mods.Rate = r;
+                Settings.SetActiveMods(_mods);
                 RefreshModsPanel();
             }, 12);
             b.CustomMinimumSize = new Vector2(0, 28);
@@ -630,8 +642,8 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnRateChanged(double value)
     {
-        Settings.SetModRate(value);
-        _mods = Settings.CurrentMods();
+        _mods.Rate = Math.Clamp(value, GameMods.MinRate, GameMods.MaxRate);
+        Settings.SetActiveMods(_mods);
         RefreshModsPanel();
     }
 
@@ -642,8 +654,9 @@ public sealed partial class SongSelectScreen : Screen
 
         _rateBar.SetValueSilent(_mods.Rate);
         _rateValue.Text = $"{_mods.Rate:0.00}x";
-        _mirrorToggle.SetPressedNoSignal(_mods.Mirror);
-        _randomToggle.SetPressedNoSignal(_mods.Random);
+
+        foreach (var pair in _modToggles)
+            pair.Value.SetPressedNoSignal(_mods.IsActive(pair.Key));
 
         string label = _mods.ShortLabel();
         _modsChip.Text = label.Length == 0 ? Ui.T("mods.chipNone") : label;
@@ -1906,6 +1919,9 @@ public sealed partial class SongSelectScreen : Screen
         _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statNote", chart.NoteCount), Ui.Accent, 13));
         _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statLong", chart.LongNoteCount), Ui.Pink, 13));
 
+        if (chart.HasSv)
+            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statSv", chart.ScrollVelocities.Length), Ui.Pink, 13));
+
         // osu 谱面额外显示 OD / HP
         if (chart.IsOsu)
         {
@@ -2092,15 +2108,15 @@ public sealed partial class SongSelectScreen : Screen
                 break;
 
             case Key.Bracketleft:
-                Settings.SetModRate(Math.Clamp(_mods.Rate - GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate));
-                _mods = Settings.CurrentMods();
+                _mods.Rate = Math.Clamp(_mods.Rate - GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
+                Settings.SetActiveMods(_mods);
                 RefreshModsPanel();
                 AcceptEvent();
                 break;
 
             case Key.Bracketright:
-                Settings.SetModRate(Math.Clamp(_mods.Rate + GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate));
-                _mods = Settings.CurrentMods();
+                _mods.Rate = Math.Clamp(_mods.Rate + GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
+                Settings.SetActiveMods(_mods);
                 RefreshModsPanel();
                 AcceptEvent();
                 break;

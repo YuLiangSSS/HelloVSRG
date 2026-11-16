@@ -31,6 +31,7 @@ public sealed partial class SkinEditorScreen : Screen
 
     private VBoxContainer _paramBox = null!;
     private HoldPreview _preview = null!;
+    private CoverPreview _coverPreview = null!;
     private Label _statusLabel = null!;
     private double _statusTimer;
 
@@ -93,21 +94,20 @@ public sealed partial class SkinEditorScreen : Screen
         _preview = new HoldPreview { SizeFlagsVertical = SizeFlags.ExpandFill };
         rightBox.AddChild(_preview);
 
+        rightBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.coverPreview"), 14));
+        _coverPreview = new CoverPreview { CustomMinimumSize = new Vector2(0, 168) };
+        rightBox.AddChild(_coverPreview);
+
         LoadTarget();
     }
 
     private void LoadTarget()
     {
         _skin = Settings.ResolveSkin();
-        if (_skin.IsDefault)
-        {
-            BuildNoSkinNotice();
-            return;
-        }
-
         _tuning = SkinTuning.Load(_skin);
         BuildParams();
         _preview.SetTuning(_skin, _tuning);
+        _coverPreview.SetTuning(_tuning);
     }
 
     private void BuildNoSkinNotice()
@@ -123,10 +123,10 @@ public sealed partial class SkinEditorScreen : Screen
     {
         foreach (var c in _paramBox.GetChildren()) { _paramBox.RemoveChild(c); c.QueueFree(); }
 
-        var title = Ui.MakeLabel(_skin!.DisplayName, 20, Colors.White);
+        var title = Ui.MakeLabel(_skin!.IsDefault ? Ui.T("skin.defaultTitle") : _skin.DisplayName, 20, Colors.White);
         _paramBox.AddChild(title);
 
-        var scope = Ui.MakeLabel(Ui.T("skin.scope"), 13, TextDim);
+        var scope = Ui.MakeLabel(_skin.IsDefault ? Ui.T("skin.defaultScope") : Ui.T("skin.scope"), 13, TextDim);
         scope.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(scope);
 
@@ -197,6 +197,63 @@ public sealed partial class SkinEditorScreen : Screen
             0.5, 2.0, 0.05, _tuning.NoteHeightScale,
             v => { _tuning.NoteHeightScale = (float)v; ApplyAndPreview(); }));
 
+        _paramBox.AddChild(Ui.Spacer(12));
+
+        // ---- 上隐 / 下隐（视觉设置，不做成 Mod） ----
+        _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.coverSection"), 18));
+
+        var coverNote = Ui.MakeLabel(Ui.T("skin.coverNote"), 13, TextDim);
+        coverNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(coverNote);
+
+        // 上隐
+        var suddenToggle = new CheckBox
+        {
+            Text = Ui.T("skin.sudden"),
+            ButtonPressed = _tuning.SuddenEnabled,
+        };
+        suddenToggle.Toggled += on => { _tuning.SuddenEnabled = on; ApplyAndPreview(); };
+        _paramBox.AddChild(suddenToggle);
+
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.suddenHeight"),
+            0.0, 0.9, 0.01, _tuning.SuddenHeight,
+            v => { _tuning.SuddenHeight = (float)v; ApplyAndPreview(); }));
+
+        var suddenSv = new CheckBox
+        {
+            Text = Ui.T("skin.followSv"),
+            ButtonPressed = _tuning.SuddenFollowSv,
+        };
+        suddenSv.TooltipText = Ui.T("skin.followSvNote");
+        suddenSv.Toggled += on => { _tuning.SuddenFollowSv = on; ApplyAndPreview(); };
+        _paramBox.AddChild(suddenSv);
+
+        _paramBox.AddChild(Ui.Spacer(8));
+
+        // 下隐
+        var hiddenToggle = new CheckBox
+        {
+            Text = Ui.T("skin.hidden"),
+            ButtonPressed = _tuning.HiddenEnabled,
+        };
+        hiddenToggle.Toggled += on => { _tuning.HiddenEnabled = on; ApplyAndPreview(); };
+        _paramBox.AddChild(hiddenToggle);
+
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.hiddenHeight"),
+            0.0, 0.9, 0.01, _tuning.HiddenHeight,
+            v => { _tuning.HiddenHeight = (float)v; ApplyAndPreview(); }));
+
+        var hiddenSv = new CheckBox
+        {
+            Text = Ui.T("skin.followSv"),
+            ButtonPressed = _tuning.HiddenFollowSv,
+        };
+        hiddenSv.TooltipText = Ui.T("skin.followSvNote");
+        hiddenSv.Toggled += on => { _tuning.HiddenFollowSv = on; ApplyAndPreview(); };
+        _paramBox.AddChild(hiddenSv);
+
         _paramBox.AddChild(Ui.Spacer(10));
 
         var reset = Ui.MakeButton(Ui.T("skin.resetAll"), () =>
@@ -205,6 +262,7 @@ public sealed partial class SkinEditorScreen : Screen
             SkinTuning.Save(_skin!, _tuning);
             BuildParams();
             _preview.SetTuning(_skin!, _tuning);
+            _coverPreview.SetTuning(_tuning);
             SetStatus(Ui.T("skin.saved"));
         }, 16);
         reset.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
@@ -269,9 +327,10 @@ public sealed partial class SkinEditorScreen : Screen
 
     private void ApplyAndPreview()
     {
-        if (_skin == null || _skin.IsDefault) return;
+        if (_skin == null) return;
         SkinTuning.Save(_skin, _tuning);
         _preview.SetTuning(_skin, _tuning);
+        _coverPreview.SetTuning(_tuning);
         SetStatus(Ui.T("skin.saved"));
     }
 
@@ -432,5 +491,84 @@ public sealed partial class SkinEditorScreen : Screen
         }
 
         private float colWidthSafe() => Size.X / 4f;
+    }
+
+    /// <summary>
+    /// 上隐 / 下隐预览：一条迷你轨道 + 若干音符，实时显示遮挡范围和边界。
+    /// </summary>
+    private sealed partial class CoverPreview : Control
+    {
+        private SkinTuning _tuning = new();
+
+        public void SetTuning(SkinTuning tuning)
+        {
+            _tuning = tuning;
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            var size = Size;
+            if (size.X < 40 || size.Y < 60) return;
+
+            DrawRect(new Rect2(Vector2.Zero, size), new Color(0.03f, 0.04f, 0.06f, 0.95f));
+
+            float pad = 12f;
+            float laneW = Math.Min(size.X * 0.34f, 220f);
+            float left = (size.X - laneW) * 0.5f;
+            float top = pad + 16;
+            float bottom = size.Y - pad - 16;
+            float judgeY = top + (bottom - top) * 0.84f;
+
+            // 轨道
+            DrawRect(new Rect2(left, top, laneW, bottom - top), new Color(0.07f, 0.08f, 0.11f));
+
+            // 音符
+            for (int i = 0; i < 6; i++)
+            {
+                float y = top + (bottom - top) * (0.10f + i * 0.13f);
+                DrawRect(new Rect2(left + 6, y - 5, laneW - 12, 10), new Color(0.45f, 0.72f, 0.95f));
+            }
+
+            // 判定线
+            DrawRect(new Rect2(left, judgeY - 1, laneW, 2), new Color(1, 1, 1, 0.8f));
+
+            var cover = new Color(0.01f, 0.02f, 0.03f, 0.96f);
+            var edge = new Color(1, 1, 1, 0.15f);
+
+            var font = GetThemeDefaultFont();
+
+            if (_tuning.SuddenEnabled)
+            {
+                float h = (judgeY - top) * Math.Clamp(_tuning.SuddenHeight, 0f, 0.95f);
+                DrawRect(new Rect2(left, top, laneW, h), cover);
+                DrawRect(new Rect2(left, top + h - 1, laneW, 1), edge);
+
+                if (font != null)
+                    DrawString(font, new Vector2(pad, 14),
+                        $"{Ui.T("skin.sudden")}  {_tuning.SuddenHeight * 100:0}%" +
+                        (_tuning.SuddenFollowSv ? "  SV" : ""),
+                        HorizontalAlignment.Left, size.X * 0.5f - pad, 12, new Color(1, 1, 1, 0.6f));
+            }
+
+            if (_tuning.HiddenEnabled)
+            {
+                float h = (judgeY - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f);
+                DrawRect(new Rect2(left, judgeY - h, laneW, Math.Max(0, h - 2)), cover);
+                DrawRect(new Rect2(left, judgeY - h, laneW, 1), edge);
+
+                if (font != null)
+                    DrawString(font, new Vector2(size.X * 0.5f + pad, 14),
+                        $"{Ui.T("skin.hidden")}  {_tuning.HiddenHeight * 100:0}%" +
+                        (_tuning.HiddenFollowSv ? "  SV" : ""),
+                        HorizontalAlignment.Right, size.X * 0.5f - pad, 12, new Color(1, 1, 1, 0.6f));
+            }
+
+            if (!_tuning.SuddenEnabled && !_tuning.HiddenEnabled && font != null)
+            {
+                DrawString(font, new Vector2(left, size.Y - 4), Ui.T("skin.coverOff"),
+                    HorizontalAlignment.Center, laneW, 12, new Color(1, 1, 1, 0.35f));
+            }
+        }
     }
 }

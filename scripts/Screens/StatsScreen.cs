@@ -90,69 +90,6 @@ public sealed partial class StatsScreen : Screen
         cards.AddChild(StatCard(Ui.T("stats.bestAcc"), $"{bestAcc * 100:0.00}%", Ui.Text));
         cards.AddChild(StatCard(Ui.T("stats.totalScore"), $"{totalScore:0000000}", Ui.Accent));
 
-        // ---- 成就 ----
-        var achCard = Ui.MakeCard(Ui.Presets.CardBg, null, 18, 12);
-        column.AddChild(achCard);
-
-        var achBox = new VBoxContainer();
-        achBox.AddThemeConstantOverride("separation", 8);
-        achCard.AddChild(achBox);
-
-        var progress = Achievements.AllProgress();
-        achBox.AddChild(Ui.MakeSectionTitle(
-            $"{Ui.T("stats.achievements")}  {Achievements.UnlockedCount} / {Achievements.All.Count}", 18));
-
-        var grid = new GridContainer
-        {
-            Columns = 3,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        grid.AddThemeConstantOverride("h_separation", 18);
-        grid.AddThemeConstantOverride("v_separation", 6);
-        achBox.AddChild(grid);
-
-        foreach (var ach in Achievements.All)
-        {
-            int current = progress.TryGetValue(ach.Id, out int v) ? v : 0;
-            bool done = Achievements.IsUnlocked(ach.Id);
-
-            var cell = new HBoxContainer
-            {
-                CustomMinimumSize = new Vector2(0, 34),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            };
-            cell.AddThemeConstantOverride("separation", 8);
-
-            var icon = Ui.MakeLabel(ach.Icon, 18, done ? new Color("ffe066") : TextDim);
-            icon.CustomMinimumSize = new Vector2(26, 0);
-            icon.VerticalAlignment = VerticalAlignment.Center;
-            cell.AddChild(icon);
-
-            var info = new VBoxContainer
-            {
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(180, 0),
-            };
-            info.AddThemeConstantOverride("separation", 0);
-            cell.AddChild(info);
-
-            var name = Ui.MakeLabel(Ui.T(ach.NameKey), 14, done ? Ui.Text : TextDim);
-            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            info.AddChild(name);
-
-            var bar = new ProgressBar
-            {
-                MaxValue = ach.Target,
-                Value = current,
-                ShowPercentage = false,
-                CustomMinimumSize = new Vector2(0, 6),
-            };
-            info.AddChild(bar);
-
-            cell.TooltipText = Ui.T(ach.DescKey) + $"  ({current}/{ach.Target})";
-            grid.AddChild(cell);
-        }
-
         // ---- 最佳表现 ----
         var topCard = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.25f }, 18, 12);
         topCard.CustomMinimumSize = new Vector2(0, 240);

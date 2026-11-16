@@ -29,8 +29,14 @@ public static class Loc
         ["guide.section.libraryOnly"] = ("曲库", "Library"),
         ["guide.section.skin"] = ("皮肤", "Skin"),
         ["guide.section.mods"] = ("Mod 与练习", "Mods & Practice"),
-        ["guide.section.progress"] = ("收藏、歌单与成就", "Favorites, Playlists & Achievements"),
+        ["guide.section.progress"] = ("收藏与歌单", "Favorites & Playlists"),
         ["guide.section.calibration"] = ("延迟校准", "Offset Calibration"),
+        ["guide.section.covers"] = ("SV 与上隐 / 下隐", "SV, Sudden & Hidden"),
+
+        ["guide.covers"] = ("谱面的 SV（osu 绿线）会被读取，音符下落速度随 SV 变化，判定仍然按时间不受影响。\n" +
+            "上隐 / 下隐在「皮肤编辑」里设置：上隐挡住顶部，下隐挡住判定线上方；两者都可以开启「跟随 SV」，让遮挡高度随 SV 缩放，隐藏的时间窗口保持恒定。",
+            "The chart's SV (osu green lines) is read: notes scroll faster or slower with SV while judgement stays purely time-based.\n" +
+            "Sudden / Hidden live in the Skin Editor: Sudden covers the top, Hidden covers just above the judgement line. Both can follow SV so the hidden time window stays constant."),
 
         ["guide.mods"] = ("选歌界面右侧的「Mod」面板可以调速率（0.5x~2.0x）、镜像与随机列，也可以用快捷按钮一秒切换常用速率。\n" +
             "速率会同时改变音乐速度与判定难度，成绩按速率分别记录最佳；镜像与随机只改轨道排列，不改时间轴。",
@@ -41,9 +47,9 @@ public static class Loc
             "\"Practice\" lets you pick a start and end point and loop that section — great for hard parts. Practice runs don't count as best, but history and replays are kept."),
 
         ["guide.progress"] = ("选歌界面点 ☆ 收藏当前歌曲，左侧下拉可以只看收藏 / 未游玩 / 自建歌单。\n" +
-            "「成绩」按钮查看该难度的历史成绩趋势与所有回放；「游玩统计」页展示玩家评级、最佳表现与成就进度。",
+            "「成绩」按钮查看该难度的历史成绩趋势与所有回放；「游玩统计」页展示玩家评级与最佳表现。",
             "Tap ☆ in Song Select to favorite a song; the left dropdown filters by favorites / unplayed / your playlists.\n" +
-            "The \"Scores\" button shows score trends and every replay for that difficulty; Statistics shows your player rating, top plays and achievement progress."),
+            "The \"Scores\" button shows score trends and every replay for that difficulty; Statistics shows your player rating and top plays."),
 
         ["guide.calibration"] = ("如果总觉得音符偏早或偏晚，打开「设置 → 游玩 → 延迟校准」：跟着节拍器点击，系统会算出平均偏差并写入全局偏移。",
             "If notes consistently feel early or late, open Settings → Gameplay → Offset Calibration: tap along with the metronome and the game computes your average offset and applies it."),
@@ -164,6 +170,7 @@ public static class Loc
         ["select.statLong"] = ("面 {0}", "Long {0}"),
         ["select.statOd"] = ("OD {0}", "OD {0}"),
         ["select.statHp"] = ("HP {0}", "HP {0}"),
+        ["select.statSv"] = ("SV ×{0}", "SV ×{0}"),
         ["select.play"] = ("开始游戏   (Enter)", "Play   (Enter)"),
         ["select.backToMenu"] = ("返回主菜单", "Main Menu"),
         ["select.skin"] = ("皮肤", "Skin"),
@@ -209,6 +216,25 @@ public static class Loc
             "osu hold tails rely on bottom transparent padding to push the graphic into place, which is easy to get wrong by hand.\nWith this on, the opaque region is detected and aligned to the tail end automatically — no manual padding needed."),
         ["skin.tailOffset"] = ("对齐微调 (px)", "Align Offset (px)"),
         ["skin.tailNoImage"] = ("当前皮肤没有面尾贴图（会用面头代替）。", "This skin has no hold tail texture (the head is used instead)."),
+
+        // 上隐 / 下隐（皮肤编辑器）
+        ["skin.coverSection"] = ("上隐 / 下隐", "Sudden / Hidden"),
+        ["skin.coverNote"] = ("隐藏轨道的一部分来增加读谱难度：上隐挡住顶部（音符接近判定线才出现），下隐挡住判定线上方（音符提前消失）。\n" +
+            "这些是纯视觉设置，不影响判定，也不作为 Mod 记录。默认皮肤与所有自定义皮肤都会保存。",
+            "Hide part of the lane to raise reading difficulty: Sudden covers the top (notes appear late), Hidden covers just above the judgement line (notes disappear early).\n" +
+            "These are pure visual settings — they don't affect judgement and aren't recorded as mods. Works for the default skin and custom skins."),
+        ["skin.sudden"] = ("启用上隐（Sudden）", "Enable Sudden"),
+        ["skin.suddenHeight"] = ("上隐高度", "Sudden Height"),
+        ["skin.hidden"] = ("启用下隐（Hidden）", "Enable Hidden"),
+        ["skin.hiddenHeight"] = ("下隐高度", "Hidden Height"),
+        ["skin.followSv"] = ("跟随 SV", "Follow SV"),
+        ["skin.followSvNote"] = ("开启后遮挡高度随当前 SV 倍率缩放，隐藏的「时间窗口」保持恒定（参考 beatoraja 的上隐跟随 SV；下隐同样支持）。",
+            "When on, the cover height scales with the current SV multiplier so the hidden time window stays constant (beatoraja-style Sudden SV follow; Hidden is supported too)."),
+        ["skin.coverPreview"] = ("上隐 / 下隐预览", "Sudden / Hidden Preview"),
+        ["skin.coverOff"] = ("未启用上隐 / 下隐", "Sudden / Hidden are off"),
+        ["skin.defaultTitle"] = ("内置默认皮肤", "Built-in Default Skin"),
+        ["skin.defaultScope"] = ("当前使用内置默认皮肤；下面的设置依然会保存并生效（存在 user://）。",
+            "You are using the built-in default skin. Settings below still save and apply (stored under user://)."),
         ["skin.tailDiagnostics"] = ("面尾贴图 {0}：上留白 {1}px，下留白 {2}px，内容 {3}x{4}px。",
             "Tail texture {0}: top padding {1}px, bottom padding {2}px, content {3}x{4}px."),
         ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 3.0，可 0.01 微调。",
@@ -368,6 +394,7 @@ public static class Loc
         ["preview.odChip"] = ("OD {0}", "OD {0}"),
         ["preview.nps"] = ("{0} NPS", "{0} NPS"),
         ["preview.npsCurve"] = ("密度曲线 · 平均 {0} NPS", "Density curve · avg {0} NPS"),
+        ["preview.svChip"] = ("SV ×{0}", "SV ×{0}"),
         ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
             "Whole chart folded into columns · top→bottom is time · Esc to go back"),
 
@@ -664,33 +691,6 @@ public static class Loc
         ["stats.totalScore"] = ("最佳分数合计", "Sum of Best Scores"),
         ["stats.rating"] = ("玩家评级", "Player Rating"),
         ["stats.topPlays"] = ("最佳表现", "Top Plays"),
-        ["stats.achievements"] = ("成就", "Achievements"),
-        ["ach.unlocked"] = ("解锁成就", "Achievement unlocked"),
-
-        ["ach.first.name"] = ("初次登场", "First Steps"),
-        ["ach.first.desc"] = ("完成第一张谱面", "Clear your first chart"),
-        ["ach.ten.name"] = ("小有所成", "Getting Somewhere"),
-        ["ach.ten.desc"] = ("完成 10 张不同的谱面", "Clear 10 different charts"),
-        ["ach.hundred.name"] = ("百炼成钢", "Century"),
-        ["ach.hundred.desc"] = ("累计游玩 100 次", "Play 100 times in total"),
-        ["ach.fc.name"] = ("全连", "Full Combo"),
-        ["ach.fc.desc"] = ("在任意谱面上达成 Full Combo", "Full combo any chart"),
-        ["ach.acc995.name"] = ("完美主义", "Perfectionist"),
-        ["ach.acc995.desc"] = ("单局准确率达到 99.5%", "Reach 99.5% accuracy in a run"),
-        ["ach.lv20.name"] = ("进阶玩家", "Rising Star"),
-        ["ach.lv20.desc"] = ("完成一张 LV 20 以上的谱面", "Clear a chart of level 20 or higher"),
-        ["ach.lv35.name"] = ("高难挑战者", "High Roller"),
-        ["ach.lv35.desc"] = ("完成一张 LV 35 以上的谱面", "Clear a chart of level 35 or higher"),
-        ["ach.keys.name"] = ("键数多面手", "Key Generalist"),
-        ["ach.keys.desc"] = ("在 3 种不同键数上完成谱面", "Clear charts in 3 different key modes"),
-        ["ach.fav.name"] = ("收藏家", "Collector"),
-        ["ach.fav.desc"] = ("收藏 10 首歌曲", "Favorite 10 songs"),
-        ["ach.playlist.name"] = ("整理达人", "Organiser"),
-        ["ach.playlist.desc"] = ("创建 3 个歌单", "Create 3 playlists"),
-        ["ach.rate.name"] = ("变速练习", "Rate Training"),
-        ["ach.rate.desc"] = ("使用变速 Mod 游玩 10 次", "Play 10 times with a rate mod"),
-        ["ach.sharp.name"] = ("稳定发挥", "Sharp Eye"),
-        ["ach.sharp.desc"] = ("累计 20 次以上 95% 准确率的成绩", "20 scores at 95%+ accuracy"),
         ["stats.recent"] = ("最近游玩", "Recent Plays"),
         ["stats.empty"] = ("还没有游玩记录。去选歌界面挑一首开一把吧！",
             "No plays yet. Hop into Song Select and play a chart!"),
@@ -701,6 +701,7 @@ public static class Loc
         ["mods.mirror"] = ("镜像", "Mirror"),
         ["mods.random"] = ("随机列", "Random"),
         ["mods.autoplay"] = ("自动游玩", "Autoplay"),
+        ["mods.autoplayNote"] = ("自动游玩：演示谱面用，不记录最佳成绩。", "Autoplay: for demonstration; never counts as a best score."),
         ["mods.none"] = ("无 Mod（原速）", "No mods (original)"),
         ["mods.reset"] = ("重置", "Reset"),
         ["mods.current"] = ("当前：{0}", "Current: {0}"),

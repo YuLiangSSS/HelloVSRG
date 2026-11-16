@@ -66,6 +66,9 @@ public sealed partial class ChartPreviewScreen : Screen
         var rating = ChartRating.For(_chart);
         trailing.AddChild(Ui.MakeChip(Loc.T("rating.shortTag", rating.Level, rating.PrimaryName), Ui.AccentDim, 13));
 
+        if (_chart.HasSv)
+            trailing.AddChild(Ui.MakeChip(Ui.T("preview.svChip", _chart.ScrollVelocities.Length), Ui.Pink, 13));
+
         _infoLabel = Ui.MakeLabel("", 13, TextDim);
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
         trailing.AddChild(_infoLabel);

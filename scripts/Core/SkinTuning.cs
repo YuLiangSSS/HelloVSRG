@@ -49,11 +49,47 @@ public sealed class SkinTuning
     /// <summary>拼接对齐的额外微调（逻辑像素，正值让尾巴往外伸）。</summary>
     public float HoldTailOffset { get; set; }
 
+    // ---------- 上隐 / 下隐（视觉，不做成 Mod） ----------
+
+    /// <summary>上隐（Sudden）：顶部隐藏区域高度，占「判定线到屏幕顶部」的比例（0~0.9）。</summary>
+    public float SuddenHeight { get; set; } = 0.18f;
+
+    /// <summary>是否启用上隐。</summary>
+    public bool SuddenEnabled { get; set; }
+
+    /// <summary>上隐高度是否跟随当前 SV 倍率缩放（参考 beatoraja 上隐跟随 SV）。</summary>
+    public bool SuddenFollowSv { get; set; }
+
+    /// <summary>下隐（Hidden）：判定线上方隐藏区域高度比例（0~0.9）。</summary>
+    public float HiddenHeight { get; set; } = 0.12f;
+
+    /// <summary>是否启用下隐。</summary>
+    public bool HiddenEnabled { get; set; }
+
+    /// <summary>下隐高度是否跟随当前 SV 倍率缩放（beatoraja 没有，这里补上）。</summary>
+    public bool HiddenFollowSv { get; set; }
+
     public static SkinTuning Default => new();
+
+    private const string UserPath = "user://skin_tuning_default.json";
 
     public static SkinTuning Load(SkinInfo skin)
     {
-        if (skin.IsDefault) return new SkinTuning();
+        // 默认皮肤没有皮肤目录，微调存到 user://，保证内置皮肤也能用上隐/下隐
+        if (skin.IsDefault)
+        {
+            try
+            {
+                string userPath = ProjectSettings.GlobalizePath(UserPath);
+                if (!File.Exists(userPath)) return new SkinTuning();
+                return JsonSerializer.Deserialize<SkinTuning>(File.ReadAllText(userPath)) ?? new SkinTuning();
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"默认皮肤微调读取失败：{e.Message}");
+                return new SkinTuning();
+            }
+        }
 
         try
         {
@@ -72,16 +108,29 @@ public sealed class SkinTuning
 
     public static void Save(SkinInfo skin, SkinTuning tuning)
     {
-        if (skin.IsDefault) return;
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+
+        if (skin.IsDefault)
+        {
+            try
+            {
+                File.WriteAllText(ProjectSettings.GlobalizePath(UserPath),
+                    JsonSerializer.Serialize(tuning, options));
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"默认皮肤微调保存失败：{e.Message}");
+            }
+            return;
+        }
 
         try
         {
             string path = Path.Combine(skin.FolderPath, FileName);
-            var options = new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            };
             File.WriteAllText(path, JsonSerializer.Serialize(tuning, options));
         }
         catch (Exception e)

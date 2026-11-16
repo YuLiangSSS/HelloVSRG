@@ -55,6 +55,21 @@ public sealed class ChartInfo
 
     public ChartNote[] Notes => _notes ??= OsuParser.ParseNotes(ChartPath, KeyCount);
 
+    private ScrollPoint[]? _scrollPoints;
+
+    /// <summary>谱面的 SV 变更点（osu 绿线）。没有时为空数组。</summary>
+    public ScrollPoint[] ScrollVelocities
+        => _scrollPoints ??= ChartPath.Length == 0 ? Array.Empty<ScrollPoint>() : OsuParser.ParseScrollVelocities(ChartPath);
+
+    private SvTimeline? _svTimeline;
+
+    /// <summary>渲染用的滚动速度时间轴（无 SV 时是平直时间轴）。</summary>
+    public SvTimeline ScrollTimeline
+        => _svTimeline ??= ScrollVelocities.Length == 0 ? SvTimeline.Flat : SvTimeline.From(ScrollVelocities);
+
+    /// <summary>谱面是否含 SV 变速。</summary>
+    public bool HasSv => ScrollVelocities.Length > 0;
+
     /// <summary>普通音符（点按）数量。</summary>
     public int NoteCount
     {

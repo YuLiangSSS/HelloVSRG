@@ -33,6 +33,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前生效的音频偏移（全局 + 谱面）。</summary>
     private double _offsetMs;
 
+    /// <summary>谱面的滚动速度时间轴（SV）。无 SV 时是平直时间轴。</summary>
+    private SvTimeline _svTimeline = SvTimeline.Flat;
+
     private Toast _toast = null!;
 
     private double _songTime;         // 歌曲时间（毫秒），可为负（准备阶段）
@@ -198,6 +201,7 @@ public sealed partial class PlayScreen : Screen
         // 从设置里取手感参数，进游戏时即生效
         _scrollMs = Settings.ScrollMs;
         _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
+        _svTimeline = chart.ScrollTimeline;
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
@@ -298,8 +302,10 @@ public sealed partial class PlayScreen : Screen
         else
         {
             _audio.Stream = stream;
-            // 速率 mod：音高与速度一起变（和 osu 的 DT/HT 一致）
-            _audio.PitchScale = (float)Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+            // 速率 mod：音高与速度一起变（和 osu 的 DT/HT 一致）；可再叠加未来 Mod 的音频倍率
+            double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
+                GameMods.MinRate, GameMods.MaxRate);
+            _audio.PitchScale = (float)audioRate;
         }
 
         // 准备阶段：给第一个音符留出下落时间
@@ -409,12 +415,13 @@ public sealed partial class PlayScreen : Screen
         title.AutowrapMode = TextServer.AutowrapMode.Off;
         topLeft.AddChild(title);
 
-        // Mod / 练习 标签：让玩家随时确认当前处于什么模式
-        var tags = new List<string>(2);
+        // Mod / 练习 / SV 标签：让玩家随时确认当前处于什么模式
+        var tags = new List<string>(3);
         string modLabel = _mods.ShortLabel();
         if (modLabel.Length > 0) tags.Add(modLabel);
         string practiceLabel = _practice.ShortLabel();
         if (practiceLabel.Length > 0) tags.Add(practiceLabel);
+        if (_chart.HasSv) tags.Add("SV");
         if (tags.Count > 0)
         {
             var tagLabel = Ui.MakeLabel(string.Join("   ", tags), 15, Ui.Pink);
@@ -915,7 +922,8 @@ public sealed partial class PlayScreen : Screen
     private void UpdateAutoplayVisual()
     {
         // 进入可视区：时间差小于滚动时长的音符都放进来（可能跨帧一次进多个）
-        while (_nextIndex < _notes.Length && _notes[_nextIndex].Time - _songTime <= _scrollMs)
+        while (_nextIndex < _notes.Length
+               && _svTimeline.Distance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -1227,8 +1235,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>按住超过长条末端仍在按住时，标记为按过头。</summary>
     private void UpdateNotes(double delta)
     {
-        // 进入可视区
-        while (_nextIndex < _notes.Length && _notes[_nextIndex].Time - _songTime <= _scrollMs)
+        // 进入可视区：按「SV 加权后的滚动距离」判断，SV 变速时才不会提前/延后出现
+        while (_nextIndex < _notes.Length
+               && _svTimeline.Distance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -2125,7 +2134,70 @@ public sealed partial class PlayScreen : Screen
         }
 
         private float NoteY(double time)
-            => JudgeY - (float)(time - _game._songTime) * PixelsPerMs;
+        {
+            // 视觉 Mod 可以再叠一层滚动倍率（不影响判定时间）
+            float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._songTime);
+            if (modScroll <= 0.001f) modScroll = 1f;
+            return JudgeY - (float)(_game._svTimeline.Distance(_game._songTime, time)) * PixelsPerMs * modScroll;
+        }
+
+        // ---------- 上隐 / 下隐（视觉设置，属于皮肤微调） ----------
+
+        /// <summary>当前 SV 倍率（用于「跟随 SV」的隐藏高度）。</summary>
+        private float CurrentSvMultiplier()
+            => (float)Math.Clamp(_game._svTimeline.MultiplierAt(_game._songTime), 0.05, 20.0);
+
+        /// <summary>上隐遮挡高度（像素）。跟随 SV 时按倍率缩放，保持隐藏的时间窗口一致。</summary>
+        private float HideTopPx(float judgeY)
+        {
+            var tuning = _game._tuning;
+            if (!tuning.SuddenEnabled) return 0;
+
+            float ratio = Math.Clamp(tuning.SuddenHeight, 0f, 0.95f);
+            float height = judgeY * ratio;
+            if (tuning.SuddenFollowSv) height *= CurrentSvMultiplier();
+            return Math.Clamp(height, 0, judgeY * 0.95f);
+        }
+
+        /// <summary>下隐遮挡高度（像素）。beatoraja 只有上隐跟随 SV，这里下隐同样支持。</summary>
+        private float HideBottomPx(float judgeY)
+        {
+            var tuning = _game._tuning;
+            if (!tuning.HiddenEnabled) return 0;
+
+            float ratio = Math.Clamp(tuning.HiddenHeight, 0f, 0.95f);
+            float height = judgeY * ratio;
+            if (tuning.HiddenFollowSv) height *= CurrentSvMultiplier();
+            return Math.Clamp(height, 0, judgeY * 0.95f);
+        }
+
+        /// <summary>绘制遮挡区域（只盖轨道范围，保留判定线可见）。</summary>
+        private void DrawCover(float hideTop, float judgeY, float hideBottom)
+        {
+            if (hideTop <= 0.5f && hideBottom <= 0.5f) return;
+
+            var cover = new Color(0.02f, 0.03f, 0.05f, 0.94f);
+            float left = _tracksLeft - 4;
+            float width = _tracksWidth + 8;
+
+            if (hideTop > 0.5f)
+            {
+                DrawRect(new Rect2(left, 0, width, hideTop), cover);
+                // 边缘一条淡线，让遮挡边界不是硬切
+                DrawRect(new Rect2(left, hideTop - 2, width, 2), new Color(1, 1, 1, 0.10f));
+            }
+
+            if (hideBottom > 0.5f)
+            {
+                float top = judgeY - hideBottom;
+                float height = Math.Max(0, hideBottom - 2.5f);
+                if (height > 0.5f)
+                {
+                    DrawRect(new Rect2(left, top, width, height), cover);
+                    DrawRect(new Rect2(left, top, width, 2), new Color(1, 1, 1, 0.10f));
+                }
+            }
+        }
 
         /// <summary>列颜色：优先用玩家自定义配色（ColumnColors），否则内置调色板。</summary>
         private Color ColumnColor(int column) => ColumnColors.Get(_game._keyCount, column);
@@ -2172,6 +2244,11 @@ public sealed partial class PlayScreen : Screen
             }
 
             // 音符
+            float hideTop = HideTopPx(judgeY);
+            float hideBottom = HideBottomPx(judgeY);
+            float visibleTop = hideTop;
+            float visibleBottom = judgeY - hideBottom;
+
             var visual = _game._visual;
             for (int i = 0; i < visual.Count; i++)
             {
@@ -2192,46 +2269,56 @@ public sealed partial class PlayScreen : Screen
                     float top = Math.Max(tailY, -20);
                     float bottom = note.Hit ? Math.Min(y, judgeY) : y;
 
+                    // 上隐 / 下隐：把长条体裁剪到可见区域，避免穿帮
+                    float drawTop = Math.Max(top, visibleTop);
+                    float drawBottom = Math.Min(bottom, visibleBottom);
+
                     // 长条体、头、尾都用同一张图、同样的不透明度，保证整条颜色一致。
                     // 只有未命中的长条才降低透明度做视觉区分。
                     float alpha = note.Missed ? 0.35f : 1f;
 
-                    if (bottom > top)
+                    if (drawBottom > drawTop)
                     {
                         var body = skin?.NoteBody[c] ?? skin?.Note[c];
                         if (body != null)
                         {
                             // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
                             bool shrink = skin?.BodyShouldRepeat ?? false;
-                            DrawSkinBody(body, new Rect2(x, top, w, bottom - top), alpha, shrink);
+                            DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), alpha, shrink);
                         }
                         else
                         {
-                            DrawRect(new Rect2(x + w * 0.18f, top, w * 0.64f, bottom - top),
+                            DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
                                 ColumnColor(c) with { A = alpha });
                         }
                     }
 
-                    var tail = skin?.NoteTail[c];
-                    if (tail != null)
-                        DrawSkinTail(tail, c, x, w, tailY, alpha);
-                    else
-                        DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = alpha });
+                    if (tailY >= visibleTop && tailY <= visibleBottom)
+                    {
+                        var tail = skin?.NoteTail[c];
+                        if (tail != null)
+                            DrawSkinTail(tail, c, x, w, tailY, alpha);
+                        else
+                            DrawRect(new Rect2(x, tailY - 4, w, 8), ColumnColor(c) with { A = alpha });
+                    }
 
-                    if (!note.Hit && !note.Missed)
+                    if (!note.Hit && !note.Missed && y >= visibleTop && y <= visibleBottom)
                     {
                         var head = skin?.NoteHead[c] ?? skin?.Note[c];
                         if (head != null) DrawSkinNote(head, c, x, w, y);
                         else DrawFallbackNote(c, x, w, y);
                     }
                 }
-                else if (!note.Missed)
+                else if (!note.Missed && y >= visibleTop && y <= visibleBottom)
                 {
                     var tex = skin?.Note[c];
                     if (tex != null) DrawSkinNote(tex, c, x, w, y);
                     else DrawFallbackNote(c, x, w, y);
                 }
             }
+
+            // 上隐 / 下隐遮挡：画在音符之后，保证偶发穿帮的音符也被盖住
+            DrawCover(hideTop, judgeY, hideBottom);
 
             // 按键提示文字（缓存字符串，避免每帧调用 OS.GetKeycodeString）
             var font = GetThemeDefaultFont();

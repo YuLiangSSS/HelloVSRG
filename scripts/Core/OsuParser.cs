@@ -173,6 +173,56 @@ public static class OsuParser
         return notes.ToArray();
     }
 
+    /// <summary>
+    /// 解析 [TimingPoints] 里的滚动速度变更（osu 的绿线 / inherited 继承段）。
+    ///
+    /// osu!mania 的滚动速度只看继承段：`-100 / beatLength` 就是 SV 倍率，
+    /// 红线段（uninherited）只改 BPM，不影响 mania 的下落速度，因此跳过。
+    /// </summary>
+    public static ScrollPoint[] ParseScrollVelocities(string chartPath)
+    {
+        var points = new List<ScrollPoint>();
+        if (!File.Exists(chartPath)) return points.ToArray();
+
+        try
+        {
+            bool inTiming = false;
+            foreach (var raw in File.ReadLines(chartPath))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("//")) continue;
+
+                if (line[0] == '[')
+                {
+                    inTiming = line.StartsWith("[TimingPoints]");
+                    continue;
+                }
+                if (!inTiming) continue;
+
+                var parts = line.Split(',');
+                if (parts.Length < 7) continue;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double time)) continue;
+                if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double beatLength)) continue;
+                if (!int.TryParse(parts[6], out int uninherited)) continue;
+
+                // 只要继承段（绿线）：beatLength 为负数，SV = -100 / beatLength
+                if (uninherited != 0) continue;
+                if (beatLength >= 0) continue;
+
+                double multiplier = -100.0 / beatLength;
+                if (double.IsNaN(multiplier) || double.IsInfinity(multiplier)) continue;
+                points.Add(new ScrollPoint(time, multiplier));
+            }
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"SV 解析失败 {chartPath}: {e.Message}");
+        }
+
+        points.Sort((a, b) => a.Time.CompareTo(b.Time));
+        return points.ToArray();
+    }
+
     private static bool TryValue(string line, string key, out string value)
     {
         value = "";
