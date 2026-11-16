@@ -319,21 +319,18 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(_area);
         AddChild(_area);
 
+        // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
+        // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
+        // - 开：加在 HUD 之后 → 整个屏幕（含 HUD）一起扭曲
+        bool heatDistortHud = _mods.GetBool("heatwave", "distortHud", true);
+        if (_mods.IsActive("heatwave") && !heatDistortHud)
+            CreateHeatWave();
+
         BuildHud();
         BuildPauseLayer();
 
-        // 热浪 Mod：全屏后处理，盖在轨道与 HUD 之上、暂停层之下。
-        // 连击越高，覆盖高度从底部向上增长；未启用时不创建，零开销。
-        if (_mods.IsActive("heatwave"))
-        {
-            _heatFullCombo = Mathf.Max(1, _mods.GetInt("heatwave", "fullCombo", 150));
-            _heatWave = new HeatWaveEffect();
-            Ui.Fill(_heatWave);
-            AddChild(_heatWave);
-            _heatWave.Configure(
-                _mods.GetInt("heatwave", "strength", 65) / 100f,
-                _mods.GetInt("heatwave", "speed", 100) / 100f);
-        }
+        if (_mods.IsActive("heatwave") && heatDistortHud)
+            CreateHeatWave();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1693,6 +1690,18 @@ public sealed partial class PlayScreen : Screen
 
         UpdatePacemaker();
         UpdateSvHud();
+    }
+
+    /// <summary>创建热浪后处理节点，按 Mod 参数配置强度与速度。</summary>
+    private void CreateHeatWave()
+    {
+        _heatFullCombo = Mathf.Max(1, _mods.GetInt("heatwave", "fullCombo", 150));
+        _heatWave = new HeatWaveEffect();
+        Ui.Fill(_heatWave);
+        AddChild(_heatWave);
+        _heatWave.Configure(
+            _mods.GetInt("heatwave", "strength", 65) / 100f,
+            _mods.GetInt("heatwave", "speed", 100) / 100f);
     }
 
     /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击）。</summary>

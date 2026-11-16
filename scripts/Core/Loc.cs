@@ -744,6 +744,7 @@ public static class Loc
         ["mods.heatwave.strength"] = ("热浪强度 (%)", "Heat Strength (%)"),
         ["mods.heatwave.fullCombo"] = ("满屏所需连击", "Combo for Full Screen"),
         ["mods.heatwave.speed"] = ("热浪速度 (%)", "Heat Speed (%)"),
+        ["mods.heatwave.distortHud"] = ("扭曲 HUD（关 = 文字保持清晰）", "Distort HUD (off = crisp text)"),
 
         ["mods.menuTitle"] = ("Mod 菜单", "Mods"),
         ["mods.menuHint"] = ("可多选；不兼容的 Mod 会变灰", "Multi-select; incompatible mods are greyed out"),

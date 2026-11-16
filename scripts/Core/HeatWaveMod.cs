@@ -24,6 +24,8 @@ public sealed class HeatWaveMod : ModDef
         ModOption.Int("fullCombo", "mods.heatwave.fullCombo", 10, 1000, 150, 10),
         // 动画速度倍率（%）
         ModOption.Int("speed", "mods.heatwave.speed", 20, 400, 100, 10),
+        // 是否连 HUD 一起扭曲（关 = 分数/连击文字保持清晰）
+        ModOption.Toggle("distortHud", "mods.heatwave.distortHud", true),
     };
 
     public override string Label(GameMods mods) => "HEAT";
