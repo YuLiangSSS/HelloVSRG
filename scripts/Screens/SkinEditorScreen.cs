@@ -28,8 +28,11 @@ public sealed partial class SkinEditorScreen : Screen
 
     private SkinInfo? _skin;
     private SkinTuning _tuning = new();
+    private VsrgConfig _vsrgConfig = new();
 
     private VBoxContainer _paramBox = null!;
+    private VBoxContainer _laneDirBox = null!;
+    private int _laneEditKeys = 4;
     private HoldPreview _preview = null!;
     private CoverPreview _coverPreview = null!;
     private Label _statusLabel = null!;
@@ -105,6 +108,7 @@ public sealed partial class SkinEditorScreen : Screen
     {
         _skin = Settings.ResolveSkin();
         _tuning = SkinTuning.Load(_skin);
+        _vsrgConfig = VsrgConfig.Load(_skin);
         BuildParams();
         _preview.SetTuning(_skin, _tuning);
         _coverPreview.SetTuning(_tuning);
@@ -310,12 +314,18 @@ public sealed partial class SkinEditorScreen : Screen
         colorRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         _paramBox.AddChild(colorRow);
 
+        _paramBox.AddChild(Ui.Spacer(12));
+
+        BuildLaneDirectionSection();
+
         _paramBox.AddChild(Ui.Spacer(10));
 
         var reset = Ui.MakeButton(Ui.T("skin.resetAll"), () =>
         {
             _tuning = new SkinTuning();
+            _vsrgConfig = new VsrgConfig();
             SkinTuning.Save(_skin!, _tuning);
+            VsrgConfig.Save(_skin!, _vsrgConfig);
             BuildParams();
             _preview.SetTuning(_skin!, _tuning);
             _coverPreview.SetTuning(_tuning);
@@ -323,6 +333,106 @@ public sealed partial class SkinEditorScreen : Screen
         }, 16);
         reset.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _paramBox.AddChild(reset);
+    }
+
+    // ---------- 轨道滚动方向（本游戏专用，写入 VSRGConfig.json） ----------
+
+    private void BuildLaneDirectionSection()
+    {
+        _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.laneDirSection"), 18));
+
+        var note = Ui.MakeLabel(Ui.T("skin.laneDirNote"), 13, TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(note);
+
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", 10);
+        var label = Ui.MakeLabel(Ui.T("skin.editingKeys"), 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var option = Ui.MakeOption(15);
+        option.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var items = new string[18];
+        for (int i = 0; i < items.Length; i++) items[i] = $"{i + 1}K";
+        Ui.FillOption(option, items);
+        _laneEditKeys = Math.Clamp(_laneEditKeys, 1, 18);
+        option.Selected = _laneEditKeys - 1;
+        option.ItemSelected += index =>
+        {
+            _laneEditKeys = Math.Clamp((int)index + 1, 1, 18);
+            RebuildLaneDirectionRows();
+        };
+        row.AddChild(option);
+        _paramBox.AddChild(row);
+
+        var quick = new HBoxContainer();
+        quick.AddThemeConstantOverride("separation", 8);
+        var allDown = Ui.MakeButton(Ui.T("skin.allDown"), () =>
+        {
+            _vsrgConfig.SetAll(_laneEditKeys, false);
+            SaveVsrgConfig();
+            RebuildLaneDirectionRows();
+        }, 14);
+        var allUp = Ui.MakeButton(Ui.T("skin.allUp"), () =>
+        {
+            _vsrgConfig.SetAll(_laneEditKeys, true);
+            SaveVsrgConfig();
+            RebuildLaneDirectionRows();
+        }, 14);
+        allDown.CustomMinimumSize = new Vector2(0, 34);
+        allUp.CustomMinimumSize = new Vector2(0, 34);
+        quick.AddChild(allDown);
+        quick.AddChild(allUp);
+        quick.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        _paramBox.AddChild(quick);
+
+        _laneDirBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _laneDirBox.AddThemeConstantOverride("separation", 4);
+        _paramBox.AddChild(_laneDirBox);
+        RebuildLaneDirectionRows();
+    }
+
+    private void RebuildLaneDirectionRows()
+    {
+        if (_laneDirBox == null) return;
+        foreach (var c in _laneDirBox.GetChildren()) { _laneDirBox.RemoveChild(c); c.QueueFree(); }
+
+        var lanes = _vsrgConfig.GetLanes(_laneEditKeys);
+        for (int lane = 0; lane < _laneEditKeys; lane++)
+        {
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+            row.AddThemeConstantOverride("separation", 10);
+
+            var name = Ui.MakeLabel(Ui.T("skin.laneLabel", $"{lane + 1}"), 14, Ui.Text);
+            name.CustomMinimumSize = new Vector2(150, 0);
+            name.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(name);
+
+            int captured = lane;
+            var up = new CheckBox
+            {
+                Text = Ui.T("skin.laneUpScroll"),
+                ButtonPressed = lanes[lane],
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
+            up.AddThemeFontSizeOverride("font_size", 14);
+            up.Toggled += on =>
+            {
+                _vsrgConfig.SetLaneUp(_laneEditKeys, captured, on);
+                SaveVsrgConfig();
+            };
+            row.AddChild(up);
+            _laneDirBox.AddChild(row);
+        }
+    }
+
+    private void SaveVsrgConfig()
+    {
+        if (_skin == null) return;
+        VsrgConfig.Save(_skin, _vsrgConfig);
+        SetStatus(Ui.T("skin.saved"));
     }
 
     /// <summary>一行参数：标题 + 滑条 + 数值。</summary>

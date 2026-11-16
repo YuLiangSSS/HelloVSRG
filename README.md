@@ -60,7 +60,9 @@ Mapset/
 | 列底色 / 按键光 | `ColourN` / `ColourLightN`（1 基） |
 | 布局 | `ColumnWidth` `ColumnSpacing` `WidthForNoteHeightScale` |
 
-皮肤编辑器还提供：长条缩尾 / 面尾拼接对齐、列宽列距、判定线位置、音符高度、**上隐 / 下隐（纯色块 / 渐变淡入淡出，含跟随 SV）**、**轨道渐变光效（高度/强度/颜色可调，不再整条轨道闪烁）**。
+皮肤编辑器还提供：长条缩尾 / 面尾拼接对齐、列宽列距、判定线位置、音符高度、**上隐 / 下隐（纯色块 / 渐变淡入淡出，含跟随 SV）**、**轨道渐变光效（高度/强度/颜色可调，不再整条轨道闪烁）**、**每条轨道独立向上/向下滚动**。
+
+> 轨道滚动方向等本游戏专用设置保存在皮肤目录的 `VSRGConfig.json`（与 `skin.ini` 分开）；默认皮肤存到 `user://vsrgconfig_default.json`。
 
 行为对齐 osu!lazer 的 `LegacyManiaSkinDecoder`：
 
@@ -182,6 +184,16 @@ public sealed class MyMod : ModDef
 - **上隐跟随 SV** 参考 beatoraja 的上隐跟随 SV；**下隐同样支持跟随 SV**（beatoraja 没有，这里补上）。
 - 设置保存在皮肤目录的 `hellovsrgtuning.json`；**内置默认皮肤**保存到 `user://skin_tuning_default.json`，不装皮肤也能用。
 - 皮肤编辑器右侧有专门的「上隐 / 下隐预览」，实时显示遮挡范围。
+
+#### 每条轨道独立滚动方向（VSRGConfig.json）
+
+皮肤编辑器底部「轨道滚动方向」：
+
+- 先选「编辑键数」（4K / 6K / 8K…），再勾选第 N 轨「向上滚动」。
+- **默认全部向下滚动**（下落式）；每条轨道可以单独设为向上，互不影响。
+- 向上滚动的轨道判定线镜像到上方，音符从屏幕底部向上移动；HUD 组合数仍按整体判定线显示。
+- 该设置写入皮肤目录的 **`VSRGConfig.json`**（与 `skin.ini`、`hellovsrgtuning.json` 完全分开）；默认皮肤写入 `user://vsrgconfig_default.json`。
+- 如果当前谱面被转谱 Mod 改成 8K/10K，会读取对应键数的车道配置。
 
 ## 收藏与歌单
 

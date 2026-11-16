@@ -113,6 +113,12 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前皮肤的微调参数（缩尾、列宽缩放等）。</summary>
     private SkinTuning _tuning = new();
 
+    /// <summary>本游戏专用皮肤设置（每列上下滚动方向等）。</summary>
+    private VsrgConfig _vsrgConfig = new();
+
+    /// <summary>当前键数下每列是否向上滚动。</summary>
+    private bool[] _laneUp = Array.Empty<bool>();
+
     private PlayArea _area = null!;
     private Label _scoreLabel = null!;
     private Label _comboLabel = null!;
@@ -228,6 +234,8 @@ public sealed partial class PlayScreen : Screen
         // 皮肤：按当前谱面键数解析，默认皮肤不加载任何贴图
         var skinInfo = Settings.ResolveSkin();
         _tuning = SkinTuning.Load(skinInfo);
+        _vsrgConfig = VsrgConfig.Load(skinInfo);
+        _laneUp = _vsrgConfig.GetLanes(_keyCount);
         _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
 
         if (_notes.Length == 0)
@@ -2091,7 +2099,25 @@ public sealed partial class PlayScreen : Screen
 
         private float PlayWidth => Math.Min(Size.X * 0.52f, 760f);
         private float PlayLeft => (Size.X - PlayWidth) * 0.5f;
-        private float PixelsPerMs => JudgeY / (float)_game._scrollMs;
+
+        /// <summary>本列是否向上滚动（false = 默认下落式）。</summary>
+        private bool IsUp(int column)
+            => _game._laneUp != null && column >= 0 && column < _game._laneUp.Length && _game._laneUp[column];
+
+        /// <summary>本列的判定线 Y。向上滚动的列把判定线镜像到上方。</summary>
+        private float JudgeYFor(int column)
+        {
+            float baseY = JudgeY;
+            if (!IsUp(column)) return baseY;
+            return Mathf.Clamp(Size.Y - baseY, Size.Y * 0.02f, Size.Y * 0.65f);
+        }
+
+        /// <summary>本列从判定线到屏幕边缘的滚动距离。</summary>
+        private float ScrollDistanceFor(int column)
+            => IsUp(column) ? Mathf.Max(1, Size.Y - JudgeYFor(column)) : Mathf.Max(1, JudgeYFor(column));
+
+        private float PixelsPerMsFor(int column)
+            => ScrollDistanceFor(column) / (float)_game._scrollMs;
 
         /// <summary>
         /// 缓存的每列几何：左边界与宽度。列布局只依赖画布尺寸、键数与皮肤，
@@ -2216,12 +2242,14 @@ public sealed partial class PlayScreen : Screen
             return _game._keyCount - 1;
         }
 
-        private float NoteY(double time)
+        private float NoteY(double time, int column)
         {
             // 视觉 Mod 可以再叠一层滚动倍率（不影响判定时间）
             float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._songTime);
             if (modScroll <= 0.001f) modScroll = 1f;
-            return JudgeY - (float)(_game._svTimeline.Distance(_game._songTime, time)) * PixelsPerMs * modScroll;
+            float judge = JudgeYFor(column);
+            float delta = (float)(_game._svTimeline.Distance(_game._songTime, time)) * PixelsPerMsFor(column) * modScroll;
+            return IsUp(column) ? judge + delta : judge - delta;
         }
 
         // ---------- 上隐 / 下隐（视觉设置，属于皮肤微调） ----------
@@ -2259,10 +2287,21 @@ public sealed partial class PlayScreen : Screen
         /// - 渐变模式：上隐从顶部 0 渐到边界 1（淡入）；下隐从边界 1 渐到判定线 0（淡出）
         /// - 硬切模式：不参与 alpha（由调用方直接裁剪）
         /// </summary>
-        private float CoverAlphaAt(float y, float judgeY, float hideTop, float hideBottom)
+        private float CoverAlphaAt(float y, float judgeY, float hideTop, float hideBottom, bool up = false)
         {
             var tuning = _game._tuning;
             float alpha = 1f;
+
+            if (up)
+            {
+                // 向上滚动：上隐在屏幕底部（进入侧），下隐在判定线下方（判定侧）
+                if (hideTop > 0.5f && tuning.SuddenGradient)
+                    alpha *= Mathf.Clamp((Size.Y - y) / hideTop, 0f, 1f);
+
+                if (hideBottom > 0.5f && tuning.HiddenGradient)
+                    alpha *= Mathf.Clamp((y - judgeY) / hideBottom, 0f, 1f);
+                return alpha;
+            }
 
             if (hideTop > 0.5f && tuning.SuddenGradient)
                 alpha *= Mathf.Clamp(y / hideTop, 0f, 1f);
@@ -2273,61 +2312,59 @@ public sealed partial class PlayScreen : Screen
             return alpha;
         }
 
-        /// <summary>绘制遮挡区域（只盖轨道范围，保留判定线可见）。</summary>
-        private void DrawCover(float hideTop, float judgeY, float hideBottom)
+        /// <summary>绘制单条轨道的遮挡区域（上/下隐）。向上滚动的轨道镜像到另一侧。</summary>
+        private void DrawCover(int column, float x, float w, float judgeY, float hideTop, float hideBottom, bool up)
         {
             if (hideTop <= 0.5f && hideBottom <= 0.5f) return;
 
             var tuning = _game._tuning;
-            float left = _tracksLeft - 4;
-            float width = _tracksWidth + 8;
+            float left = x - 4;
+            float width = w + 8;
 
             if (hideTop > 0.5f)
             {
+                float top = up ? Size.Y - hideTop : 0;
                 if (tuning.SuddenGradient)
                 {
-                    // 从顶部不透明渐变到边界透明，模拟「淡入」
                     const int bands = 28;
                     float bandH = hideTop / bands;
                     for (int i = 0; i < bands; i++)
                     {
-                        float t = (i + 1) / (float)bands;          // 0 顶部 → 1 边界
-                        float a = 0.94f * (1f - t) * (1f - t);
-                        DrawRect(new Rect2(left, i * bandH, width, bandH + 0.6f),
-                            new Color(0.02f, 0.03f, 0.05f, a));
+                        float t = (i + 1) / (float)bands;
+                        float a = 0.94f * (up ? t * t : (1f - t) * (1f - t));
+                        float y = up ? top + i * bandH : i * bandH;
+                        DrawRect(new Rect2(left, y, width, bandH + 0.6f), new Color(0.02f, 0.03f, 0.05f, a));
                     }
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, 0, width, hideTop),
-                        new Color(0.02f, 0.03f, 0.05f, 0.94f));
-                    DrawRect(new Rect2(left, hideTop - 2, width, 2), new Color(1, 1, 1, 0.10f));
+                    DrawRect(new Rect2(left, top, width, hideTop), new Color(0.02f, 0.03f, 0.05f, 0.94f));
+                    float edgeY = up ? top : top + hideTop - 2;
+                    DrawRect(new Rect2(left, edgeY, width, 2), new Color(1, 1, 1, 0.10f));
                 }
             }
 
             if (hideBottom > 0.5f)
             {
-                float top = judgeY - hideBottom;
+                float top = up ? judgeY : judgeY - hideBottom;
                 float height = Math.Max(0, hideBottom - 2.5f);
                 if (height <= 0.5f) return;
 
                 if (tuning.HiddenGradient)
                 {
-                    // 从边界透明渐变到判定线不透明，模拟「淡出」
                     const int bands = 28;
                     float bandH = height / bands;
                     for (int i = 0; i < bands; i++)
                     {
-                        float t = i / (float)bands;                 // 0 边界 → 1 判定线
-                        float a = 0.94f * t * t;
+                        float t = i / (float)bands;
+                        float a = 0.94f * (up ? (1f - t) * (1f - t) : t * t);
                         DrawRect(new Rect2(left, top + i * bandH, width, bandH + 0.6f),
                             new Color(0.02f, 0.03f, 0.05f, a));
                     }
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, top, width, height),
-                        new Color(0.02f, 0.03f, 0.05f, 0.94f));
+                    DrawRect(new Rect2(left, top, width, height), new Color(0.02f, 0.03f, 0.05f, 0.94f));
                     DrawRect(new Rect2(left, top, width, 2), new Color(1, 1, 1, 0.10f));
                 }
             }
@@ -2342,7 +2379,6 @@ public sealed partial class PlayScreen : Screen
             // 每帧几十个就吃掉毫秒级预算，用 DrawRect 拼出同样的观感更快。
             EnsureLayout();
 
-            float judgeY = JudgeY;
             int keys = _game._keyCount;
             var skin = _game._skin;
 
@@ -2364,28 +2400,27 @@ public sealed partial class PlayScreen : Screen
                 float x = _colLeft[c];
                 float w = _colWidth[c];
                 bool held = _game.IsColumnHeld(c);
+                bool up = IsUp(c);
+                float laneJudge = JudgeYFor(c);
 
-                DrawLane(c, x, w, judgeY, held);
-                DrawKeyArea(c, x, w, judgeY, held);
+                DrawLane(c, x, w, laneJudge, up, held);
+                DrawKeyArea(c, x, w, laneJudge, up, held);
             }
 
-            // 判定线：皮肤里 JudgementLine:0 时不画（osu 语义）
+            // 判定线：逐轨绘制，向上滚动的轨道判定线在上方。
             bool drawJudgeLine = skin is not { HasKeyModeConfig: true } || skin.Config.JudgementLine;
             if (drawJudgeLine)
             {
-                DrawRect(new Rect2(_tracksLeft, judgeY - 2, _tracksWidth, 4), new Color(1, 1, 1, 0.85f));
-                DrawRect(new Rect2(_tracksLeft, judgeY - 8, _tracksWidth, 16), new Color(1, 1, 1, 0.06f));
+                for (int c = 0; c < keys; c++)
+                {
+                    float laneJudge = JudgeYFor(c);
+                    DrawRect(new Rect2(_colLeft[c], laneJudge - 2, _colWidth[c], 4), new Color(1, 1, 1, 0.85f));
+                    DrawRect(new Rect2(_colLeft[c], laneJudge - 8, _colWidth[c], 16), new Color(1, 1, 1, 0.06f));
+                }
             }
 
             // 音符
             var tuning = _game._tuning;
-            float hideTop = HideTopPx(judgeY);
-            float hideBottom = HideBottomPx(judgeY);
-
-            // 硬切模式：进入遮挡区直接裁剪；渐变模式：不裁剪，按位置算 alpha 淡入/淡出
-            float clipTop = hideTop > 0.5f && !tuning.SuddenGradient ? hideTop : -10000f;
-            float clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? judgeY - hideBottom : judgeY + 10000f;
-
             var visual = _game._visual;
             for (int i = 0; i < visual.Count; i++)
             {
@@ -2393,30 +2428,55 @@ public sealed partial class PlayScreen : Screen
                 int c = Mathf.Clamp(note.Data.Column, 0, keys - 1);
                 float x = _colLeft[c];
                 float w = _colWidth[c];
-                float y = NoteY(note.Data.Time);
+                bool up = IsUp(c);
+                float laneJudge = JudgeYFor(c);
+                float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
 
-                float coverAlpha = CoverAlphaAt(y, judgeY, hideTop, hideBottom);
+                float hideTop = HideTopPx(coverDist);
+                float hideBottom = HideBottomPx(coverDist);
+
+                // 硬切模式：进入遮挡区直接裁剪；渐变模式：不裁剪，按位置算 alpha 淡入/淡出
+                float clipTop;
+                float clipBottom;
+                if (up)
+                {
+                    clipTop = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge + hideBottom : -10000f;
+                    clipBottom = hideTop > 0.5f && !tuning.SuddenGradient ? Size.Y - hideTop : Size.Y + 10000f;
+                }
+                else
+                {
+                    clipTop = hideTop > 0.5f && !tuning.SuddenGradient ? hideTop : -10000f;
+                    clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge - hideBottom : laneJudge + 10000f;
+                }
+
+                float y = NoteY(note.Data.Time, c);
+                float coverAlpha = CoverAlphaAt(y, laneJudge, hideTop, hideBottom, up);
 
                 if (note.Data.IsHold)
                 {
-                    float tailY = NoteY(note.Data.EndTime);
+                    float tailY = NoteY(note.Data.EndTime, c);
 
                     // 皮肤微调：把尾巴往回缩（单位是列宽比例），负值则加长
                     float trim = w * _game._tuning.HoldTrim;
-                    tailY += trim;
+                    tailY += up ? -trim : trim;
 
-                    float top = Math.Max(tailY, -20);
-                    float bottom = note.Hit ? Math.Min(y, judgeY) : y;
+                    float bodyTop = Math.Min(y, tailY);
+                    float bodyBottom = Math.Max(y, tailY);
+                    if (note.Hit)
+                    {
+                        if (up) bodyTop = Math.Max(bodyTop, laneJudge);
+                        else bodyBottom = Math.Min(bodyBottom, laneJudge);
+                    }
 
-                    float drawTop = Math.Max(top, clipTop);
-                    float drawBottom = Math.Min(bottom, clipBottom);
+                    float drawTop = Math.Max(bodyTop, clipTop);
+                    float drawBottom = Math.Min(bodyBottom, clipBottom);
 
                     float baseAlpha = note.Missed ? 0.35f : 1f;
                     float headAlpha = baseAlpha * coverAlpha;
                     // 长条体可能跨过遮挡渐变区：取两端可见度的较大值，避免整条突然消失
                     float bodyAlpha = baseAlpha * Mathf.Max(
-                        CoverAlphaAt(drawTop, judgeY, hideTop, hideBottom),
-                        CoverAlphaAt(drawBottom, judgeY, hideTop, hideBottom));
+                        CoverAlphaAt(drawTop, laneJudge, hideTop, hideBottom, up),
+                        CoverAlphaAt(drawBottom, laneJudge, hideTop, hideBottom, up));
 
                     if (drawBottom > drawTop && bodyAlpha > 0.01f)
                     {
@@ -2436,7 +2496,7 @@ public sealed partial class PlayScreen : Screen
 
                     if (tailY >= clipTop && tailY <= clipBottom)
                     {
-                        float tailAlpha = baseAlpha * CoverAlphaAt(tailY, judgeY, hideTop, hideBottom);
+                        float tailAlpha = baseAlpha * CoverAlphaAt(tailY, laneJudge, hideTop, hideBottom, up);
                         if (tailAlpha > 0.01f)
                         {
                             var tail = skin?.NoteTail[c];
@@ -2463,7 +2523,14 @@ public sealed partial class PlayScreen : Screen
             }
 
             // 上隐 / 下隐遮挡：画在音符之后，保证偶发穿帮的音符也被盖住
-            DrawCover(hideTop, judgeY, hideBottom);
+            for (int c = 0; c < keys; c++)
+            {
+                bool up = IsUp(c);
+                float laneJudge = JudgeYFor(c);
+                float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
+                DrawCover(c, _colLeft[c], _colWidth[c], laneJudge,
+                    HideTopPx(coverDist), HideBottomPx(coverDist), up);
+            }
 
             // 按键提示文字（缓存字符串，避免每帧调用 OS.GetKeycodeString）
             var font = GetThemeDefaultFont();
@@ -2473,7 +2540,8 @@ public sealed partial class PlayScreen : Screen
                 {
                     string text = _keyLabels[c];
                     if (text.Length == 0) continue;
-                    DrawString(font, new Vector2(_colLeft[c], judgeY + 96), text,
+                    float laneJudge = IsUp(c) ? Mathf.Max(18, JudgeYFor(c) - 96) : JudgeYFor(c) + 96;
+                    DrawString(font, new Vector2(_colLeft[c], laneJudge), text,
                         HorizontalAlignment.Center, _colWidth[c], 16, new Color(1, 1, 1, 0.75f));
                 }
             }
@@ -2497,17 +2565,19 @@ public sealed partial class PlayScreen : Screen
         /// 轨道底色。有 osu 皮肤时按 skin.ini 的 ColourN 填纯色（保留其中的透明度），
         /// 玩家没放轨道背景图就是这个效果；按下时叠一层 ColourLightN 的微光。
         /// </summary>
-        private void DrawLane(int column, float x, float w, float judgeY, bool held)
+        private void DrawLane(int column, float x, float w, float judgeY, bool up, bool held)
         {
             var skin = _game._skin;
+            float laneTop = up ? judgeY - 40 : 0;
+            float laneHeight = up ? Size.Y - laneTop : judgeY + 40;
 
             if (skin is { HasKeyModeConfig: true })
             {
                 // ColourN 自带 alpha，直接照搬，不再自己编透明度
                 var bg = skin.ColumnBackground(column);
-                DrawRect(new Rect2(x, 0, w, judgeY + 40), bg);
+                DrawRect(new Rect2(x, laneTop, w, laneHeight), bg);
 
-                DrawLaneGlow(column, x, w, judgeY, held);
+                DrawLaneGlow(column, x, w, judgeY, up, held);
 
                 return;
             }
@@ -2517,23 +2587,24 @@ public sealed partial class PlayScreen : Screen
             var fill = baseColor with { A = 0.07f };
             var edge = baseColor with { A = held ? 0.85f : 0.3f };
 
-            DrawRect(new Rect2(x + 1, 0, w - 2, judgeY + 40), fill);
-            DrawRect(new Rect2(x + 1, 0, 1, judgeY + 40), edge);
-            DrawRect(new Rect2(x + w - 2, 0, 1, judgeY + 40), edge);
+            DrawRect(new Rect2(x + 1, laneTop, w - 2, laneHeight), fill);
+            DrawRect(new Rect2(x + 1, laneTop, 1, laneHeight), edge);
+            DrawRect(new Rect2(x + w - 2, laneTop, 1, laneHeight), edge);
 
-            DrawLaneGlow(column, x, w, judgeY, held);
+            DrawLaneGlow(column, x, w, judgeY, up, held);
         }
 
         /// <summary>
-        /// 按下时的轨道光效：从判定线向上渐隐的一段渐变，而不是整条轨道一起闪。
+        /// 按下时的轨道光效：从判定线向接近侧渐隐的一段渐变，而不是整条轨道一起闪。
         /// 高度 / 透明度 / 颜色都可以在皮肤编辑器里调。
         /// </summary>
-        private void DrawLaneGlow(int column, float x, float w, float judgeY, bool held)
+        private void DrawLaneGlow(int column, float x, float w, float judgeY, bool up, bool held)
         {
             if (!held) return;
 
             var tuning = _game._tuning;
-            float height = judgeY * Mathf.Clamp(tuning.LaneLightHeight, 0.02f, 0.8f);
+            float distance = up ? Mathf.Max(1, Size.Y - judgeY) : judgeY;
+            float height = distance * Mathf.Clamp(tuning.LaneLightHeight, 0.02f, 0.8f);
             if (height < 1) return;
 
             float alpha = Mathf.Clamp(tuning.LaneLightOpacity, 0f, 1f);
@@ -2550,14 +2621,14 @@ public sealed partial class PlayScreen : Screen
                 color = skin is { HasKeyModeConfig: true } ? skin.ColumnLight(column) : ColumnColor(column);
             }
 
-            // 用若干横条拼出向上渐隐的渐变，避免每帧创建 StyleBox
+            // 用若干横条拼出渐隐的渐变，避免每帧创建 StyleBox
             const int bands = 14;
             float bandH = height / bands;
             for (int i = 0; i < bands; i++)
             {
                 float t = i / (float)bands;          // 0 = 靠近判定线
                 float a = alpha * (1f - t) * (1f - t);
-                float y = judgeY - bandH * (i + 1);
+                float y = up ? judgeY + bandH * i : judgeY - bandH * (i + 1);
                 DrawRect(new Rect2(x, y, w, bandH + 0.6f), color with { A = a });
             }
 
@@ -2608,18 +2679,20 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>按键区：有皮肤贴图就画贴图（只横向拉伸，高度保持皮肤比例），否则画内置方块。</summary>
-        private void DrawKeyArea(int column, float x, float w, float judgeY, bool held)
+        private void DrawKeyArea(int column, float x, float w, float judgeY, bool up, bool held)
         {
             var texture = held ? _game._skin?.KeyDown[column] : _game._skin?.KeyUp[column];
             if (texture != null)
             {
                 float height = texture.DisplayHeight * SkinScale();
-                DrawTextureRect(texture.Texture, new Rect2(x, judgeY + 52, w, height), false);
+                float y = up ? Mathf.Max(2, judgeY - 52 - height) : judgeY + 52;
+                DrawTextureRect(texture.Texture, new Rect2(x, y, w, height), false);
                 return;
             }
 
             var color = ColumnColor(column);
-            var box = new Rect2(x + 1, judgeY + 52, w - 2, 34);
+            float boxY = up ? Mathf.Max(2, judgeY - 52 - 34) : judgeY + 52;
+            var box = new Rect2(x + 1, boxY, w - 2, 34);
             DrawRect(box, color with { A = held ? 0.45f : 0.12f });
             // 边框用四条细矩形拼，避免新建 StyleBox
             var edge = color with { A = held ? 1f : 0.4f };
