@@ -174,8 +174,10 @@ public sealed partial class HudDragLayer : Control
                 ApplyMove(cfg, start, dragDelta, scale, scaleX);
                 break;
             case DragMode.ResizeN:
-                cfg.JudgeTextOffset = start.JudgeTextOffset - (float)(dragDelta.Y / scale);
-                cfg.ComboY = start.ComboY + (float)(dragDelta.Y / scale);
+                if (_selected == HudLayout.Element.JudgeText)
+                    cfg.JudgeTextOffset = start.JudgeTextOffset - (float)(dragDelta.Y / scale);
+                if (_selected == HudLayout.Element.Combo)
+                    cfg.ComboY = start.ComboY + (float)(dragDelta.Y / scale);
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarHeight = Math.Max(8, start.ProgressBarHeight - (float)(dragDelta.Y / scale));
                 break;
