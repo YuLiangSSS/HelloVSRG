@@ -562,6 +562,33 @@ public sealed partial class PlayScreen : Screen
         }, 15);
         folderBtn.CustomMinimumSize = new Vector2(0, 44);
         minorRow.AddChild(folderBtn);
+
+        // 回放专用：调整观看速度（不改成绩，只是播放速率）
+        if (IsReplayMode)
+        {
+            var speedRow = new HBoxContainer();
+            speedRow.AddThemeConstantOverride("separation", 6);
+            speedRow.Alignment = BoxContainer.AlignmentMode.Center;
+            inner.AddChild(speedRow);
+
+            speedRow.AddChild(Ui.MakeLabel(Ui.T("replay.speed"), 13, Ui.TextDim));
+
+            foreach (double rate in new[] { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 })
+            {
+                double r = rate;
+                var b = Ui.MakeButton($"{rate:0.##}x", () => SetReplayRate(r), 12);
+                b.CustomMinimumSize = new Vector2(0, 30);
+                speedRow.AddChild(b);
+            }
+        }
+    }
+
+    /// <summary>回放观看速率：只改播放速度与音高，不影响成绩。</summary>
+    private void SetReplayRate(double rate)
+    {
+        _mods.Rate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
+        if (_audio.Stream != null) _audio.PitchScale = (float)_mods.Rate;
+        _toast?.Show($"{Ui.T("replay.speed")}  {_mods.Rate:0.##}x");
     }
 
     /// <summary>暂停界面里的鼠标微调：直接改落速 / 偏移并刷新底部信息。</summary>

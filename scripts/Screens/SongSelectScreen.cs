@@ -571,6 +571,29 @@ public sealed partial class SongSelectScreen : Screen
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(row);
 
+        // 常用速率一键切换
+        var quick = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
+        quick.AddThemeConstantOverride("separation", 6);
+        var quickLabel = Ui.MakeLabel(Ui.T("mods.quickRate"), 13, TextDim);
+        quickLabel.VerticalAlignment = VerticalAlignment.Center;
+        quick.AddChild(quickLabel);
+
+        foreach (double rate in new[] { 0.75, 0.9, 1.0, 1.1, 1.25, 1.5 })
+        {
+            double r = rate;
+            var b = Ui.MakeButton($"{rate:0.##}x", () =>
+            {
+                Settings.SetModRate(r);
+                _mods = Settings.CurrentMods();
+                RefreshModsPanel();
+            }, 12);
+            b.CustomMinimumSize = new Vector2(0, 28);
+            quick.AddChild(b);
+        }
+
+        quick.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(quick);
+
         // 落速快捷调整：选歌时就能调手感，不用进设置页
         var scrollRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
         scrollRow.AddThemeConstantOverride("separation", 10);

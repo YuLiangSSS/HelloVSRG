@@ -28,6 +28,25 @@ public static class Loc
         ["guide.section.library"] = ("曲库与皮肤", "Library & Skin"),
         ["guide.section.libraryOnly"] = ("曲库", "Library"),
         ["guide.section.skin"] = ("皮肤", "Skin"),
+        ["guide.section.mods"] = ("Mod 与练习", "Mods & Practice"),
+        ["guide.section.progress"] = ("收藏、歌单与成就", "Favorites, Playlists & Achievements"),
+        ["guide.section.calibration"] = ("延迟校准", "Offset Calibration"),
+
+        ["guide.mods"] = ("选歌界面右侧的「Mod」面板可以调速率（0.5x~2.0x）、镜像与随机列，也可以用快捷按钮一秒切换常用速率。\n" +
+            "速率会同时改变音乐速度与判定难度，成绩按速率分别记录最佳；镜像与随机只改轨道排列，不改时间轴。",
+            "The Mod panel on the right of Song Select adjusts rate (0.5x–2.0x), mirror and random lanes, with quick buttons for common rates.\n" +
+            "Rate changes both music speed and difficulty — best scores are tracked per rate. Mirror and Random only rearrange lanes, never the timing."),
+
+        ["guide.practice"] = ("点「练习」可以选择段落起点 / 终点并循环练习，适合攻克难点。练习成绩不计入最佳成绩，但会保留历史与回放。",
+            "\"Practice\" lets you pick a start and end point and loop that section — great for hard parts. Practice runs don't count as best, but history and replays are kept."),
+
+        ["guide.progress"] = ("选歌界面点 ☆ 收藏当前歌曲，左侧下拉可以只看收藏 / 未游玩 / 自建歌单。\n" +
+            "「成绩」按钮查看该难度的历史成绩趋势与所有回放；「游玩统计」页展示玩家评级、最佳表现与成就进度。",
+            "Tap ☆ in Song Select to favorite a song; the left dropdown filters by favorites / unplayed / your playlists.\n" +
+            "The \"Scores\" button shows score trends and every replay for that difficulty; Statistics shows your player rating, top plays and achievement progress."),
+
+        ["guide.calibration"] = ("如果总觉得音符偏早或偏晚，打开「设置 → 游玩 → 延迟校准」：跟着节拍器点击，系统会算出平均偏差并写入全局偏移。",
+            "If notes consistently feel early or late, open Settings → Gameplay → Offset Calibration: tap along with the metronome and the game computes your average offset and applies it."),
         ["guide.section.settings"] = ("设置", "Settings"),
         ["guide.section.hotkeys"] = ("当前快捷键", "Current Hotkeys"),
 
@@ -72,10 +91,12 @@ public static class Loc
             "· column background and key light (ColourN, ColourLightN)\n" +
             "Anything the skin doesn't cover falls back to the built-in code-drawn look."),
 
-        ["guide.settings"] = ("设置分四块：显示（分辨率 / 窗口模式 / 语言）、游玩（落速 / 全局偏移）、快捷键、游玩按键。\n" +
+        ["guide.settings"] = ("设置分为显示（分辨率 / 窗口模式 / 帧率 / 语言）、音频（主音量 / 音乐 / 音效 / 打击音）、游玩（落速 / 偏移 / 判定动画 / Pacemaker / 搜索 / 跳段 / 自动回放 / 音乐播放 / 延迟校准）、界面（选歌列表显示与界面缩放）、快捷键与游玩按键。\n" +
             "分辨率会影响实际渲染像素，配置不高的机器可以把分辨率调低、用全屏拉伸来减轻显卡负担。",
-            "Settings has four sections: Display (resolution / window mode / language), Gameplay (scroll speed / global offset), " +
-            "Key Bindings, and Play Keys.\nResolution changes the real render resolution — lower it and stretch to fullscreen if your GPU struggles."),
+            "Settings covers Display (resolution / window mode / frame rate / language), Audio (master / music / sfx / hitsound), " +
+            "Gameplay (scroll speed / offset / judgement popup / pacemaker / search / skipping / autoplay / music / calibration), " +
+            "Interface (song list options and UI scale), plus Key Bindings and Play Keys.\n" +
+            "Resolution changes the real render resolution — lower it and stretch to fullscreen if your GPU struggles."),
 
         ["guide.hotkeyHint"] = ("以上按键都可以在「设置 → 快捷键」里改，改动立即生效。",
             "All of these can be changed under Settings → Key Bindings; changes apply immediately."),
@@ -101,6 +122,10 @@ public static class Loc
         ["help.altWheel"] = ("调整主音量", "Adjust master volume"),
         ["help.updown"] = ("上一首 / 下一首", "Prev / next song"),
         ["help.leftright"] = ("上一个 / 下一个难度", "Prev / next difficulty"),
+        ["help.fav"] = ("收藏 / 取消收藏当前歌曲", "Favorite / unfavorite current song"),
+        ["help.practice"] = ("打开练习模式", "Open practice mode"),
+        ["help.autoplay"] = ("自动回放当前谱面", "Autoplay current chart"),
+        ["help.rate"] = ("速率 −0.05x / +0.05x", "Rate −0.05x / +0.05x"),
         ["help.enter"] = ("开始游戏", "Play"),
         ["help.escBack"] = ("返回上一页", "Back"),
         ["help.retry"] = ("重试本曲", "Retry"),
@@ -675,6 +700,7 @@ public static class Loc
         ["mods.randomNote"] = ("按谱面固定种子打乱轨道，同一张谱每次布局一致。",
             "Shuffles lanes with a per-chart seed, so the layout is the same every time."),
         ["mods.chipNone"] = ("原速", "1.0x"),
+        ["mods.quickRate"] = ("快捷", "Quick"),
 
         // ===== 练习模式 =====
         ["practice.title"] = ("练习模式", "Practice"),
@@ -689,6 +715,7 @@ public static class Loc
         ["practice.note"] = ("练习成绩不计入最佳成绩；可用上方滑块或键盘方向键选择片段。",
             "Practice scores don't count as best; use the sliders or arrow keys to pick a section."),
         ["practice.pickTitle"] = ("选择练习段落", "Choose Practice Section"),
+        ["replay.speed"] = ("观看速度", "Playback speed"),
 
         // ===== 评级 =====
         ["rating.shortTag"] = ("LV {0} · {1}", "LV {0} · {1}"),

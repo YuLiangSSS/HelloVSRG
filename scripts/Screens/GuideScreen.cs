@@ -67,6 +67,19 @@ public sealed partial class GuideScreen : Screen
         Section(body, "guide.section.libraryOnly");
         Paragraph(body, Ui.T("guide.library"));
 
+        // ---- Mod 与练习 ----
+        Section(body, "guide.section.mods");
+        Paragraph(body, Ui.T("guide.mods"));
+        Paragraph(body, Ui.T("guide.practice"));
+
+        // ---- 收藏、歌单与成就 ----
+        Section(body, "guide.section.progress");
+        Paragraph(body, Ui.T("guide.progress"));
+
+        // ---- 延迟校准 ----
+        Section(body, "guide.section.calibration");
+        Paragraph(body, Ui.T("guide.calibration"));
+
         // ---- 皮肤 ----
         Section(body, "guide.section.skin");
         Paragraph(body, Ui.T("guide.skin"));

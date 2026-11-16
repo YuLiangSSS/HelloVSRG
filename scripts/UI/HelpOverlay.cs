@@ -66,6 +66,10 @@ public sealed partial class HelpOverlay : Control
             ("↑ / ↓", Ui.T("help.updown")),
             ("← / →", Ui.T("help.leftright")),
             ("Enter", Ui.T("help.enter")),
+            ("F", Ui.T("help.fav")),
+            ("P", Ui.T("help.practice")),
+            ("A", Ui.T("help.autoplay")),
+            ("[ / ]", Ui.T("help.rate")),
             ("Esc", Ui.T("help.escBack")),
         });
 
