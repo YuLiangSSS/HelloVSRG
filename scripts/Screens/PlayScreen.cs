@@ -710,7 +710,6 @@ public sealed partial class PlayScreen : Screen
             _goTimer -= delta;
             _readyLabel.Text = _goTimer > 0 ? "GO!" : "";
         }
-
         if (_audio.Stream != null && _audio.Playing)
         {
             // 减去输出延迟，让判定对齐「听到的声音」而不是混音器进度
@@ -855,6 +854,86 @@ public sealed partial class PlayScreen : Screen
         _scrollMs = Math.Clamp(_scrollMs + deltaMs, Settings.MinScrollMs, Settings.MaxScrollMs);
         Settings.SetScrollMs(_scrollMs);
         _toast.Show($"{Ui.T("toast.scroll")}  {_scrollMs:0} ms");
+    }
+
+    /// <summary>
+    /// 跳段（前奏 / 休息段）：找出「下一个音符」并在它之前 <see cref="Settings.SkipLeadMs"/> 处落点。
+    /// 只在确实处于一段足够长的空白（前奏或休息段）里才跳，避免随手按下就乱跳。
+    /// </summary>
+    private void TrySkip()
+    {
+        if (_notes.Length == 0) return;
+
+        // 从现在往后，找第一个「还没被判定窗口覆盖」的音符起点。
+        // 允许往回一点点容差（正好在音符跟前时不要误判为空白）。
+        double lead = Settings.SkipLeadMs;
+        double threshold = Settings.RestSkipThresholdSec * 1000.0;
+
+        // 找出 nextNote：第一个 Time >= _songTime 的音符
+        double nextNote = double.PositiveInfinity;
+        foreach (var n in _notes)
+        {
+            if (n.Time >= _songTime - 1e-3) { nextNote = n.Time; break; }
+        }
+        if (double.IsPositiveInfinity(nextNote)) return; // 后面没音符了
+
+        // 计算「当前所在空白」的起点：当前时间之前最近一个音符的结束时间
+        double prevNoteEnd = double.NegativeInfinity;
+        foreach (var n in _notes)
+        {
+            double end = n.IsHold ? n.EndTime : n.Time;
+            if (end <= _songTime + 1e-3 && end > prevNoteEnd) prevNoteEnd = end;
+        }
+
+        // 当前空白的长度：从上一音符结束（或歌曲开头）到 nextNote
+        double gapStart = double.IsNegativeInfinity(prevNoteEnd) ? 0.0 : prevNoteEnd;
+        double gapLen = nextNote - gapStart;
+
+        // 前奏 / 休息段判定：空白够长才允许跳
+        bool isIntro = double.IsNegativeInfinity(prevNoteEnd) && _songTime < nextNote;
+        if (!isIntro && gapLen < threshold) return;
+
+        // 目标：nextNote 之前 lead 毫秒；但不能倒退到当前时间之前
+        double target = nextNote - lead;
+        if (target <= _songTime + 50) return; // 已经离目标很近，避免原地跳
+
+        SkipTo(target);
+        int ts = (int)Math.Round(target / 1000.0);
+        _toast?.Show(Ui.T("toast.skipped"), $"{ts / 60}:{ts % 60:00}");
+    }
+
+    /// <summary>
+    /// 把歌曲时间跳到指定毫秒：seek 音频、清掉空白段里本不该被判定为 MISS 的音符，
+    /// 重建可视区。只用于「跳段」，不影响已结算的分数。
+    /// </summary>
+    private void SkipTo(double targetMs)
+    {
+        targetMs = Math.Max(0, targetMs);
+
+        // 目标之前（含）的音符直接丢弃，不让它们因为时间跳跃被判 MISS：
+        // 把 _nextIndex 推进到第一个 Time >= targetMs 的音符，
+        // 并清空当前可视列表（其中大多落在空白段里）。
+        _visual.Clear();
+        int idx = 0;
+        while (idx < _notes.Length && _notes[idx].Time < targetMs) idx++;
+        _nextIndex = idx;
+
+        _songTime = targetMs;
+
+        // 音频跳转（扣掉输出延迟与偏移，让落地时间与判定一致）
+        if (_audio.Stream != null)
+        {
+            double latency = AudioServer.GetOutputLatency() * 1000.0;
+            float sec = (float)((targetMs + latency + _offsetMs) / 1000.0);
+            sec = Mathf.Max(0, sec);
+            _audio.Seek(sec);
+            if (_started && !_audio.Playing) _audio.Play();
+        }
+
+        // 重置平滑时钟，避免跳转后被「追赶」逻辑慢慢拉回去
+        _audioClockValid = false;
+        _smoothSongTime = targetMs;
+        _goTimer = 0;
     }
 
     /// <summary>
@@ -1472,6 +1551,12 @@ public sealed partial class PlayScreen : Screen
         {
             if (_finished) Game.Instance?.ShowSongSelect();
             else TogglePause();
+            return true;
+        }
+
+        if (MatchesCombo(evt, BindAction.SkipRest))
+        {
+            if (!_finished && !_paused && !IsReplayMode) TrySkip();
             return true;
         }
 

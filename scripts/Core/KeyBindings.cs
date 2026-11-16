@@ -86,6 +86,9 @@ public enum BindAction
 
     /// <summary>重新加载皮肤（与 osu 一致，默认 Ctrl+Alt+Shift+S）。</summary>
     ReloadSkin,
+
+    /// <summary>跳过休息段 / 前奏（跳到下一个音符前）。</summary>
+    SkipRest,
 }
 
 /// <summary>
@@ -109,6 +112,7 @@ public static class KeyBindings
         BindAction.OffsetIncrease,
         BindAction.Pause,
         BindAction.Retry,
+        BindAction.SkipRest,
         BindAction.ReloadSkin,
     };
 
@@ -120,6 +124,8 @@ public static class KeyBindings
         [BindAction.OffsetIncrease] = new(Key.F6),
         [BindAction.Pause] = new(Key.Escape),
         [BindAction.Retry] = new(Key.R),
+        // 默认 Enter 跳过休息段 / 前奏
+        [BindAction.SkipRest] = new(Key.Enter),
         // 与 osu 一致：Ctrl+Alt+Shift+S 重载皮肤
         [BindAction.ReloadSkin] = new(Key.S,
             KeyModifierMask.MaskCtrl | KeyModifierMask.MaskAlt | KeyModifierMask.MaskShift),
@@ -191,6 +197,7 @@ public static class KeyBindings
         BindAction.OffsetIncrease => "bind.offsetIncrease",
         BindAction.Pause => "bind.pause",
         BindAction.Retry => "bind.retry",
+        BindAction.SkipRest => "bind.skipRest",
         BindAction.ReloadSkin => "bind.reloadSkin",
         _ => "bind.unknown",
     };

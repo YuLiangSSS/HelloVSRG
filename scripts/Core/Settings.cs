@@ -72,6 +72,49 @@ public static class Settings
     /// <summary>搜索延迟秒数（0~1，0.01 精度）。</summary>
     private static double _searchDelaySeconds = 0.25;
 
+    // ---------- 选歌列表显示 ----------
+
+    /// <summary>列表项高度档位：窄 / 中 / 宽（宽档以后可放更多信息）。</summary>
+    public enum SongRowHeight
+    {
+        Narrow = 0,
+        Medium = 1,
+        Wide = 2,
+    }
+
+    /// <summary>歌曲列表是否显示艺术家。</summary>
+    private static bool _listShowArtist = true;
+
+    /// <summary>歌曲列表是否显示时长。</summary>
+    private static bool _listShowDuration = true;
+
+    /// <summary>歌曲列表是否显示键数（如 [4K] 或 [5K, 8K]）。</summary>
+    private static bool _listShowKeys = true;
+
+    /// <summary>歌曲列表项高度档位。</summary>
+    private static SongRowHeight _listRowHeight = SongRowHeight.Medium;
+
+    public static bool ListShowArtist => _listShowArtist;
+    public static bool ListShowDuration => _listShowDuration;
+    public static bool ListShowKeys => _listShowKeys;
+    public static SongRowHeight ListRowHeight => _listRowHeight;
+
+    // ---------- 跳段（前奏 / 休息段） ----------
+
+    /// <summary>休息段判定阈值（秒）：相邻音符间隔超过它就算一段休息。</summary>
+    private static double _restSkipThresholdSec = 5.0;
+
+    /// <summary>跳过时提前量（毫秒）：跳到目标段第一个音符之前这么多，给玩家反应时间。</summary>
+    private static double _skipLeadMs = 1000.0;
+
+    public static double RestSkipThresholdSec => _restSkipThresholdSec;
+    public static double SkipLeadMs => _skipLeadMs;
+
+    public const double MinRestSkipThreshold = 1.0;
+    public const double MaxRestSkipThreshold = 30.0;
+    public const double MinSkipLeadMs = 0.0;
+    public const double MaxSkipLeadMs = 5000.0;
+
     /// <summary>游玩中按偏移快捷键时，是否同时改全局偏移。</summary>
     private static bool _offsetAffectsGlobal;
 
@@ -268,6 +311,17 @@ public static class Settings
         _searchDelayEnabled = (bool)config.GetValue(Section, "search_delay_enabled", true);
         _searchDelaySeconds = Math.Clamp((double)config.GetValue(Section, "search_delay_seconds", 0.25), 0, 1);
 
+        _listShowArtist = (bool)config.GetValue(Section, "list_show_artist", true);
+        _listShowDuration = (bool)config.GetValue(Section, "list_show_duration", true);
+        _listShowKeys = (bool)config.GetValue(Section, "list_show_keys", true);
+        int rowH = (int)config.GetValue(Section, "list_row_height", (int)SongRowHeight.Medium);
+        _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
+
+        _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
+            MinRestSkipThreshold, MaxRestSkipThreshold);
+        _skipLeadMs = Math.Clamp((double)config.GetValue(Section, "skip_lead_ms", 1000.0),
+            MinSkipLeadMs, MaxSkipLeadMs);
+
         int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
         _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
         _frameLimit = Math.Clamp((int)config.GetValue(Section, "frame_limit", 165), 30, 480);
@@ -337,6 +391,12 @@ public static class Settings
         _escQuitsOnMainMenu = true;
         _searchDelayEnabled = true;
         _searchDelaySeconds = 0.25;
+        _listShowArtist = true;
+        _listShowDuration = true;
+        _listShowKeys = true;
+        _listRowHeight = SongRowHeight.Medium;
+        _restSkipThresholdSec = 5.0;
+        _skipLeadMs = 1000.0;
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;
@@ -372,6 +432,12 @@ public static class Settings
         config.SetValue(Section, "esc_quits_main_menu", _escQuitsOnMainMenu);
         config.SetValue(Section, "search_delay_enabled", _searchDelayEnabled);
         config.SetValue(Section, "search_delay_seconds", _searchDelaySeconds);
+        config.SetValue(Section, "list_show_artist", _listShowArtist);
+        config.SetValue(Section, "list_show_duration", _listShowDuration);
+        config.SetValue(Section, "list_show_keys", _listShowKeys);
+        config.SetValue(Section, "list_row_height", (int)_listRowHeight);
+        config.SetValue(Section, "rest_skip_threshold_sec", _restSkipThresholdSec);
+        config.SetValue(Section, "skip_lead_ms", _skipLeadMs);
         config.SetValue(Section, "frame_mode", (int)_frameMode);
         config.SetValue(Section, "frame_limit", _frameLimit);
         config.SetValue(Section, "frame_limit_initialized", _frameLimitInitialized);
@@ -524,6 +590,29 @@ public static class Settings
     public static void SetAutoplayFromPreview(bool enabled)
     {
         _autoplayFromPreview = enabled;
+        MarkModified();
+        Save();
+    }
+
+    // ---------- 选歌列表显示 ----------
+
+    public static void SetListShowArtist(bool on) { _listShowArtist = on; MarkModified(); Save(); }
+    public static void SetListShowDuration(bool on) { _listShowDuration = on; MarkModified(); Save(); }
+    public static void SetListShowKeys(bool on) { _listShowKeys = on; MarkModified(); Save(); }
+    public static void SetListRowHeight(SongRowHeight h) { _listRowHeight = h; MarkModified(); Save(); }
+
+    // ---------- 跳段 ----------
+
+    public static void SetRestSkipThresholdSec(double sec)
+    {
+        _restSkipThresholdSec = Math.Clamp(sec, MinRestSkipThreshold, MaxRestSkipThreshold);
+        MarkModified();
+        Save();
+    }
+
+    public static void SetSkipLeadMs(double ms)
+    {
+        _skipLeadMs = Math.Clamp(ms, MinSkipLeadMs, MaxSkipLeadMs);
         MarkModified();
         Save();
     }

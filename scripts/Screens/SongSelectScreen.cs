@@ -101,7 +101,7 @@ public sealed partial class SongSelectScreen : Screen
             var chart = _song.Charts[i];
             var rec = ScoreStore.Best(chart.ChartPath);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
-            _chartList.SetItemText(i, $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}{suffix}");
+            _chartList.SetItemText(i, ChartLine(chart) + suffix);
         }
         if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
     }
@@ -176,6 +176,7 @@ public sealed partial class SongSelectScreen : Screen
         var wrapped = ListFactory.Wrap(_songList);
         Ui.Fill(wrapped);
         listHolder.AddChild(wrapped);
+        ApplyListRowHeight();
 
         // 加载中提示（筛选计算中显示，避免用户以为卡死）
         _loadingLabel = Ui.MakeLabel(Ui.T("select.loading"), 18, Ui.Accent);
@@ -615,6 +616,89 @@ public sealed partial class SongSelectScreen : Screen
     private static string SongLine(SongSet song)
         => string.IsNullOrEmpty(song.Artist) ? song.Title : $"{song.Artist} - {song.Title}";
 
+    /// <summary>按设置拼出一条列表项文字：键数 / 曲名 / 艺术家 / 时长（后两者可关）。</summary>
+    private static string BuildSongLine(SongSet song)
+    {
+        var parts = new List<string>(4);
+
+        if (Settings.ListShowKeys)
+        {
+            string keys = KeyTagText(song);
+            if (keys.Length > 0) parts.Add(keys);
+        }
+
+        // 曲名始终显示
+        parts.Add(song.Title);
+
+        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.Artist))
+            parts.Add(song.Artist);
+
+        if (Settings.ListShowDuration)
+        {
+            double len = SongDurationSec(song);
+            if (len > 0) parts.Add(TimeText(len));
+        }
+
+        return string.Join("  ·  ", parts);
+    }
+
+    /// <summary>键数标签：单个 "[4K]"，多个 "[5K, 8K]"；无难度返回空串。</summary>
+    private static string KeyTagText(SongSet song)
+    {
+        if (song.Charts.Count == 0) return "";
+        var modes = new SortedSet<int>();
+        foreach (var c in song.Charts) modes.Add(c.KeyCount);
+        if (modes.Count == 0) return "";
+        var list = new List<string>(modes.Count);
+        foreach (var k in modes) list.Add($"{k}K");
+        return list.Count == 1 ? $"[{list[0]}]" : $"[{string.Join(", ", list)}]";
+    }
+
+    /// <summary>取歌曲时长（秒），未知返回 0。</summary>
+    private static double SongDurationSec(SongSet song)
+    {
+        foreach (var c in song.Charts) if (c.AudioLength > 0) return c.AudioLength;
+        return 0;
+    }
+
+    private static string TimeText(double seconds)
+    {
+        int s = (int)Math.Round(seconds);
+        return $"{s / 60}:{s % 60:00}";
+    }
+
+    /// <summary>难度行文字：键数 + 难度名 + OD +（有时长时）时长。</summary>
+    private static string ChartLine(ChartInfo chart)
+    {
+        string text = $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}";
+        if (chart.AudioLength > 0) text += $"   {TimeText(chart.AudioLength)}";
+        return text;
+    }
+
+    /// <summary>把 ItemList 的行高按设置档位应用。</summary>
+    private void ApplyListRowHeight()
+    {
+        if (_songList == null) return;
+        int rowPx = Settings.ListRowHeight switch
+        {
+            Settings.SongRowHeight.Narrow => 30,
+            Settings.SongRowHeight.Wide => 58,
+            _ => 42,
+        };
+        int iconPx = Math.Min(18, rowPx - 4);
+        _songList.FixedIconSize = new Vector2I(iconPx, iconPx);
+        _songList.AddThemeConstantOverride("v_separation", Math.Max(2, rowPx - 30));
+        _songList.AddThemeConstantOverride("line_separation", 0);
+        // 用主题字号随行高变化，让「宽」行看起来更充实（以后宽行可塞更多信息）
+        int fontSize = Settings.ListRowHeight switch
+        {
+            Settings.SongRowHeight.Narrow => 15,
+            Settings.SongRowHeight.Wide => 21,
+            _ => 18,
+        };
+        _songList.AddThemeFontSizeOverride("font_size", fontSize);
+    }
+
     /// <summary>标题栏里的皮肤下拉框：列出默认皮肤与 Skin 下所有 osk 皮肤。</summary>
     private Control MakeSkinPicker()
     {
@@ -799,7 +883,7 @@ public sealed partial class SongSelectScreen : Screen
             if (header.Length > 0) _songList.AddItem($"— {header} ({list.Count}) —");
             foreach (var song in list)
             {
-                _songList.AddItem(SongLine(song));
+                _songList.AddItem(BuildSongLine(song));
                 _visible.Add(song);
             }
         }
@@ -884,7 +968,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             var rec = ScoreStore.Best(chart.ChartPath);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
-            _chartList.AddItem($"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}{suffix}");
+            _chartList.AddItem(ChartLine(chart) + suffix);
         }
         if (_song.Charts.Count > 0) _chartList.Select(0);
 

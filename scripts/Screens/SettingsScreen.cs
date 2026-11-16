@@ -27,6 +27,7 @@ public sealed partial class SettingsScreen : Screen
         Display,
         Audio,
         Gameplay,
+        Interface,
         Keys,
         Lanes,
     }
@@ -81,6 +82,7 @@ public sealed partial class SettingsScreen : Screen
         AddNav(nav, Section.Display, "settings.display");
         AddNav(nav, Section.Audio, "settings.audio");
         AddNav(nav, Section.Gameplay, "settings.gameplay");
+        AddNav(nav, Section.Interface, "settings.interface");
         AddNav(nav, Section.Keys, "settings.keys");
         AddNav(nav, Section.Lanes, "settings.lanes");
 
@@ -148,6 +150,9 @@ public sealed partial class SettingsScreen : Screen
                 break;
             case Section.Gameplay:
                 _content.AddChild(MakeGameplayPanel());
+                break;
+            case Section.Interface:
+                _content.AddChild(MakeInterfacePanel());
                 break;
             case Section.Keys:
                 _content.AddChild(MakeKeysPanel());
@@ -640,10 +645,143 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // ---- 跳段（前奏 / 休息段） ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.skipSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        // 休息段阈值（秒）
+        var restRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+        restRow.AddThemeConstantOverride("separation", 12);
+        var restLabel = Ui.MakeLabel(Ui.T("settings.restSkipThreshold"), 19, Ui.Text);
+        restLabel.CustomMinimumSize = new Vector2(200, 0);
+        restLabel.VerticalAlignment = VerticalAlignment.Center;
+        restRow.AddChild(restLabel);
+
+        var restBar = new ValueSlider
+        {
+            MinValue = Settings.MinRestSkipThreshold,
+            MaxValue = Settings.MaxRestSkipThreshold,
+            Step = 1,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        restBar.SetValueSilent(Settings.RestSkipThresholdSec);
+        restRow.AddChild(restBar);
+
+        var restVal = Ui.MakeLabel($"{Settings.RestSkipThresholdSec:0} s", 19, Accent);
+        restVal.CustomMinimumSize = new Vector2(80, 0);
+        restVal.VerticalAlignment = VerticalAlignment.Center;
+        restRow.AddChild(restVal);
+        restRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(restRow);
+
+        // 提前量（毫秒）
+        var leadRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+        leadRow.AddThemeConstantOverride("separation", 12);
+        var leadLabel = Ui.MakeLabel(Ui.T("settings.skipLead"), 19, Ui.Text);
+        leadLabel.CustomMinimumSize = new Vector2(200, 0);
+        leadLabel.VerticalAlignment = VerticalAlignment.Center;
+        leadRow.AddChild(leadLabel);
+
+        var leadBar = new ValueSlider
+        {
+            MinValue = Settings.MinSkipLeadMs,
+            MaxValue = Settings.MaxSkipLeadMs,
+            Step = 50,
+            CustomMinimumSize = new Vector2(300, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        leadBar.SetValueSilent(Settings.SkipLeadMs);
+        leadRow.AddChild(leadBar);
+
+        var leadVal = Ui.MakeLabel($"{Settings.SkipLeadMs:0} ms", 19, Accent);
+        leadVal.CustomMinimumSize = new Vector2(90, 0);
+        leadVal.VerticalAlignment = VerticalAlignment.Center;
+        leadRow.AddChild(leadVal);
+        leadRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(leadRow);
+
+        // 说明（含当前快捷键）
+        string skipKey = KeyBindings.KeyName(KeyBindings.Get(BindAction.SkipRest));
+        var skipNote = Ui.MakeLabel(Ui.T("settings.skipNote",
+            $"{Settings.RestSkipThresholdSec:0}",
+            skipKey, $"{Settings.SkipLeadMs / 1000.0:0.#}"), 14, TextDim);
+        skipNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(skipNote);
+
+        restBar.ValueChanged += v =>
+        {
+            Settings.SetRestSkipThresholdSec(v);
+            restVal.Text = $"{v:0} s";
+            skipNote.Text = Ui.T("settings.skipNote", $"{v:0}", skipKey, $"{Settings.SkipLeadMs / 1000.0:0.#}");
+        };
+        leadBar.ValueChanged += v =>
+        {
+            Settings.SetSkipLeadMs(v);
+            leadVal.Text = $"{v:0} ms";
+            skipNote.Text = Ui.T("settings.skipNote", $"{Settings.RestSkipThresholdSec:0}", skipKey, $"{v / 1000.0:0.#}");
+        };
+
+        box.AddChild(Ui.Spacer(10));
+
         // 长条判定机制已移到「判定集」里（每个判定集各有一份），这里只给入口提示
         var holdNote = Ui.MakeLabel(Ui.T("settings.holdMovedNote"), 14, TextDim);
         holdNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(holdNote);
+
+        return panel;
+    }
+
+    // ---------- 界面 ----------
+
+    private PanelContainer MakeInterfacePanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.listSection"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.listNote"), 14, TextDim));
+        box.AddChild(Ui.Spacer(4));
+
+        // 显示艺术家
+        var artistToggle = new CheckBox
+        {
+            Text = Ui.T("settings.listShowArtist"),
+            ButtonPressed = Settings.ListShowArtist,
+        };
+        artistToggle.Toggled += on => Settings.SetListShowArtist(on);
+        box.AddChild(artistToggle);
+
+        // 显示时长
+        var durToggle = new CheckBox
+        {
+            Text = Ui.T("settings.listShowDuration"),
+            ButtonPressed = Settings.ListShowDuration,
+        };
+        durToggle.Toggled += on => Settings.SetListShowDuration(on);
+        box.AddChild(durToggle);
+
+        // 显示键数
+        var keyToggle = new CheckBox
+        {
+            Text = Ui.T("settings.listShowKeys"),
+            ButtonPressed = Settings.ListShowKeys,
+        };
+        keyToggle.Toggled += on => Settings.SetListShowKeys(on);
+        box.AddChild(keyToggle);
+
+        box.AddChild(Ui.Spacer(6));
+
+        // 行高：窄 / 中 / 宽
+        var heightOption = Ui.MakeOption();
+        Ui.FillOption(heightOption,
+            Ui.T("settings.listRowNarrow"),
+            Ui.T("settings.listRowMedium"),
+            Ui.T("settings.listRowWide"));
+        heightOption.Selected = (int)Settings.ListRowHeight;
+        heightOption.ItemSelected += index =>
+            Settings.SetListRowHeight((Settings.SongRowHeight)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.listRowHeight"), heightOption));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.listApplyNote"), 13, TextDim));
 
         return panel;
     }

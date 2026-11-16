@@ -416,6 +416,7 @@ public static class Loc
         ["bind.offsetIncrease"] = ("偏移：增大", "Offset: Increase"),
         ["bind.pause"] = ("暂停 / 继续", "Pause / Resume"),
         ["bind.retry"] = ("重试", "Retry"),
+        ["bind.skipRest"] = ("跳过休息段 / 前奏", "Skip Rest / Intro"),
         ["bind.reloadSkin"] = ("重新加载皮肤", "Reload Skin"),
         ["bind.waiting"] = ("按下按键…", "Press a key…"),
         ["bind.conflict"] = ("该键已被「{0}」占用", "Already used by \"{0}\""),
@@ -430,6 +431,29 @@ public static class Loc
         ["toast.offsetBoth"] = ("谱面偏移（并调整全局）", "Chart Offset (+ Global)"),
         ["toast.vsyncFallback"] = ("垂直同步异常，已切换为「无限制」", "V-Sync was unstable — switched to Unlimited"),
         ["toast.skinReloaded"] = ("皮肤已重新加载", "Skin reloaded"),
+        ["toast.skipped"] = ("已跳过", "Skipped"),
+
+        // 选歌列表显示
+        ["settings.listSection"] = ("选歌列表", "Song List"),
+        ["settings.interface"] = ("界面", "Interface"),
+        ["settings.listApplyNote"] = ("改动会在下次进入选歌界面时生效。", "Changes apply the next time you open Song Select."),
+        ["settings.listShowArtist"] = ("显示艺术家", "Show artist"),
+        ["settings.listShowDuration"] = ("显示歌曲时长", "Show duration"),
+        ["settings.listShowKeys"] = ("显示键数（如 [4K] / [5K, 8K]）", "Show key modes (e.g. [4K] / [5K, 8K])"),
+        ["settings.listRowHeight"] = ("列表行高", "Row Height"),
+        ["settings.listRowNarrow"] = ("窄", "Narrow"),
+        ["settings.listRowMedium"] = ("中", "Medium"),
+        ["settings.listRowWide"] = ("宽", "Wide"),
+        ["settings.listNote"] = ("曲名始终显示；关掉艺术家后只显示曲名。宽行以后可用于显示更多信息。",
+            "The title is always shown; turn off artist to show only the title. Wide rows leave room for more info later."),
+
+        // 跳段
+        ["settings.skipSection"] = ("跳段（前奏 / 休息段）", "Skipping (Intro / Rest)"),
+        ["settings.restSkipThreshold"] = ("休息段阈值", "Rest Threshold"),
+        ["settings.skipLead"] = ("跳过提前量", "Skip Lead"),
+        ["settings.skipNote"] = ("谱面前方空白（前奏）或连续 {0} 秒以上没有音符的休息段，可按快捷键（默认 {1}）跳过，跳到下一个音符前 {2} 秒。",
+            "Press the hotkey (default {1}) to skip a long empty intro, or a rest gap longer than {0}s, landing {2}s before the next note."),
+
 
         // 曲库（原导入页）
         ["library.title"] = ("曲库", "Library"),
