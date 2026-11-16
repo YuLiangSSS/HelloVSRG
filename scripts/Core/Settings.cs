@@ -102,6 +102,50 @@ public static class Settings
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
 
+    // ---------- 选歌界面记住的 Mod ----------
+
+    /// <summary>上次选择的速率。</summary>
+    private static double _modRate = 1.0;
+
+    /// <summary>上次是否开启镜像。</summary>
+    private static bool _modMirror;
+
+    /// <summary>上次是否开启随机列。</summary>
+    private static bool _modRandom;
+
+    public static double ModRate => _modRate;
+    public static bool ModMirror => _modMirror;
+    public static bool ModRandom => _modRandom;
+
+    /// <summary>当前记住的 mod 组合（不含 Autoplay）。</summary>
+    public static GameMods CurrentMods() => new()
+    {
+        Rate = _modRate,
+        Mirror = _modMirror,
+        Random = _modRandom,
+    };
+
+    public static void SetModRate(double rate)
+    {
+        _modRate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
+        MarkModified();
+        Save();
+    }
+
+    public static void SetModMirror(bool on)
+    {
+        _modMirror = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetModRandom(bool on)
+    {
+        _modRandom = on;
+        MarkModified();
+        Save();
+    }
+
     /// <summary>可选的界面缩放档位（给设置页下拉用）。</summary>
     public static readonly float[] UiScales = { 0.85f, 1.0f, 1.15f, 1.25f, 1.5f };
 
@@ -335,6 +379,10 @@ public static class Settings
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
 
+        _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
+        _modMirror = (bool)config.GetValue(Section, "mod_mirror", false);
+        _modRandom = (bool)config.GetValue(Section, "mod_random", false);
+
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
         _skipLeadMs = Math.Clamp((double)config.GetValue(Section, "skip_lead_ms", 1000.0),
@@ -414,6 +462,9 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
+        _modRate = 1.0;
+        _modMirror = false;
+        _modRandom = false;
         _restSkipThresholdSec = 5.0;
         _skipLeadMs = 1000.0;
         _frameMode = FrameMode.Limited;
@@ -456,6 +507,9 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
+        config.SetValue(Section, "mod_rate", _modRate);
+        config.SetValue(Section, "mod_mirror", _modMirror);
+        config.SetValue(Section, "mod_random", _modRandom);
         config.SetValue(Section, "rest_skip_threshold_sec", _restSkipThresholdSec);
         config.SetValue(Section, "skip_lead_ms", _skipLeadMs);
         config.SetValue(Section, "frame_mode", (int)_frameMode);

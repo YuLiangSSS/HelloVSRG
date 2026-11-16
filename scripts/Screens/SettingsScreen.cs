@@ -468,6 +468,19 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.offsetTargetNote"), 15, TextDim));
 
+        // 延迟校准入口
+        var calibRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
+        calibRow.AddThemeConstantOverride("separation", 14);
+        var calibBtn = Ui.MakeButton(Ui.T("calib.title"), () => Game.Instance?.ShowCalibration(), 16);
+        calibBtn.CustomMinimumSize = new Vector2(220, 44);
+        calibRow.AddChild(calibBtn);
+        var calibNote = Ui.MakeLabel(Ui.T("calib.desc").Replace("\n", " "), 13, TextDim);
+        calibNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        calibNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        calibNote.VerticalAlignment = VerticalAlignment.Center;
+        calibRow.AddChild(calibNote);
+        box.AddChild(calibRow);
+
         box.AddChild(Ui.Spacer(8));
 
         // 判定文字 pop 动画开关

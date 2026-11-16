@@ -49,6 +49,21 @@ public sealed partial class PlayScreen : Screen
     /// <summary>当前生效的判定集。</summary>
     private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
 
+    /// <summary>本局 Mod（速率 / 镜像 / 随机 / 自动）。</summary>
+    private GameMods _mods = new();
+
+    /// <summary>本局练习模式参数。</summary>
+    private PracticeSettings _practice = new();
+
+    /// <summary>打击误差直方图（41 桶，-200~+200ms，每桶 10ms）。</summary>
+    private readonly int[] _hitHistogram = new int[41];
+
+    /// <summary>准确率 / 连击随时间采样（用于结算曲线）。</summary>
+    private readonly List<double> _accSamples = new();
+    private readonly List<double> _comboSamples = new();
+    private double _curveSampleTimer;
+    private double _curveTotalMs;
+
     /// <summary>当前长条判定机制。</summary>
     private HoldMechanics _mechanics = new();
 
@@ -161,11 +176,16 @@ public sealed partial class PlayScreen : Screen
         public double ReboundAt;
     }
 
-    public void Setup(ChartInfo chart, Autoplay? autoplay = null)
+    public void Setup(ChartInfo chart, Autoplay? autoplay = null, GameMods? mods = null,
+        PracticeSettings? practice = null)
     {
         _chart = chart;
-        _notes = chart.Notes;
         _keyCount = Mathf.Clamp(chart.KeyCount, 1, 18);
+
+        // Mod 在解析音符后统一应用（镜像/随机只改列，不改时间）
+        _mods = (mods ?? new GameMods()).Clone();
+        _practice = (practice ?? new PracticeSettings()).Clone();
+        _notes = _mods.Apply(chart.Notes, _keyCount, chart.ChartPath);
 
         // 轨道按键来自设置页，可按键数自行绑定
         _keys = KeyBindings.GetLanes(_keyCount);
@@ -197,7 +217,10 @@ public sealed partial class PlayScreen : Screen
     /// </summary>
     public void SetupReplay(ChartInfo chart, ReplayData replay)
     {
-        Setup(chart);
+        // 回放时按当时的 mod 还原列映射，否则镜像/随机局会完全对不上
+        var mods = GameMods.FromStorage(replay.ModsLabel);
+        mods.Autoplay = false;
+        Setup(chart, null, mods);
         _replay = replay;
 
         // 用回放里的落速/偏移/判定集还原当时的手感
@@ -267,19 +290,37 @@ public sealed partial class PlayScreen : Screen
 
         var stream = ChartLibrary.LoadAudio(_chart.AudioPath);
         if (stream == null) GD.PushWarning($"音频缺失，静音游玩：{_chart.AudioPath}");
-        else _audio.Stream = stream;
+        else
+        {
+            _audio.Stream = stream;
+            // 速率 mod：音高与速度一起变（和 osu 的 DT/HT 一致）
+            _audio.PitchScale = (float)Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+        }
 
         // 准备阶段：给第一个音符留出下落时间
         _startDelay = _scrollMs * 0.9;
         _songTime = -_startDelay;
         _started = false;
 
+        // 练习模式：直接从段落起点开始，不要从头播放
+        if (_practice.Enabled)
+        {
+            _songTime = Math.Max(0, _practice.StartMs);
+            _started = true;
+            _startDelay = 0;
+            if (_audio.Stream != null)
+            {
+                _audio.Seek((float)(_songTime / 1000.0));
+                _audio.Play();
+            }
+        }
+
         ComputeLastNoteTime();
         UpdateHud();
         _readyLabel.Text = Ui.T("play.ready");
 
-        // 回放模式不需要「准备…」：直接隐藏，避免底部出现多余的白字
-        if (IsReplayMode) _readyLabel.Visible = false;
+        // 回放 / 练习不需要「准备…」：直接隐藏，避免底部出现多余的白字
+        if (IsReplayMode || _practice.Enabled) _readyLabel.Visible = false;
 
         // 回放进度条：自动回放 / 变节拍回放都出现，放到最下方，可点击/拖动跳转
         if (IsReplayMode) BuildSeekBar();
@@ -363,6 +404,18 @@ public sealed partial class PlayScreen : Screen
         title.AutowrapMode = TextServer.AutowrapMode.Off;
         topLeft.AddChild(title);
 
+        // Mod / 练习 标签：让玩家随时确认当前处于什么模式
+        var tags = new List<string>(2);
+        string modLabel = _mods.ShortLabel();
+        if (modLabel.Length > 0) tags.Add(modLabel);
+        string practiceLabel = _practice.ShortLabel();
+        if (practiceLabel.Length > 0) tags.Add(practiceLabel);
+        if (tags.Count > 0)
+        {
+            var tagLabel = Ui.MakeLabel(string.Join("   ", tags), 15, Ui.Pink);
+            topLeft.AddChild(tagLabel);
+        }
+
         var topRight = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         topRight.SetAnchorsPreset(LayoutPreset.TopRight);
         topRight.Position = new Vector2(-360, 24);
@@ -378,7 +431,7 @@ public sealed partial class PlayScreen : Screen
         topRight.AddChild(od);
 
         // 本谱最佳成绩：游玩中偷偷盯着自己最好的一局，有对比更有动力
-        var best = ScoreStore.Best(_chart.ChartPath);
+        var best = ScoreStore.Best(_chart.ChartPath, _mods.Rate);
         _bestHudLabel = Ui.MakeLabel(
             best == null ? "" : Ui.T("play.bestScore", $"{best.Score:0000000}"), 15,
             best == null ? TextDim : Accent);
@@ -670,7 +723,8 @@ public sealed partial class PlayScreen : Screen
             // 回放模式：时间由 Autoplay 驱动，判定由 Autoplay 按判定集计算
             if (!_seekDragging)
             {
-                _autoplay.Advance(delta);
+                // 速率 mod 下回放时间也按 rate 推进
+                _autoplay.Advance(delta * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate));
                 _songTime = _autoplay.Time;
                 SyncAudioToAutoplay();
                 UpdateAutoplayVisual();
@@ -697,6 +751,7 @@ public sealed partial class PlayScreen : Screen
         UpdateNotes(delta);
         UpdateJudgeLabel(delta);
         UpdateHud();
+        SampleCurves(delta);
 
         // 变节拍回放：按历史输入时序喂入（须在 UpdateNotes 之后，保证判定落点一致）
         if (_replay != null)
@@ -707,6 +762,25 @@ public sealed partial class PlayScreen : Screen
 
         _area.QueueRedraw();
         UpdateProgressBar();
+
+        // 练习模式：到达段落终点后循环或结算
+        if (_practice.Enabled && _started && !_finished)
+        {
+            double end = _practice.EndMs > 0 ? _practice.EndMs : _lastNoteTime + 1600;
+            if (_songTime >= end)
+            {
+                if (_practice.Loop)
+                {
+                    RestartPracticeSegment();
+                    return;
+                }
+                if (_practice.EndMs > 0)
+                {
+                    Finish();
+                    return;
+                }
+            }
+        }
 
         // 垂直同步在某些机器上会掉到个位数帧率，检测到就自动降级并提示
         _vsyncCheckTimer += delta;
@@ -864,8 +938,9 @@ public sealed partial class PlayScreen : Screen
 
         _audioClockRaw = raw;
 
-        // 时间轴自身匀速推进（这是画面的主要驱动，保证逐帧均匀）
-        double advance = frameMs;
+        // 时间轴自身匀速推进（这是画面的主要驱动，保证逐帧均匀）。
+        // 速率 mod 下音频时间比真实时间快，这里按 rate 换算，避免持续追赶。
+        double advance = frameMs * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
 
         // 与音频位置的偏差：正值表示画面落后了，需要多推进一点追上
         double error = raw - (_smoothSongTime + advance);
@@ -883,7 +958,7 @@ public sealed partial class PlayScreen : Screen
         double correction = error * Math.Min(1.0, CorrectionRate * delta);
 
         // 再限制单帧总量，避免视觉上突然加速
-        double maxStep = frameMs * MaxRate;
+        double maxStep = frameMs * MaxRate * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
         double step = advance + correction;
         if (step > maxStep) step = maxStep;
         if (step < 0) step = 0;
@@ -1377,6 +1452,26 @@ public sealed partial class PlayScreen : Screen
     {
         _hitErrors.Add((offset, judge));
         if (_hitErrors.Count > 512) _hitErrors.RemoveAt(0);
+
+        // 直方图：-200 ~ +200ms，每桶 10ms，共 41 桶
+        int bucket = (int)Math.Round((offset + 200.0) / 10.0);
+        bucket = Math.Clamp(bucket, 0, _hitHistogram.Length - 1);
+        _hitHistogram[bucket]++;
+    }
+
+    /// <summary>按固定间隔采样准确率/连击，供结算页画曲线。</summary>
+    private void SampleCurves(double delta)
+    {
+        if (!_started || _finished) return;
+
+        _curveSampleTimer += delta;
+        if (_curveSampleTimer < 0.4) return;
+        _curveSampleTimer = 0;
+
+        if (_accSamples.Count > 900) return;
+        _accSamples.Add(_accuracyCount == 0 ? 1.0 : _accuracySum / _accuracyCount);
+        _comboSamples.Add(_combo);
+        _curveTotalMs = Math.Max(_curveTotalMs, _songTime);
     }
 
     private void UpdateJudgeLabel(double delta)
@@ -1707,6 +1802,39 @@ public sealed partial class PlayScreen : Screen
         if (_audio.Stream != null && _started) _audio.StreamPaused = false;
     }
 
+    /// <summary>练习循环：回到段落起点并清空本段成绩状态。</summary>
+    private void RestartPracticeSegment()
+    {
+        Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
+        Array.Clear(_hitHistogram, 0, _hitHistogram.Length);
+        _score = 0;
+        _combo = 0;
+        _maxCombo = 0;
+        _accuracySum = 0;
+        _accuracyCount = 0;
+        _visual.Clear();
+        _nextIndex = 0;
+        Array.Clear(_keyHeld, 0, _keyHeld.Length);
+        _accSamples.Clear();
+        _comboSamples.Clear();
+        _curveSampleTimer = 0;
+        _judgeTimer = 0;
+        _lastJudgeIndex = -1;
+
+        _songTime = Math.Max(0, _practice.StartMs);
+        _smoothSongTime = _songTime;
+        _audioClockValid = false;
+
+        if (_audio.Stream != null)
+        {
+            _audio.Seek((float)(_songTime / 1000.0));
+            if (!_audio.Playing) _audio.Play();
+        }
+
+        UpdateNotes(0);
+        _toast?.Show(Ui.T("practice.looped"));
+    }
+
     private void Finish()
     {
         _finished = true;
@@ -1731,6 +1859,15 @@ public sealed partial class PlayScreen : Screen
             Autoplay = _autoplay != null,
             JudgeSetId = _judgeSet.Id,
             JudgeCounts = (int[])_judgeCounts.Clone(),
+            Rate = _mods.Rate,
+            Mirrored = _mods.Mirror,
+            Randomized = _mods.Random,
+            Practice = _practice.Enabled,
+            ChartLevel = ChartRating.For(_chart).Level,
+            HitHistogram = (int[])_hitHistogram.Clone(),
+            AccCurve = _accSamples.ToArray(),
+            ComboCurve = _comboSamples.ToArray(),
+            CurveTotalMs = _curveTotalMs,
         };
 
         // 保存回放：真实游玩一律存；自动回放本身没有输入，不单独存回放
@@ -1743,15 +1880,17 @@ public sealed partial class PlayScreen : Screen
                 ScrollMs = _scrollMs,
                 OffsetMs = _offsetMs,
                 Autoplay = false,
+                ModsLabel = _mods.StorageLabel(),
+                Practice = _practice.Enabled,
                 Inputs = new List<ReplayInput>(_replayInputs),
             };
             record.ReplayId = ReplayStore.Save(replay);
         }
 
-        var previousBest = ScoreStore.Best(_chart.ChartPath);
+        var previousBest = ScoreStore.Best(_chart.ChartPath, _mods.Rate);
         bool improved = ScoreStore.Submit(_chart.ChartPath, record);
 
-        // 改为跳转到独立的结算页面（不再用覆盖层）
+        // 练习模式不进入结算页的「新最佳」流程，但仍展示本段统计
         Game.Instance?.ShowResult(_chart, record, previousBest, improved);
     }
 

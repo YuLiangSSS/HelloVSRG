@@ -188,6 +188,7 @@ public sealed partial class Game : Control
         if (type == typeof(HudEditorScreen)) return new HudEditorScreen();
         if (type == typeof(JudgeEditorScreen)) return new JudgeEditorScreen();
         if (type == typeof(ColorEditorScreen)) return new ColorEditorScreen();
+        if (type == typeof(CalibrationScreen)) return new CalibrationScreen();
         return null;
     }
 
@@ -211,6 +212,10 @@ public sealed partial class Game : Control
     /// <summary>打开判定集编辑器。</summary>
     public void ShowJudgeEditor(Action? onBack = null)
         => Swap(new JudgeEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+
+    /// <summary>打开延迟校准向导。</summary>
+    public void ShowCalibration()
+        => Swap(new CalibrationScreen(), pushHistory: true);
 
     /// <summary>打开 HUD 编辑器。</summary>
     public void ShowHudEditor(Action? onBack = null)
@@ -255,7 +260,7 @@ public sealed partial class Game : Control
     public void FinishProgress(int id, string message, string kind = "success", double life = 5.0)
         => _notifications?.FinishProgress(id, message, kind, life);
 
-    public void StartPlay(ChartInfo chart)
+    public void StartPlay(ChartInfo chart, GameMods? mods = null, PracticeSettings? practice = null)
     {
         if (chart.Notes.Length == 0)
         {
@@ -265,12 +270,12 @@ public sealed partial class Game : Control
         }
 
         var play = new PlayScreen();
-        play.Setup(chart);
+        play.Setup(chart, null, mods ?? Settings.CurrentMods(), practice);
         Swap(play);
     }
 
     /// <summary>进入自动回放模式：观谱面，输入无效，判定按当前判定集自动计算。</summary>
-    public void StartAutoplay(ChartInfo chart, double startMs)
+    public void StartAutoplay(ChartInfo chart, double startMs, GameMods? mods = null)
     {
         if (chart.Notes.Length == 0)
         {
@@ -279,13 +284,16 @@ public sealed partial class Game : Control
             return;
         }
 
+        var effective = (mods ?? Settings.CurrentMods()).Clone();
+        effective.Autoplay = true;
+
         var autoplay = new Play.Autoplay(chart, JudgeSets.Resolve(chart.OverallDifficulty),
             Math.Clamp(chart.KeyCount, 1, 18));
         autoplay.Seek(startMs);
         autoplay.Playing = true;
 
         var play = new PlayScreen();
-        play.Setup(chart, autoplay);
+        play.Setup(chart, autoplay, effective);
         Swap(play);
     }
 

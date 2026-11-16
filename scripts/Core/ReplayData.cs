@@ -56,6 +56,12 @@ public sealed class ReplayData
     /// <summary>是否自动回放（自动回放不回放、也不需要输入）。</summary>
     public bool Autoplay { get; set; }
 
+    /// <summary>本局使用的 Mod（存储标签，如 "R1.2;M;X;"）。</summary>
+    public string ModsLabel { get; set; } = "";
+
+    /// <summary>是否练习模式对局。</summary>
+    public bool Practice { get; set; }
+
     /// <summary>完整输入序列（按 Time 升序）。</summary>
     public List<ReplayInput> Inputs { get; set; } = new();
 

@@ -33,6 +33,56 @@ public sealed class ScoreRecord
     /// <summary>该成绩是否有可播放的回放。</summary>
     public bool HasReplay => !string.IsNullOrEmpty(ReplayId);
 
+    /// <summary>游玩速率（1.0 = 原速）。旧存档没有这个字段，反序列化为 1.0。</summary>
+    public double Rate { get; set; } = 1.0;
+
+    /// <summary>是否开启镜像。</summary>
+    public bool Mirrored { get; set; }
+
+    /// <summary>是否开启随机列。</summary>
+    public bool Randomized { get; set; }
+
+    /// <summary>是否练习模式（练习成绩不计入最佳）。</summary>
+    public bool Practice { get; set; }
+
+    /// <summary>游玩时的谱面评级（等级），用于统计与成绩展示。</summary>
+    public double ChartLevel { get; set; }
+
+    /// <summary>
+    /// 打击误差直方图：41 个桶，覆盖 -200ms ~ +200ms，每桶 10ms。
+    /// 结算页用于绘制「偏早/偏晚」分布图。
+    /// </summary>
+    public int[] HitHistogram { get; set; } = Array.Empty<int>();
+
+    /// <summary>准确率随时间曲线（0~1，按固定间隔采样）。</summary>
+    public double[] AccCurve { get; set; } = Array.Empty<double>();
+
+    /// <summary>连击随时间曲线。</summary>
+    public double[] ComboCurve { get; set; } = Array.Empty<double>();
+
+    /// <summary>曲线采样时的总时长（毫秒）。</summary>
+    public double CurveTotalMs { get; set; }
+
+    /// <summary>mod 短标签（如 "1.2x MIR"）。</summary>
+    public string ModsLabel
+    {
+        get
+        {
+            var parts = new List<string>(4);
+            if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.##}x");
+            if (Mirrored) parts.Add("MIR");
+            if (Randomized) parts.Add("RND");
+            if (Practice) parts.Add("PRACTICE");
+            return string.Join(" ", parts);
+        }
+    }
+
+    /// <summary>成绩是否计入「最佳」（自动回放与练习都不计）。</summary>
+    public bool Ranked => !Autoplay && !Practice;
+
+    /// <summary>是否原速（用于「原速最佳」展示）。</summary>
+    public bool IsOriginalRate => Math.Abs(Rate - 1.0) < 0.0001;
+
     public DateTime AtUtc =>
         DateTime.TryParse(At, out var t) ? t.ToLocalTime() : DateTime.MinValue;
 }
@@ -164,7 +214,7 @@ public static class ScoreStore
 
         if (string.IsNullOrEmpty(record.At)) record.At = DateTime.UtcNow.ToString("O");
 
-        var before = Best(chartPath);
+        var before = Best(chartPath, record.Rate);
 
         entry.History.Add(record);
 
@@ -193,14 +243,17 @@ public static class ScoreStore
         _dirty = true;
         Save();
 
-        var after = Best(chartPath);
-        bool improved = !record.Autoplay && (before == null || after == record);
+        var after = Best(chartPath, record.Rate);
+        bool improved = record.Ranked && (before == null || after == record);
         Changed?.Invoke();
         return improved;
     }
 
-    /// <summary>某谱面的最佳成绩（不含自动回放）。没有则 null。</summary>
-    public static ScoreRecord? Best(string chartPath)
+    /// <summary>
+    /// 某谱面在指定速率下的最佳成绩（不含自动回放与练习）。
+    /// rate 传 &lt;= 0 表示不限速率取全部最佳。
+    /// </summary>
+    public static ScoreRecord? Best(string chartPath, double rate = 1.0)
     {
         Load();
         if (!Data.TryGetValue(chartPath, out var entry)) return null;
@@ -208,7 +261,8 @@ public static class ScoreStore
         ScoreRecord? best = null;
         foreach (var r in entry.History)
         {
-            if (r.Autoplay) continue;
+            if (!r.Ranked) continue;
+            if (rate > 0 && Math.Abs(r.Rate - rate) > 0.0001) continue;
             if (best == null
                 || r.Score > best.Score
                 || (r.Score == best.Score && r.Accuracy > best.Accuracy))
@@ -218,6 +272,9 @@ public static class ScoreStore
         }
         return best;
     }
+
+    /// <summary>不限速率的最佳成绩（用于选歌界面总览）。</summary>
+    public static ScoreRecord? BestOverall(string chartPath) => Best(chartPath, -1);
 
     /// <summary>某谱面的历史（新到旧）。</summary>
     public static List<ScoreRecord> History(string chartPath)
@@ -233,19 +290,48 @@ public static class ScoreStore
         ScoreRecord? best = null;
         foreach (var chart in song.Charts)
         {
-            var r = Best(chart.ChartPath);
+            var r = BestOverall(chart.ChartPath);
             if (r == null) continue;
             if (best == null || r.Score > best.Score) best = r;
         }
         return best;
     }
 
-    /// <summary>该谱面是否已通过（有任何一条非回放成绩）。</summary>
+    /// <summary>该谱面是否已通过（有任何一条非回放、非练习成绩）。</summary>
     public static bool HasPlayed(string chartPath)
     {
         Load();
         if (!Data.TryGetValue(chartPath, out var entry)) return false;
-        return entry.History.Any(r => !r.Autoplay);
+        return entry.History.Any(r => r.Ranked);
+    }
+
+    /// <summary>最近若干条成绩（跨谱面，新到旧），用于统计页「最近游玩」与评分曲线。</summary>
+    public static List<(string ChartPath, ScoreRecord Record)> RecentPlays(int count = 100)
+    {
+        Load();
+        var all = new List<(string, ScoreRecord)>();
+        foreach (var pair in Data)
+        {
+            foreach (var r in pair.Value.History)
+            {
+                if (!r.Ranked) continue;
+                all.Add((pair.Key, r));
+            }
+        }
+        return all
+            .OrderByDescending(x => x.Item2.AtUtc)
+            .Take(Math.Max(0, count))
+            .ToList();
+    }
+
+    /// <summary>所有有成绩的谱面数量。</summary>
+    public static int PlayedChartCount()
+    {
+        Load();
+        int n = 0;
+        foreach (var entry in Data.Values)
+            if (entry.History.Any(r => r.Ranked)) n++;
+        return n;
     }
 
     public static void Clear()

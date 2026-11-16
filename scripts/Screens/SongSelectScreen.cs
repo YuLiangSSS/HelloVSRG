@@ -60,13 +60,39 @@ public sealed partial class SongSelectScreen : Screen
 
     private double _previewTimer;
 
+    /// <summary>当前 Mod（速率/镜像/随机），与设置同步。</summary>
+    private GameMods _mods = new();
+
+    /// <summary>只看收藏。</summary>
+    private static bool _favoritesOnly;
+
+    /// <summary>UI：Mod 面板控件。</summary>
+    private ValueSlider _rateBar = null!;
+    private Label _rateValue = null!;
+    private CheckBox _mirrorToggle = null!;
+    private CheckBox _randomToggle = null!;
+    private Label _modsChip = null!;
+
+    /// <summary>UI：收藏按钮与评级标签。</summary>
+    private Button _favButton = null!;
+    private Label _ratingLabel = null!;
+
+    /// <summary>练习设置对话框（懒创建）。</summary>
+    private ConfirmationDialog? _practiceDialog;
+    private ValueSlider? _practiceStartBar;
+    private ValueSlider? _practiceEndBar;
+    private Label? _practiceStartValue;
+    private Label? _practiceEndValue;
+    private CheckBox? _practiceLoopToggle;
+
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
 
-    private static readonly Vector2 JacketSize = new(168, 168);
+    private static readonly Vector2 JacketSize = new(150, 150);
 
     protected override void Build()
     {
+        _mods = Settings.CurrentMods();
         LoadLibrary();
         BuildLayout();
 
@@ -82,6 +108,14 @@ public sealed partial class SongSelectScreen : Screen
 
         // 成绩变化（游玩归来）时刷新最佳成绩显示
         ScoreStore.Changed += OnScoresChanged;
+        Collections.Changed += OnCollectionsChanged;
+    }
+
+    private void OnCollectionsChanged()
+    {
+        if (!IsInstanceValid(this)) return;
+        if (_favoritesOnly) RequestFilter();
+        RefreshFavoriteButton();
     }
 
     private void OnScoresChanged()
@@ -99,7 +133,7 @@ public sealed partial class SongSelectScreen : Screen
         for (int i = 0; i < _song.Charts.Count && i < _chartList.ItemCount; i++)
         {
             var chart = _song.Charts[i];
-            var rec = ScoreStore.Best(chart.ChartPath);
+            var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
             _chartList.SetItemText(i, ChartLine(chart) + suffix);
         }
@@ -118,7 +152,7 @@ public sealed partial class SongSelectScreen : Screen
         AddChild(margin);
 
         var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 20);
+        column.AddThemeConstantOverride("separation", 14);
         margin.AddChild(column);
 
         // 标题栏（统一面包屑：← 返回上页 / 主菜单 › 选歌）
@@ -194,7 +228,7 @@ public sealed partial class SongSelectScreen : Screen
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsStretchRatio = 1f,
         };
-        info.AddThemeConstantOverride("separation", 12);
+        info.AddThemeConstantOverride("separation", 9);
         body.AddChild(info);
 
         _empty = Ui.MakeLabel(Ui.T("select.empty"), 22, TextDim);
@@ -259,10 +293,22 @@ public sealed partial class SongSelectScreen : Screen
         _meta.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_meta);
 
+        // 谱面评级（缓存算好后显示）
+        _ratingLabel = Ui.MakeLabel("", 14, Ui.AccentDim);
+        _ratingLabel.VerticalAlignment = VerticalAlignment.Center;
+        metaRow.AddChild(_ratingLabel);
+
         // 最佳成绩胶囊
         _bestLabel = Ui.MakeLabel("", 14, Accent);
         _bestLabel.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_bestLabel);
+
+        // 收藏按钮
+        _favButton = Ui.MakeButton("☆", OnToggleFavorite, 18);
+        _favButton.CustomMinimumSize = new Vector2(44, 30);
+        _favButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _favButton.TooltipText = Ui.T("fav.title");
+        metaRow.AddChild(_favButton);
 
         // 谱面统计行：普通音符数 / 长条数 / (osu) OD / HP
         _statsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
@@ -279,7 +325,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartList = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 96),
+            CustomMinimumSize = new Vector2(0, 80),
             AutoHeight = false,
         };
         _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); };
@@ -324,7 +370,7 @@ public sealed partial class SongSelectScreen : Screen
         previewRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 谱面设置区（以后加 mod / 倍速都往这里放）
-        _chartPanel = Ui.MakePanel();
+        _chartPanel = Ui.MakePanel(null, 16);
         _chartPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.AddChild(_chartPanel);
 
@@ -368,7 +414,10 @@ public sealed partial class SongSelectScreen : Screen
         resetOffset.CustomMinimumSize = new Vector2(0, 40);
         offsetRow.AddChild(resetOffset);
 
-        // 底部：开始 / 设置 / 返回
+        // ---- Mod 面板 ----
+        panelBox.AddChild(BuildModsPanel());
+
+        // 底部：开始 / 练习 / 设置 / 返回
         var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 58) };
         rowActions.AddThemeConstantOverride("separation", 12);
         info.AddChild(rowActions);
@@ -376,18 +425,130 @@ public sealed partial class SongSelectScreen : Screen
         _playButton = Ui.MakeButton(Ui.T("select.play"), StartSelected, 20);
         _playButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _playButton.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _playButton.SizeFlagsStretchRatio = 2f;
+        _playButton.SizeFlagsStretchRatio = 2.2f;
         rowActions.AddChild(_playButton);
+
+        var practice = Ui.MakeButton(Ui.T("practice.open"), OnPracticePressed, 17);
+        practice.SizeFlagsVertical = SizeFlags.ExpandFill;
+        practice.SizeFlagsStretchRatio = 1f;
+        rowActions.AddChild(practice);
 
         var settings = Ui.MakeButton(Ui.T("common.settings"), OnSettingsPressed, 17);
         settings.SizeFlagsVertical = SizeFlags.ExpandFill;
-        settings.SizeFlagsStretchRatio = 1f;
+        settings.SizeFlagsStretchRatio = 0.9f;
         rowActions.AddChild(settings);
 
         var back = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
         back.SizeFlagsVertical = SizeFlags.ExpandFill;
-        back.SizeFlagsStretchRatio = 1f;
+        back.SizeFlagsStretchRatio = 0.9f;
         rowActions.AddChild(back);
+    }
+
+    /// <summary>Mod 面板：速率滑条 + 镜像/随机开关（紧凑一行，避免把右侧撑高）。</summary>
+    private Control BuildModsPanel()
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 4);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 10);
+        head.AddChild(Ui.MakeLabel(Ui.T("mods.title"), 16, Accent));
+
+        _modsChip = Ui.MakeLabel("", 13, Ui.Pink);
+        _modsChip.VerticalAlignment = VerticalAlignment.Center;
+        head.AddChild(_modsChip);
+
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var reset = Ui.MakeButton(Ui.T("mods.reset"), () =>
+        {
+            Settings.SetModRate(1.0);
+            Settings.SetModMirror(false);
+            Settings.SetModRandom(false);
+            _mods = Settings.CurrentMods();
+            RefreshModsPanel();
+        }, 13);
+        reset.CustomMinimumSize = new Vector2(0, 30);
+        head.AddChild(reset);
+        box.AddChild(head);
+
+        // 速率 + 镜像 + 随机 一行排开
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
+        row.AddThemeConstantOverride("separation", 10);
+
+        var rateLabel = Ui.MakeLabel(Ui.T("mods.rate"), 14, Ui.Text);
+        rateLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(rateLabel);
+
+        _rateBar = new ValueSlider
+        {
+            MinValue = GameMods.MinRate,
+            MaxValue = GameMods.MaxRate,
+            Step = GameMods.RateStep,
+            CustomMinimumSize = new Vector2(150, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            NudgeStep = 0.05,
+        };
+        _rateBar.ValueChanged += OnRateChanged;
+        row.AddChild(_rateBar);
+
+        _rateValue = Ui.MakeLabel("1.00x", 14, Accent);
+        _rateValue.CustomMinimumSize = new Vector2(56, 0);
+        _rateValue.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(_rateValue);
+
+        _mirrorToggle = new CheckBox { Text = Ui.T("mods.mirror"), ButtonPressed = _mods.Mirror };
+        _mirrorToggle.AddThemeFontSizeOverride("font_size", 14);
+        _mirrorToggle.TooltipText = Ui.T("mods.mirrorNote");
+        _mirrorToggle.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _mirrorToggle.Toggled += on =>
+        {
+            Settings.SetModMirror(on);
+            _mods = Settings.CurrentMods();
+            RefreshModsPanel();
+        };
+        row.AddChild(_mirrorToggle);
+
+        _randomToggle = new CheckBox { Text = Ui.T("mods.random"), ButtonPressed = _mods.Random };
+        _randomToggle.AddThemeFontSizeOverride("font_size", 14);
+        _randomToggle.TooltipText = Ui.T("mods.randomNote");
+        _randomToggle.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _randomToggle.Toggled += on =>
+        {
+            Settings.SetModRandom(on);
+            _mods = Settings.CurrentMods();
+            RefreshModsPanel();
+        };
+        row.AddChild(_randomToggle);
+
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(row);
+
+        return box;
+    }
+
+    private void OnRateChanged(double value)
+    {
+        Settings.SetModRate(value);
+        _mods = Settings.CurrentMods();
+        RefreshModsPanel();
+    }
+
+    /// <summary>同步 Mod 面板显示与最佳成绩（最佳按速率区分）。</summary>
+    private void RefreshModsPanel()
+    {
+        if (_rateBar == null) return;
+
+        _rateBar.SetValueSilent(_mods.Rate);
+        _rateValue.Text = $"{_mods.Rate:0.00}x";
+        _mirrorToggle.SetPressedNoSignal(_mods.Mirror);
+        _randomToggle.SetPressedNoSignal(_mods.Random);
+
+        string label = _mods.ShortLabel();
+        _modsChip.Text = label.Length == 0 ? Ui.T("mods.chipNone") : label;
+        _modsChip.AddThemeColorOverride("font_color", label.Length == 0 ? TextDim : Ui.Pink);
+
+        RefreshBestScore();
     }
 
     private void OnEditSkinPressed()
@@ -797,11 +958,12 @@ public sealed partial class SongSelectScreen : Screen
         sortOption.CustomMinimumSize = new Vector2(140, 34);
         Ui.FillOption(sortOption,
             Ui.T("sort.title"), Ui.T("sort.artist"), Ui.T("sort.recentPlayed"),
-            Ui.T("sort.recentAdded"), Ui.T("sort.keyMode"), Ui.T("sort.duration"));
+            Ui.T("sort.recentAdded"), Ui.T("sort.keyMode"), Ui.T("sort.duration"),
+            Ui.T("rating.sortBy"));
         sortOption.Selected = (int)_sort;
         sortOption.ItemSelected += index =>
         {
-            _sort = (SongSort)Mathf.Clamp((int)index, 0, 5);
+            _sort = (SongSort)Mathf.Clamp((int)index, 0, (int)SongSort.Rating);
             RequestFilter();
         };
         row2.AddChild(sortOption);
@@ -822,6 +984,21 @@ public sealed partial class SongSelectScreen : Screen
         var randomBtn = Ui.MakeButton(Ui.T("select.random"), OnRandomPressed, 14);
         randomBtn.CustomMinimumSize = new Vector2(0, 34);
         row2.AddChild(randomBtn);
+
+        // 只看收藏
+        var favOnly = new CheckBox
+        {
+            Text = Ui.T("fav.only"),
+            ButtonPressed = _favoritesOnly,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        favOnly.AddThemeFontSizeOverride("font_size", 14);
+        favOnly.Toggled += on =>
+        {
+            _favoritesOnly = on;
+            RequestFilter();
+        };
+        row2.AddChild(favOnly);
     }
 
     /// <summary>在当前筛选结果里随机选一首歌。</summary>
@@ -864,7 +1041,16 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_filter == null) return;
 
-        _filter.Request(_songs, _query, _keyFilter, _sort, _group);
+        // 按评级排序前，先把所有谱面的评级算出来（结果有磁盘缓存，第二次很快）
+        if (_sort is SongSort.Rating or SongSort.Level)
+        {
+            foreach (var song in _songs)
+                foreach (var chart in song.Charts)
+                    ChartRating.For(chart);
+        }
+
+        _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
+            Collections.FavoritesSnapshot());
         if (_filter.IsBusy) _loadingLabel.Visible = true;
     }
 
@@ -966,7 +1152,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.Clear();
         foreach (var chart in _song.Charts)
         {
-            var rec = ScoreStore.Best(chart.ChartPath);
+            var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
             _chartList.AddItem(ChartLine(chart) + suffix);
         }
@@ -976,6 +1162,7 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartStats();
         RefreshStartButton();
         RefreshChartPanel();
+        RefreshModsPanel();
         StartPreview();
     }
 
@@ -992,18 +1179,210 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        var rec = ScoreStore.Best(path);
+        var rec = ScoreStore.Best(path, _mods.Rate);
         _bestLabel.Visible = true;
+        string rateSuffix = Math.Abs(_mods.Rate - 1.0) > 0.0001 ? $" @{_mods.Rate:0.##}x" : "";
         if (rec == null)
         {
-            _bestLabel.Text = "  ·  " + Ui.T("score.none");
+            _bestLabel.Text = "  ·  " + Ui.T("score.none") + rateSuffix;
             _bestLabel.AddThemeColorOverride("font_color", TextDim);
         }
         else
         {
-            _bestLabel.Text = "  ·  ★ " + $"{rec.Score:0000000}" + $"  {rec.Accuracy * 100:0.00}%";
+            _bestLabel.Text = "  ·  ★ " + $"{rec.Score:0000000}" + $"  {rec.Accuracy * 100:0.00}%" + rateSuffix;
             _bestLabel.AddThemeColorOverride("font_color", Ui.Accent);
         }
+
+        RefreshFavoriteButton();
+        RefreshRatingLabel();
+    }
+
+    /// <summary>刷新收藏按钮外观。</summary>
+    private void RefreshFavoriteButton()
+    {
+        if (_favButton == null || _song == null) return;
+        bool fav = Collections.IsSongFavorite(_song);
+        _favButton.Text = fav ? Ui.T("fav.starred") : Ui.T("fav.star");
+        _favButton.AddThemeColorOverride("font_color", fav ? new Color("ffe066") : TextDim);
+    }
+
+    /// <summary>刷新谱面评级标签（会按需解析一次谱面，缓存后很快）。</summary>
+    private void RefreshRatingLabel()
+    {
+        if (_ratingLabel == null) return;
+        string path = CurrentChartPath();
+        if (path.Length == 0 || _song == null || _song.Charts.Count == 0)
+        {
+            _ratingLabel.Text = "";
+            return;
+        }
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        var data = ChartRating.For(_song.Charts[index]);
+        _ratingLabel.Text = "  ·  " + Loc.T("rating.shortTag", data.Level, data.PrimaryName);
+        _ratingLabel.AddThemeColorOverride("font_color", Ui.AccentDim);
+    }
+
+    /// <summary>切换当前歌曲收藏。</summary>
+    private void OnToggleFavorite()
+    {
+        if (_song == null) return;
+        bool now = Collections.ToggleSongFavorite(_song);
+        RefreshFavoriteButton();
+        Game.Instance?.Notify(Ui.T(now ? "fav.added" : "fav.removed"), "success", 2.0);
+    }
+
+    /// <summary>打开练习设置对话框。</summary>
+    private void OnPracticePressed()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+        StopPreview();
+
+        double total = TotalChartMs();
+        double start = Settings.AutoplayFromPreview
+            ? Math.Clamp(PreviewTimeMs, 0, Math.Max(0, total - 1000))
+            : 0;
+
+        _practiceDialog ??= BuildPracticeDialog();
+        SyncPracticeDialog(total, start);
+        _practiceDialog.PopupCentered(new Vector2I(720, 430));
+    }
+
+    private ConfirmationDialog BuildPracticeDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("practice.pickTitle"),
+            OkButtonText = Ui.T("practice.begin"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Exclusive = true,
+        };
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(660, 300) };
+        box.AddThemeConstantOverride("separation", 12);
+        dialog.AddChild(box);
+
+        var note = Ui.MakeLabel(Ui.T("practice.note"), 13, TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+
+        // 起点
+        var startRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        startRow.AddThemeConstantOverride("separation", 12);
+        var startLabel = Ui.MakeLabel(Ui.T("practice.start"), 15, Ui.Text);
+        startLabel.CustomMinimumSize = new Vector2(80, 0);
+        startLabel.VerticalAlignment = VerticalAlignment.Center;
+        startRow.AddChild(startLabel);
+
+        _practiceStartBar = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1000,
+            Step = 100,
+            CustomMinimumSize = new Vector2(430, 28),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            NudgeStep = 1000,
+        };
+        _practiceStartBar.ValueChanged += _ => UpdatePracticeLabels();
+        startRow.AddChild(_practiceStartBar);
+
+        _practiceStartValue = Ui.MakeLabel("0:00", 15, Accent);
+        _practiceStartValue.CustomMinimumSize = new Vector2(70, 0);
+        _practiceStartValue.VerticalAlignment = VerticalAlignment.Center;
+        startRow.AddChild(_practiceStartValue);
+        box.AddChild(startRow);
+
+        // 终点
+        var endRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        endRow.AddThemeConstantOverride("separation", 12);
+        var endLabel = Ui.MakeLabel(Ui.T("practice.end"), 15, Ui.Text);
+        endLabel.CustomMinimumSize = new Vector2(80, 0);
+        endLabel.VerticalAlignment = VerticalAlignment.Center;
+        endRow.AddChild(endLabel);
+
+        _practiceEndBar = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1000,
+            Step = 100,
+            CustomMinimumSize = new Vector2(430, 28),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            NudgeStep = 1000,
+        };
+        _practiceEndBar.ValueChanged += _ => UpdatePracticeLabels();
+        endRow.AddChild(_practiceEndBar);
+
+        _practiceEndValue = Ui.MakeLabel(Ui.T("practice.toEnd"), 15, Accent);
+        _practiceEndValue.CustomMinimumSize = new Vector2(70, 0);
+        _practiceEndValue.VerticalAlignment = VerticalAlignment.Center;
+        endRow.AddChild(_practiceEndValue);
+        box.AddChild(endRow);
+
+        // 循环
+        _practiceLoopToggle = new CheckBox { Text = Ui.T("practice.loop"), ButtonPressed = true };
+        _practiceLoopToggle.AddThemeFontSizeOverride("font_size", 15);
+        box.AddChild(_practiceLoopToggle);
+
+        dialog.Confirmed += BeginPractice;
+        return dialog;
+    }
+
+    /// <summary>把对话框里的滑条同步到当前歌/难度的时长。</summary>
+    private void SyncPracticeDialog(double totalMs, double startMs)
+    {
+        if (_practiceStartBar == null || _practiceEndBar == null) return;
+
+        totalMs = Math.Max(1000, totalMs);
+        _practiceStartBar.MaxValue = totalMs;
+        _practiceEndBar.MaxValue = totalMs;
+        _practiceStartBar.SetValueSilent(Math.Clamp(startMs, 0, totalMs));
+        _practiceEndBar.SetValueSilent(0);
+        UpdatePracticeLabels();
+    }
+
+    private void UpdatePracticeLabels()
+    {
+        if (_practiceStartValue == null || _practiceEndValue == null) return;
+        _practiceStartValue.Text = TimeTextMs(_practiceStartBar?.Value ?? 0);
+        double end = _practiceEndBar?.Value ?? 0;
+        _practiceEndValue.Text = end <= 1 ? Ui.T("practice.toEnd") : TimeTextMs(end);
+    }
+
+    private static string TimeTextMs(double ms)
+    {
+        int s = (int)Math.Round(Math.Max(0, ms) / 1000.0);
+        return $"{s / 60}:{s % 60:00}";
+    }
+
+    private void BeginPractice()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+
+        double total = TotalChartMs();
+        double start = _practiceStartBar?.Value ?? 0;
+        double end = _practiceEndBar?.Value ?? 0;
+        if (end > 0 && end <= start + 500) end = Math.Min(total, start + 500);
+
+        var practice = new PracticeSettings
+        {
+            Enabled = true,
+            StartMs = start,
+            EndMs = end,
+            Loop = _practiceLoopToggle?.ButtonPressed ?? false,
+        };
+
+        Game.Instance?.StartPlay(_song.Charts[index], _mods, practice);
+    }
+
+    /// <summary>当前难度总时长（毫秒）。</summary>
+    private double TotalChartMs()
+    {
+        if (_song == null || _song.Charts.Count == 0) return 0;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        var chart = _song.Charts[index];
+        double last = 0;
+        foreach (var n in chart.Notes) last = Math.Max(last, n.EndTime);
+        return last > 0 ? last + 1000 : Math.Max(0, chart.AudioLength * 1000.0);
     }
 
     private void RefreshStartButton()
@@ -1056,7 +1435,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_song == null || _song.Charts.Count == 0) return;
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         StopPreview();
-        Game.Instance?.StartPlay(_song.Charts[index]);
+        Game.Instance?.StartPlay(_song.Charts[index], _mods);
     }
 
     private void OnSettingsPressed()
@@ -1160,6 +1539,7 @@ public sealed partial class SongSelectScreen : Screen
     public override void _ExitTree()
     {
         ScoreStore.Changed -= OnScoresChanged;
+        Collections.Changed -= OnCollectionsChanged;
         _filter?.Dispose();
         base._ExitTree();
     }
@@ -1201,6 +1581,36 @@ public sealed partial class SongSelectScreen : Screen
 
             case Key.Right:
                 MoveChart(1);
+                AcceptEvent();
+                break;
+
+            // 收藏 / 练习 / 自动回放 / 速率微调：常用操作都给快捷键
+            case Key.F:
+                OnToggleFavorite();
+                AcceptEvent();
+                break;
+
+            case Key.P:
+                OnPracticePressed();
+                AcceptEvent();
+                break;
+
+            case Key.A:
+                OnAutoplayPressed();
+                AcceptEvent();
+                break;
+
+            case Key.Bracketleft:
+                Settings.SetModRate(Math.Clamp(_mods.Rate - GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate));
+                _mods = Settings.CurrentMods();
+                RefreshModsPanel();
+                AcceptEvent();
+                break;
+
+            case Key.Bracketright:
+                Settings.SetModRate(Math.Clamp(_mods.Rate + GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate));
+                _mods = Settings.CurrentMods();
+                RefreshModsPanel();
                 AcceptEvent();
                 break;
         }

@@ -125,7 +125,8 @@ public static class Loc
 
         // 选歌
         ["select.title"] = ("选歌", "Song Select"),
-        ["select.hint"] = ("↑/↓ 选歌   ←/→ 切难度   Enter 开始", "↑/↓ song   ←/→ difficulty   Enter play"),
+        ["select.hint"] = ("↑/↓ 选歌   ←/→ 切难度   Enter 开始   F 收藏   P 练习   A 回放   [ ] 调速",
+            "↑/↓ song   ←/→ difficulty   Enter play   F fav   P practice   A autoplay   [ ] rate"),
         ["select.empty"] = ("还没有谱面。\n\n点「曲库」把 .osz 导入进来，\n也可以直接把 .osz 拖到窗口上。",
             "No charts yet.\n\nUse \"Library\" to add an .osz,\nor drag .osz files onto the window."),
         ["select.difficulties"] = ("难度", "Difficulties"),
@@ -598,9 +599,97 @@ public static class Loc
         ["stats.plays"] = ("总游玩次数", "Total Plays"),
         ["stats.bestAcc"] = ("最高准确率", "Best Accuracy"),
         ["stats.totalScore"] = ("最佳分数合计", "Sum of Best Scores"),
+        ["stats.rating"] = ("玩家评级", "Player Rating"),
+        ["stats.topPlays"] = ("最佳表现", "Top Plays"),
         ["stats.recent"] = ("最近游玩", "Recent Plays"),
         ["stats.empty"] = ("还没有游玩记录。去选歌界面挑一首开一把吧！",
             "No plays yet. Hop into Song Select and play a chart!"),
+
+        // ===== Mod / 速率 =====
+        ["mods.title"] = ("Mod", "Mods"),
+        ["mods.rate"] = ("速率", "Rate"),
+        ["mods.mirror"] = ("镜像", "Mirror"),
+        ["mods.random"] = ("随机列", "Random"),
+        ["mods.autoplay"] = ("自动游玩", "Autoplay"),
+        ["mods.none"] = ("无 Mod（原速）", "No mods (original)"),
+        ["mods.reset"] = ("重置", "Reset"),
+        ["mods.current"] = ("当前：{0}", "Current: {0}"),
+        ["mods.rateNote"] = ("速率会同时改变音乐速度与判定难度；成绩按速率分别记录最佳。",
+            "Rate changes music speed and difficulty; best scores are tracked per rate."),
+        ["mods.mirrorNote"] = ("左右翻转轨道，对付「手法记忆」很有用。", "Flips lanes horizontally — great for breaking mindblocks."),
+        ["mods.randomNote"] = ("按谱面固定种子打乱轨道，同一张谱每次布局一致。",
+            "Shuffles lanes with a per-chart seed, so the layout is the same every time."),
+        ["mods.chipNone"] = ("原速", "1.0x"),
+
+        // ===== 练习模式 =====
+        ["practice.title"] = ("练习模式", "Practice"),
+        ["practice.open"] = ("练习", "Practice"),
+        ["practice.start"] = ("起点", "Start"),
+        ["practice.end"] = ("终点", "End"),
+        ["practice.toEnd"] = ("到结尾", "to end"),
+        ["practice.loop"] = ("循环本段", "Loop section"),
+        ["practice.begin"] = ("开始练习", "Start Practice"),
+        ["practice.fromPreview"] = ("从当前预览位置开始", "Start from current preview"),
+        ["practice.looped"] = ("已循环回到段落起点", "Looped back to section start"),
+        ["practice.note"] = ("练习成绩不计入最佳成绩；可用上方滑块或键盘方向键选择片段。",
+            "Practice scores don't count as best; use the sliders or arrow keys to pick a section."),
+        ["practice.pickTitle"] = ("选择练习段落", "Choose Practice Section"),
+
+        // ===== 评级 =====
+        ["rating.shortTag"] = ("LV {0} · {1}", "LV {0} · {1}"),
+        ["rating.stream"] = ("Stream", "Stream"),
+        ["rating.jack"] = ("Jack", "Jack"),
+        ["rating.chordjack"] = ("Chordjack", "Chordjack"),
+        ["rating.tech"] = ("Tech", "Tech"),
+        ["rating.stamina"] = ("Stamina", "Stamina"),
+        ["rating.jumpstream"] = ("Jumpstream", "Jumpstream"),
+        ["rating.title"] = ("谱面评级", "Chart Rating"),
+        ["rating.level"] = ("等级", "Level"),
+        ["rating.nps"] = ("密度 {0:0.0} NPS", "{0:0.0} NPS"),
+        ["rating.chord"] = ("和弦 {0:0}%", "Chords {0:0}%"),
+        ["rating.jackPct"] = ("Jack {0:0}%", "Jack {0:0}%"),
+        ["rating.length"] = ("时长 {0}", "Length {0}"),
+        ["rating.skills"] = ("技能倾向", "Skillsets"),
+        ["rating.sortBy"] = ("按评级", "Rating"),
+
+        // ===== 收藏 =====
+        ["fav.title"] = ("收藏", "Favorites"),
+        ["fav.only"] = ("只看收藏", "Favorites only"),
+        ["fav.added"] = ("已加入收藏", "Added to favorites"),
+        ["fav.removed"] = ("已取消收藏", "Removed from favorites"),
+        ["fav.none"] = ("还没有收藏的谱面。在选歌界面点 ☆ 收藏。",
+            "No favorites yet. Tap ☆ in Song Select to add one."),
+        ["fav.star"] = ("☆", "☆"),
+        ["fav.starred"] = ("★", "★"),
+
+        // ===== 校准 =====
+        ["calib.title"] = ("延迟校准", "Offset Calibration"),
+        ["calib.desc"] = ("跟着节拍点击下方按钮（或按空格），系统会统计你的平均偏差并建议一个偏移值。\n" +
+            "目标是让「你听到的」和「你按下的」对齐。建议戴耳机、关掉其他声音。",
+            "Tap the button (or press Space) along with the beat. The game measures your average timing and suggests an offset.\n" +
+            "Goal: align what you hear with what you press. Headphones recommended."),
+        ["calib.start"] = ("开始校准", "Start"),
+        ["calib.stop"] = ("停止", "Stop"),
+        ["calib.tap"] = ("点击 / 空格", "Tap / Space"),
+        ["calib.samples"] = ("已采样 {0} 次", "{0} taps"),
+        ["calib.result"] = ("平均偏差 {0:+0;-0;0} ms（中位数 {1:+0;-0;0} ms）",
+            "Average {0:+0;-0;0} ms (median {1:+0;-0;0} ms)"),
+        ["calib.apply"] = ("应用到全局偏移", "Apply to global offset"),
+        ["calib.applied"] = ("已把全局偏移设为 {0:+0;-0;0} ms", "Global offset set to {0:+0;-0;0} ms"),
+        ["calib.needMore"] = ("至少需要 8 次有效点击", "Need at least 8 valid taps"),
+        ["calib.neutral"] = ("先点「开始校准」，节拍器会以固定间隔响。", "Press Start — a metronome will play at a steady interval."),
+
+        // ===== 结果图表 =====
+        ["result.timing"] = ("打击误差分布", "Timing Distribution"),
+        ["result.early"] = ("偏早", "Early"),
+        ["result.late"] = ("偏晚", "Late"),
+        ["result.curve"] = ("准确率 / 连击曲线", "Accuracy / Combo"),
+        ["result.rating"] = ("谱面评级", "Chart Rating"),
+        ["result.avgOffset"] = ("平均偏差 {0:+0.0;-0.0;0.0} ms", "Average {0:+0.0;-0.0;0.0} ms"),
+        ["result.noGraph"] = ("本局没有足够的采样数据（旧成绩或过短谱面）。",
+            "Not enough samples for this run (old score or very short chart)."),
+        ["result.mods"] = ("本局 Mod", "Mods used"),
+        ["result.practice"] = ("练习成绩（不计入最佳）", "Practice run (not counted as best)"),
     };
 
     public static void SetLanguage(string locale)

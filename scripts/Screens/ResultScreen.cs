@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -9,32 +10,26 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 独立的结算页面（不再是游玩画面上的覆盖层）。
+/// 独立的结算页面。
 ///
-/// 设计成整页是为了以后能在这里堆更多东西（判定分布图、成绩曲线、排行等）。
-/// 目前包含：评级大徽章、准确率环、分数滚动动画、判定分布条形图、与最佳对比、
-/// 回放/重试/返回，以及底部常驻快捷键提示，方便键鼠玩家一眼知道怎么继续。
+/// 参考 osu! / Interlude 的结算信息密度，这里一次性给出：
+/// - 评级大徽章（SS/S/A/B/C/D）与分数滚动动画
+/// - 准确率 / 最大连击 / 与最佳成绩对比
+/// - 打击误差直方图（偏早/偏晚一眼可见）
+/// - 准确率与连击随时间曲线
+/// - 判定分布条形图、谱面评级、Mod 标签
+/// - 回放 / 重试 / 返回选歌 + 快捷键提示
 /// </summary>
 public sealed partial class ResultScreen : Screen
 {
-    /// <summary>结算的谱面。</summary>
     private ChartInfo _chart = null!;
-
-    /// <summary>本局成绩记录（含回放 id）。</summary>
     private ScoreRecord _record = null!;
-
-    /// <summary>此前最佳（可为 null）。</summary>
     private ScoreRecord? _previousBest;
-
-    /// <summary>本局是否刷新最佳。</summary>
     private bool _isNewBest;
-
-    /// <summary>本局使用的判定集（结算明细用）。</summary>
     private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
 
-    // ---- 分数滚动动画 ----
     private double _scoreAnimTimer;
-    private const double ScoreAnimDuration = 0.7;
+    private const double ScoreAnimDuration = 0.75;
     private Label _scoreLabel = null!;
     private bool _scoreAnimating;
 
@@ -47,12 +42,13 @@ public sealed partial class ResultScreen : Screen
         _judgeSet = JudgeSets.ResolveById(record.JudgeSetId, chart.OverallDifficulty);
     }
 
-    /// <summary>准确率对应的评级（S/A/B/C/D），音乐游戏通用直观反馈。</summary>
+    // ---------- 评级 ----------
+
     private string Grade()
     {
         double acc = _record.Accuracy * 100;
         if (_record.Autoplay) return "AUTO";
-        // 全连（无 MISS）才可能拿 SS/S，避免漏了音符却显示满级
+        if (_record.Practice) return "PRAC";
         int misses = LastJudgeCount();
         bool fullCombo = misses == 0;
         if (acc >= 99.5 && fullCombo) return "SS";
@@ -63,26 +59,20 @@ public sealed partial class ResultScreen : Screen
         return "D";
     }
 
-    private Color GradeColor()
+    private Color GradeColor() => Grade() switch
     {
-        return Grade() switch
-        {
-            "SS" => new Color("ffe066"),
-            "S" => Ui.Accent,
-            "A" => new Color("9dff9d"),
-            "B" => new Color("ffd166"),
-            "C" => new Color("ff9f6b"),
-            "D" => Ui.Danger,
-            _ => Ui.Pink, // AUTO
-        };
-    }
+        "SS" => new Color("ffe066"),
+        "S" => Ui.Accent,
+        "A" => new Color("9dff9d"),
+        "B" => new Color("ffd166"),
+        "C" => new Color("ff9f6b"),
+        "D" => Ui.Danger,
+        "PRAC" => new Color("b58bff"),
+        _ => Ui.Pink,
+    };
 
-    /// <summary>最差档（Miss）的计数。</summary>
     private int LastJudgeCount()
-    {
-        if (_record.JudgeCounts.Length == 0) return 0;
-        return _record.JudgeCounts[^1];
-    }
+        => _record.JudgeCounts.Length == 0 ? 0 : _record.JudgeCounts[^1];
 
     protected override void Build()
     {
@@ -90,8 +80,7 @@ public sealed partial class ResultScreen : Screen
         Ui.Fill(bg);
         AddChild(bg);
 
-        // 新最佳时的顶部主色光带
-        bool accentResult = _isNewBest && !_record.Autoplay;
+        bool accentResult = _isNewBest && _record.Ranked;
         if (accentResult)
         {
             var glow = new ColorRect
@@ -108,17 +97,18 @@ public sealed partial class ResultScreen : Screen
         AddChild(margin);
 
         var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 16);
+        column.AddThemeConstantOverride("separation", 10);
         margin.AddChild(column);
 
         // ---- 顶栏 ----
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
         header.AddThemeConstantOverride("separation", 12);
         column.AddChild(header);
 
         string headKey = _record.Autoplay ? "result.replayHeader"
+            : _record.Practice ? "result.practice"
             : _isNewBest ? "result.newBest" : "result.header";
-        var head = Ui.MakeLabel(Ui.T(headKey), 20, accentResult ? Ui.Accent : Ui.TextDim);
+        var head = Ui.MakeLabel(Ui.T(headKey), 19, accentResult ? Ui.Accent : Ui.TextDim);
         head.VerticalAlignment = VerticalAlignment.Center;
         header.AddChild(head);
 
@@ -126,8 +116,8 @@ public sealed partial class ResultScreen : Screen
 
         if (_record.HasReplay && !_record.Autoplay)
         {
-            var replayBtn = Ui.MakeButton(Ui.T("result.watchReplay"), () => OnWatchReplay(), 16);
-            replayBtn.CustomMinimumSize = new Vector2(160, 40);
+            var replayBtn = Ui.MakeButton(Ui.T("result.watchReplay"), () => OnWatchReplay(), 15);
+            replayBtn.CustomMinimumSize = new Vector2(150, 36);
             header.AddChild(replayBtn);
         }
 
@@ -136,70 +126,73 @@ public sealed partial class ResultScreen : Screen
         column.AddChild(body);
 
         var card = Ui.MakeCard(Ui.Panel, accentResult ? Ui.Accent : new Color(1, 1, 1, 0.09f),
-            accentResult ? 40 : 36, 18);
+            accentResult ? 28 : 24, 18);
         if (accentResult)
-            card.AddThemeStyleboxOverride("panel",
-                Ui.Style(40, Ui.Panel, Ui.Accent, 2, 18));
-        card.CustomMinimumSize = new Vector2(980, 0);
+            card.AddThemeStyleboxOverride("panel", Ui.Style(28, Ui.Panel, Ui.Accent, 2, 18));
+        card.CustomMinimumSize = new Vector2(1060, 0);
         body.AddChild(card);
 
         var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 12);
+        root.AddThemeConstantOverride("separation", 8);
         card.AddChild(root);
 
         // 曲目信息
-        var title = Ui.MakeLabel(_chart.Title, 36, Colors.White);
+        var title = Ui.MakeLabel(_chart.Title, 32, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         root.AddChild(title);
 
-        var sub = Ui.MakeLabel($"{_chart.Artist}   {_chart.DiffTag}", 17, Ui.Accent);
+        var sub = Ui.MakeLabel($"{_chart.Artist}   {_chart.DiffTag}", 16, Ui.Accent);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
         root.AddChild(sub);
 
-        var judgeName = Ui.MakeLabel(_judgeSet.Name, 15, Ui.TextDim);
-        judgeName.HorizontalAlignment = HorizontalAlignment.Center;
-        root.AddChild(judgeName);
+        // 判定集 + 谱面评级
+        var infoRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        infoRow.AddThemeConstantOverride("separation", 12);
+        root.AddChild(infoRow);
 
-        root.AddChild(Ui.Spacer(6));
+        var judgeName = Ui.MakeLabel(_judgeSet.Name, 14, Ui.TextDim);
+        judgeName.VerticalAlignment = VerticalAlignment.Center;
+        infoRow.AddChild(judgeName);
 
-        // ---- 核心区：左评级徽章 + 右分数/准确率/连击 ----
+        var rating = ChartRating.Peek(_chart.ChartPath) ?? ChartRating.For(_chart);
+        infoRow.AddChild(Ui.MakeChip(Loc.T("rating.shortTag", rating.Level, rating.PrimaryName), Ui.AccentDim, 13));
+
+        if (_record.ModsLabel.Length > 0)
+            infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));
+
+        // ---- 核心区 ----
         var heroRow = new HBoxContainer();
-        heroRow.AddThemeConstantOverride("separation", 40);
+        heroRow.AddThemeConstantOverride("separation", 36);
         heroRow.Alignment = BoxContainer.AlignmentMode.Center;
         root.AddChild(heroRow);
 
-        // 评级徽章
         heroRow.AddChild(BuildGradeBadge());
 
-        // 右侧三条主数据
-        var statsCol = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) };
-        statsCol.AddThemeConstantOverride("separation", 6);
+        var statsCol = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0) };
+        statsCol.AddThemeConstantOverride("separation", 2);
         heroRow.AddChild(statsCol);
 
-        // 分数（带滚动动画）
-        _scoreLabel = Ui.MakeLabel("0", 54, Colors.White);
+        _scoreLabel = Ui.MakeLabel("0", 50, Colors.White);
         _scoreLabel.HorizontalAlignment = HorizontalAlignment.Center;
         statsCol.AddChild(_scoreLabel);
         _scoreAnimating = true;
         _scoreAnimTimer = 0;
-        var scoreCap = Ui.MakeLabel(Ui.T("result.score"), 15, Ui.TextDim);
+
+        var scoreCap = Ui.MakeLabel(Ui.T("result.score"), 14, Ui.TextDim);
         scoreCap.HorizontalAlignment = HorizontalAlignment.Center;
         statsCol.AddChild(scoreCap);
 
-        // 准确率 / 最大连击两列
         var pair = new HBoxContainer();
-        pair.AddThemeConstantOverride("separation", 24);
+        pair.AddThemeConstantOverride("separation", 20);
         pair.Alignment = BoxContainer.AlignmentMode.Center;
         statsCol.AddChild(pair);
-        pair.AddChild(Stat(Ui.T("result.accuracy"), $"{_record.Accuracy * 100:0.00}%", 32, Ui.Accent, 240));
-        pair.AddChild(Stat(Ui.T("result.maxCombo"), _record.MaxCombo.ToString(), 32,
-            _record.MaxCombo > 0 ? Ui.Pink : Ui.TextDim, 240));
-
-        root.AddChild(Ui.Spacer(6));
+        pair.AddChild(Stat(Ui.T("result.accuracy"), $"{_record.Accuracy * 100:0.00}%", 30, Ui.Accent, 250));
+        pair.AddChild(Stat(Ui.T("result.maxCombo"), _record.MaxCombo.ToString(), 30,
+            _record.MaxCombo > 0 ? Ui.Pink : Ui.TextDim, 250));
 
         // 与最佳对比
-        if (!_record.Autoplay && _previousBest != null)
+        if (_record.Ranked && _previousBest != null)
         {
             var cmp = new HBoxContainer();
             cmp.Alignment = BoxContainer.AlignmentMode.Center;
@@ -220,67 +213,160 @@ public sealed partial class ResultScreen : Screen
             cmp.AddChild(DiffChip(Ui.T("result.plusAcc"),
                 $"{accDelta:+0.00;-0.00;0.00}%", accDelta >= 0 ? Ui.Accent : Ui.Danger));
         }
-        else if (!_record.Autoplay && _isNewBest)
-        {
-            var first = Ui.MakeLabel(Ui.T("result.firstClear"), 16, Ui.Accent);
-            first.HorizontalAlignment = HorizontalAlignment.Center;
-            root.AddChild(first);
-        }
 
-        root.AddChild(Ui.Spacer(8));
+        // ---- 图表区：打击误差 + 准确率/连击曲线 ----
+        root.AddChild(BuildGraphRow());
 
-        // 判定分布条形图
+        // ---- 判定分布 ----
         root.AddChild(BuildJudgeBars());
 
-        root.AddChild(Ui.Spacer(14));
-
-        // 按钮：重试 / 返回选歌
+        // ---- 按钮 ----
         var buttons = new HBoxContainer();
-        buttons.AddThemeConstantOverride("separation", 14);
+        buttons.AddThemeConstantOverride("separation", 12);
         root.AddChild(buttons);
 
         var retry = Ui.MakeButton(Ui.T("result.retry"), () => Game.Instance?.StartPlay(_chart));
-        retry.CustomMinimumSize = new Vector2(0, 56);
+        retry.CustomMinimumSize = new Vector2(0, 50);
         retry.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(retry);
 
         var back = Ui.MakeButton(Ui.T("result.back"), () => Game.Instance?.ShowSongSelect());
-        back.CustomMinimumSize = new Vector2(0, 56);
+        back.CustomMinimumSize = new Vector2(0, 50);
         back.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(back);
 
-        // ---- 底部快捷键提示条 ----
-        var hint = Ui.MakeLabel(Ui.T("result.kbHint"), 14, Ui.TextDim);
+        var hint = Ui.MakeLabel(Ui.T("result.kbHint"), 13, Ui.TextDim);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(hint);
     }
 
-    /// <summary>评级大徽章：圆形底 + 大字母 + 色彩按等级变化。</summary>
+    /// <summary>两种图表并排。</summary>
+    private Control BuildGraphRow()
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+
+        bool hasTiming = _record.HitHistogram is { Length: > 0 } h && h.Sum() > 0;
+        bool hasCurve = _record.AccCurve is { Length: > 1 };
+
+        // 左：打击误差直方图
+        var left = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
+        left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var leftBox = new VBoxContainer();
+        leftBox.AddThemeConstantOverride("separation", 4);
+        left.AddChild(leftBox);
+
+        var leftTitle = Ui.MakeLabel(Ui.T("result.timing"), 14, Ui.Accent);
+        leftTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        leftBox.AddChild(leftTitle);
+
+        if (hasTiming)
+        {
+            leftBox.AddChild(new TimingHistogram
+            {
+                Buckets = _record.HitHistogram,
+                CustomMinimumSize = new Vector2(0, 110),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            });
+            leftBox.AddChild(Ui.MakeLabel(AvgOffsetText(), 12, Ui.TextDim)
+                .AlsoL(l => l.HorizontalAlignment = HorizontalAlignment.Center));
+        }
+        else
+        {
+            var empty = Ui.MakeLabel(Ui.T("result.noGraph"), 12, Ui.TextDim);
+            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            empty.CustomMinimumSize = new Vector2(0, 110);
+            empty.VerticalAlignment = VerticalAlignment.Center;
+            leftBox.AddChild(empty);
+        }
+
+        row.AddChild(left);
+
+        // 右：准确率 / 连击曲线
+        var right = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
+        right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var rightBox = new VBoxContainer();
+        rightBox.AddThemeConstantOverride("separation", 4);
+        right.AddChild(rightBox);
+
+        var rightTitle = Ui.MakeLabel(Ui.T("result.curve"), 14, Ui.Accent);
+        rightTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        rightBox.AddChild(rightTitle);
+
+        if (hasCurve)
+        {
+            rightBox.AddChild(new CurveGraph
+            {
+                Acc = _record.AccCurve,
+                Combo = _record.ComboCurve,
+                CustomMinimumSize = new Vector2(0, 110),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            });
+            var legend = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            legend.AddThemeConstantOverride("separation", 16);
+            legend.AddChild(LegendDot(Ui.Accent, "ACC"));
+            legend.AddChild(LegendDot(Ui.Pink, "COMBO"));
+            rightBox.AddChild(legend);
+        }
+        else
+        {
+            var empty = Ui.MakeLabel(Ui.T("result.noGraph"), 12, Ui.TextDim);
+            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            empty.CustomMinimumSize = new Vector2(0, 110);
+            empty.VerticalAlignment = VerticalAlignment.Center;
+            rightBox.AddChild(empty);
+        }
+
+        row.AddChild(right);
+        return row;
+    }
+
+    private static Control LegendDot(Color color, string text)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+        var dot = new ColorRect { Color = color, CustomMinimumSize = new Vector2(10, 10), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        row.AddChild(dot);
+        row.AddChild(Ui.MakeLabel(text, 11, Ui.TextDim));
+        return row;
+    }
+
+    private string AvgOffsetText()
+    {
+        var h = _record.HitHistogram;
+        if (h == null || h.Length == 0) return "";
+        double total = 0, sum = 0;
+        for (int i = 0; i < h.Length; i++)
+        {
+            total += h[i];
+            sum += h[i] * (i * 10 - 200);
+        }
+        if (total <= 0) return "";
+        return Ui.T("result.avgOffset", sum / total);
+    }
+
     private Control BuildGradeBadge()
     {
         var color = GradeColor();
-        var holder = new CenterContainer { CustomMinimumSize = new Vector2(180, 180) };
+        var holder = new CenterContainer { CustomMinimumSize = new Vector2(170, 170) };
 
-        // 用自绘圆做底：简单几层同心圆模拟发光
-        var disc = new GradeDisc { Color = color };
-        disc.CustomMinimumSize = new Vector2(170, 170);
+        var disc = new GradeDisc { Color = color, CustomMinimumSize = new Vector2(160, 160) };
         holder.AddChild(disc);
 
-        var grade = Ui.MakeLabel(Grade(), Grade() == "AUTO" ? 34 : 68, color);
+        string text = Grade();
+        var grade = Ui.MakeLabel(text, text.Length > 2 ? 30 : 64, color);
         grade.HorizontalAlignment = HorizontalAlignment.Center;
         grade.VerticalAlignment = VerticalAlignment.Center;
         grade.SetAnchorsPreset(LayoutPreset.FullRect);
         grade.MouseFilter = MouseFilterEnum.Ignore;
         holder.AddChild(grade);
-
         return holder;
     }
 
-    /// <summary>判定分布：每档一行「名称 + 横条 + 计数」，横条长度按计数占比。</summary>
     private Control BuildJudgeBars()
     {
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(760, 0) };
-        box.AddThemeConstantOverride("separation", 5);
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(820, 0) };
+        box.AddThemeConstantOverride("separation", 3);
         box.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
 
         int total = 0;
@@ -293,27 +379,25 @@ public sealed partial class ResultScreen : Screen
             int hits = i < _record.JudgeCounts.Length ? Math.Max(0, _record.JudgeCounts[i]) : 0;
             double ratio = hits / (double)total;
 
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 24) };
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 20) };
             row.AddThemeConstantOverride("separation", 10);
 
-            var name = Ui.MakeLabel(_judgeSet.NameOf(i), 14, _judgeSet.ColorOf(i));
-            name.CustomMinimumSize = new Vector2(90, 0);
+            var name = Ui.MakeLabel(_judgeSet.NameOf(i), 13, _judgeSet.ColorOf(i));
+            name.CustomMinimumSize = new Vector2(84, 0);
             name.VerticalAlignment = VerticalAlignment.Center;
             name.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(name);
 
-            // 条槽 + 填充条（用两个 Control 自绘避免大量 StyleBox）
-            var track = new JudgeBar
+            row.AddChild(new JudgeBar
             {
                 Ratio = ratio,
                 FillColor = _judgeSet.ColorOf(i),
-                CustomMinimumSize = new Vector2(560, 14),
+                CustomMinimumSize = new Vector2(600, 11),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            };
-            row.AddChild(track);
+            });
 
-            var num = Ui.MakeLabel(hits.ToString(), 14, TextDim);
-            num.CustomMinimumSize = new Vector2(70, 0);
+            var num = Ui.MakeLabel(hits.ToString(), 13, TextDim);
+            num.CustomMinimumSize = new Vector2(64, 0);
             num.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(num);
 
@@ -339,10 +423,8 @@ public sealed partial class ResultScreen : Screen
 
         _scoreAnimTimer += delta;
         double t = Math.Clamp(_scoreAnimTimer / ScoreAnimDuration, 0, 1);
-        // ease-out cubic
         double eased = 1 - Math.Pow(1 - t, 3);
-        int value = (int)Math.Round(_record.Score * eased);
-        _scoreLabel.Text = $"{value:0000000}";
+        _scoreLabel.Text = $"{(int)Math.Round(_record.Score * eased):0000000}";
         if (t >= 1)
         {
             _scoreAnimating = false;
@@ -357,7 +439,7 @@ public sealed partial class ResultScreen : Screen
         valueLabel.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(valueLabel);
 
-        var nameLabel = Ui.MakeLabel(label, 15, Ui.TextDim);
+        var nameLabel = Ui.MakeLabel(label, 14, Ui.TextDim);
         nameLabel.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(nameLabel);
         return box;
@@ -366,11 +448,11 @@ public sealed partial class ResultScreen : Screen
     private static Control DiffChip(string label, string value, Color color)
     {
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(120, 0) };
-        var v = Ui.MakeLabel(value, 20, color);
+        var v = Ui.MakeLabel(value, 19, color);
         v.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(v);
 
-        var l = Ui.MakeLabel(label, 13, Ui.TextDim);
+        var l = Ui.MakeLabel(label, 12, Ui.TextDim);
         l.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(l);
         return box;
@@ -392,7 +474,7 @@ public sealed partial class ResultScreen : Screen
     }
 }
 
-/// <summary>评级徽章圆底：一圈柔和的同心圆 + 实心圆，自绘避免 StyleBoxFlat 开销。</summary>
+/// <summary>评级徽章圆底。</summary>
 internal sealed partial class GradeDisc : Control
 {
     public Color Color = Ui.Accent;
@@ -402,21 +484,18 @@ internal sealed partial class GradeDisc : Control
         var center = Size / 2;
         float radius = Math.Min(Size.X, Size.Y) / 2 - 2;
 
-        // 外发光
         for (int i = 5; i >= 1; i--)
         {
             float r = radius * (1f + i * 0.06f);
             DrawCircle(center, r, Color with { A = 0.06f * (6 - i) / 5f });
         }
 
-        // 底色圆
         DrawCircle(center, radius, Color with { A = 0.16f });
-        // 描边
         DrawArc(center, radius - 1.5f, 0, Mathf.Tau, 64, Color with { A = 0.85f }, 3f, true);
     }
 }
 
-/// <summary>判定分布条：底板 + 按比例填充的色条，自绘。</summary>
+/// <summary>判定分布条。</summary>
 internal sealed partial class JudgeBar : Control
 {
     public double Ratio;
@@ -427,15 +506,108 @@ internal sealed partial class JudgeBar : Control
         var size = Size;
         if (size.X < 2 || size.Y < 2) return;
 
-        var track = new Color(1, 1, 1, 0.06f);
-        DrawRect(new Rect2(Vector2.Zero, size), track);
+        DrawRect(new Rect2(Vector2.Zero, size), new Color(1, 1, 1, 0.06f));
 
         float w = (float)Math.Clamp(Ratio, 0, 1) * size.X;
         if (w > 0)
         {
             DrawRect(new Rect2(0, 0, w, size.Y), FillColor with { A = 0.85f });
-            // 亮头
             if (w > 2) DrawRect(new Rect2(w - 2, 0, 2, size.Y), FillColor);
         }
+    }
+}
+
+/// <summary>打击误差直方图：中间是 0ms，向左偏早、向右偏晚。</summary>
+internal sealed partial class TimingHistogram : Control
+{
+    public int[] Buckets = Array.Empty<int>();
+
+    public override void _Draw()
+    {
+        var size = Size;
+        if (size.X < 10 || size.Y < 10 || Buckets.Length < 3) return;
+
+        int max = 1;
+        foreach (int b in Buckets) max = Math.Max(max, b);
+
+        float w = size.X;
+        float h = size.Y;
+
+        // 中轴线（0ms）
+        float centerX = w * 0.5f;
+        DrawRect(new Rect2(centerX - 0.5f, 0, 1f, h), new Color(1, 1, 1, 0.18f));
+
+        float barW = w / Buckets.Length;
+        for (int i = 0; i < Buckets.Length; i++)
+        {
+            int v = Buckets[i];
+            if (v <= 0) continue;
+
+            float bh = Math.Max(1.5f, (v / (float)max) * (h - 4));
+            float x = i * barW;
+            // 偏早（左）= 橙红，偏晚（右）= 蓝
+            bool early = i < Buckets.Length / 2;
+            var color = early
+                ? new Color("ff9f6b") with { A = 0.8f }
+                : Ui.Accent with { A = 0.8f };
+            DrawRect(new Rect2(x + 0.5f, h - bh, Math.Max(1f, barW - 1f), bh), color);
+        }
+
+        // 刻度标签
+        var font = GetThemeDefaultFont();
+        if (font == null) return;
+        DrawString(font, new Vector2(2, h - 1), "-200", HorizontalAlignment.Left, 40, 10, Ui.TextDim);
+        DrawString(font, new Vector2(w - 42, h - 1), "+200", HorizontalAlignment.Right, 40, 10, Ui.TextDim);
+    }
+}
+
+/// <summary>准确率 / 连击双曲线图。</summary>
+internal sealed partial class CurveGraph : Control
+{
+    public double[] Acc = Array.Empty<double>();
+    public double[] Combo = Array.Empty<double>();
+
+    public override void _Draw()
+    {
+        var size = Size;
+        if (size.X < 10 || size.Y < 10 || Acc.Length < 2) return;
+
+        // 背景网格
+        for (int i = 1; i < 4; i++)
+        {
+            float y = size.Y * i / 4f;
+            DrawRect(new Rect2(0, y, size.X, 1), new Color(1, 1, 1, 0.05f));
+        }
+
+        DrawPolyline(Acc, Ui.Accent, size, 0, 1);
+        DrawPolyline(Combo, Ui.Pink, size, 0, Math.Max(1, Combo.Length > 0 ? Combo.Max() : 1));
+    }
+
+    private void DrawPolyline(double[] values, Color color, Vector2 size, double min, double max)
+    {
+        if (values.Length < 2) return;
+
+        double range = Math.Max(0.0001, max - min);
+        int steps = Math.Min(values.Length, 400);
+        var points = new Vector2[steps];
+        for (int i = 0; i < steps; i++)
+        {
+            int index = (int)((long)i * (values.Length - 1) / Math.Max(1, steps - 1));
+            double v = Math.Clamp((values[index] - min) / range, 0, 1);
+            float x = size.X * i / Math.Max(1, steps - 1);
+            float y = size.Y - 2 - (float)(v * (size.Y - 6));
+            points[i] = new Vector2(x, y);
+        }
+        DrawPolyline(points, color, 2f, true);
+    }
+}
+
+/// <summary>本地小工具：让 Label 支持链式设置（避免写多行）。</summary>
+internal static class LabelChain
+{
+    public static Label AlsoL(this Label label, Action<Label> configure)
+    {
+        configure(label);
+        return label;
     }
 }

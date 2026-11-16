@@ -26,6 +26,8 @@ public enum SongSort
     RecentlyAdded = 3,
     KeyMode = 4,
     Duration = 5,
+    Rating = 6,
+    Level = 7,
 }
 
 /// <summary>谱面库视图：筛选 + 排序 + 分组的结果。</summary>
@@ -65,7 +67,8 @@ public sealed class SongFilterEngine : IDisposable
 
     /// <summary>请求一次筛选（可频繁调用，旧的会被取消）。</summary>
     public void Request(List<SongSet> songs, string query, int keyFilter,
-        SongSort sort, SongGroup group)
+        SongSort sort, SongGroup group, bool favoritesOnly = false,
+        HashSet<string>? favorites = null)
     {
         if (_disposed) return;
 
@@ -78,7 +81,8 @@ public sealed class SongFilterEngine : IDisposable
         // 快照：后台线程不碰可能被主线程改动的集合
         var snapshot = new List<SongSet>(songs);
 
-        _pending = Task.Run(() => Compute(snapshot, query, keyFilter, sort, group, token), token);
+        _pending = Task.Run(() => Compute(snapshot, query, keyFilter, sort, group,
+            favoritesOnly, favorites, token), token);
     }
 
     /// <summary>在主线程每帧调用；有结果就触发 Completed。</summary>
@@ -97,7 +101,8 @@ public sealed class SongFilterEngine : IDisposable
     }
 
     private static LibraryView? Compute(List<SongSet> songs, string query, int keyFilter,
-        SongSort sort, SongGroup group, CancellationToken token)
+        SongSort sort, SongGroup group, bool favoritesOnly, HashSet<string>? favorites,
+        CancellationToken token)
     {
         var view = new LibraryView();
         string q = query.Trim();
@@ -110,6 +115,18 @@ public sealed class SongFilterEngine : IDisposable
             if ((i & 63) == 0 && token.IsCancellationRequested) return null;
 
             var song = songs[i];
+
+            // 收藏过滤：任一难度被收藏即显示
+            if (favoritesOnly)
+            {
+                bool fav = false;
+                if (favorites != null)
+                {
+                    foreach (var c in song.Charts)
+                        if (favorites.Contains(c.ChartPath)) { fav = true; break; }
+                }
+                if (!fav) continue;
+            }
 
             // 键数过滤：任一难度匹配就保留
             if (keyFilter > 0)
@@ -218,8 +235,22 @@ public sealed class SongFilterEngine : IDisposable
             double db = b.Charts.Count > 0 ? b.Charts[0].AudioLength : 0;
             return db.CompareTo(da);
         },
+        SongSort.Rating => (a, b) => SongMaxLevel(b).CompareTo(SongMaxLevel(a)),
+        SongSort.Level => (a, b) => SongMaxLevel(a).CompareTo(SongMaxLevel(b)),
         _ => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
     };
+
+    /// <summary>一首歌里最难难度的评级等级（无谱面返回 0）。</summary>
+    private static int SongMaxLevel(SongSet song)
+    {
+        int max = 0;
+        foreach (var c in song.Charts)
+        {
+            var cached = ChartRating.Peek(c.ChartPath);
+            if (cached != null) max = Math.Max(max, cached.Level);
+        }
+        return max;
+    }
 
     private static int ParseKeyMode(string header)
     {

@@ -38,9 +38,9 @@ public sealed partial class StatsScreen : Screen
         int totalPlays = 0;
         int totalScore = 0;
         double bestAcc = 0;
-        var judgeTotals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         var recent = new List<(DateTime at, ChartInfo chart, SongSet song, ScoreRecord rec)>();
+        var performances = new List<(double value, ChartInfo chart, SongSet song, ScoreRecord rec)>();
 
         foreach (var song in songs)
         {
@@ -52,29 +52,107 @@ public sealed partial class StatsScreen : Screen
                 playedCharts++;
                 totalPlays += history.Count;
 
-                var best = ScoreStore.Best(chart.ChartPath);
+                var best = ScoreStore.BestOverall(chart.ChartPath);
                 if (best != null)
                 {
                     totalScore += best.Score;
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
+
+                    // 表现值 = 谱面等级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
+                    double level = ChartRating.For(chart).Level;
+                    double perf = level * (0.5 + 0.5 * Math.Clamp(best.Accuracy, 0, 1));
+                    performances.Add((perf, chart, song, best));
                 }
 
                 foreach (var rec in history)
                 {
-                    if (rec.Autoplay) continue;
+                    if (!rec.Ranked) continue;
                     recent.Add((rec.AtUtc, chart, song, rec));
                 }
             }
         }
 
+        // 玩家评级：取最强的前 20 个表现求平均（避免刷简单谱无限抬高）
+        double playerRating = 0;
+        if (performances.Count > 0)
+        {
+            var top = performances.OrderByDescending(p => p.value).Take(20).ToList();
+            playerRating = top.Average(p => p.value);
+        }
+
         var cards = new HBoxContainer();
-        cards.AddThemeConstantOverride("separation", 16);
+        cards.AddThemeConstantOverride("separation", 14);
         column.AddChild(cards);
 
+        cards.AddChild(StatCard(Ui.T("stats.rating"), $"{playerRating:0.0}", new Color("ffe066")));
         cards.AddChild(StatCard(Ui.T("stats.charts"), $"{playedCharts} / {totalCharts}", Ui.Accent));
         cards.AddChild(StatCard(Ui.T("stats.plays"), totalPlays.ToString(), Ui.Pink));
         cards.AddChild(StatCard(Ui.T("stats.bestAcc"), $"{bestAcc * 100:0.00}%", Ui.Text));
         cards.AddChild(StatCard(Ui.T("stats.totalScore"), $"{totalScore:0000000}", Ui.Accent));
+
+        // ---- 最佳表现 ----
+        var topCard = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.25f }, 18, 12);
+        topCard.CustomMinimumSize = new Vector2(0, 240);
+        column.AddChild(topCard);
+
+        var topBox = new VBoxContainer();
+        topBox.AddThemeConstantOverride("separation", 6);
+        topCard.AddChild(topBox);
+        topBox.AddChild(Ui.MakeSectionTitle(Ui.T("stats.topPlays"), 18));
+
+        if (performances.Count == 0)
+        {
+            topBox.AddChild(Ui.MakeLabel(Ui.T("stats.empty"), 15, TextDim));
+        }
+        else
+        {
+            var scroll = new ScrollContainer
+            {
+                SizeFlagsVertical = SizeFlags.ExpandFill,
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            };
+            topBox.AddChild(scroll);
+
+            var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            rows.AddThemeConstantOverride("separation", 2);
+            scroll.AddChild(rows);
+
+            int rank = 0;
+            foreach (var (value, chart, song, rec) in performances
+                         .OrderByDescending(p => p.value).Take(12))
+            {
+                rank++;
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
+                row.AddThemeConstantOverride("separation", 14);
+
+                var idx = Ui.MakeLabel($"#{rank}", 14, rank <= 3 ? new Color("ffe066") : TextDim);
+                idx.CustomMinimumSize = new Vector2(46, 0);
+                idx.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(idx);
+
+                var name = Ui.MakeLabel(song.DisplayName, 15, Ui.Text);
+                name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                name.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(name);
+
+                row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 12));
+
+                var lv = Ui.MakeLabel($"LV {ChartRating.For(chart).Level}", 13, Ui.Accent);
+                lv.CustomMinimumSize = new Vector2(64, 0);
+                lv.HorizontalAlignment = HorizontalAlignment.Right;
+                lv.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(lv);
+
+                var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 13, TextDim);
+                acc.CustomMinimumSize = new Vector2(76, 0);
+                acc.HorizontalAlignment = HorizontalAlignment.Right;
+                acc.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(acc);
+
+                rows.AddChild(row);
+            }
+        }
 
         // 最近游玩列表
         var listCard = Ui.MakeCard(Ui.Presets.CardBg, null, 20, 12);
