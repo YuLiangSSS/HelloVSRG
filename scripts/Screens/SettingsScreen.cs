@@ -497,6 +497,20 @@ public sealed partial class SettingsScreen : Screen
         popupNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(popupNote);
 
+        // Pacemaker 开关
+        var paceBox = new CheckBox
+        {
+            Text = Ui.T("settings.pacemaker"),
+            ButtonPressed = Settings.PacemakerEnabled,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        paceBox.Toggled += on => Settings.SetPacemakerEnabled(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.pacemakerLabel"), paceBox));
+
+        var paceNote = Ui.MakeLabel(Ui.T("settings.pacemakerNote"), 14, TextDim);
+        paceNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(paceNote);
+
         box.AddChild(Ui.Spacer(10));
 
         // ---- 搜索延迟 ----

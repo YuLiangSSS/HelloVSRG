@@ -300,6 +300,10 @@ public sealed partial class Game : Control
     /// <summary>打开独立结算页面。</summary>
     public void ShowResult(ChartInfo chart, ScoreRecord record, ScoreRecord? previousBest, bool isNewBest)
     {
+        // 结算前检查成就：解锁时弹出通知（练习/回放也会检查，但只有真实成绩会推进统计）
+        foreach (var unlocked in Achievements.Evaluate())
+            Notify($"{Ui.T("ach.unlocked")}  {unlocked.Icon}  {Ui.T(unlocked.NameKey)}", "success", 6.0);
+
         var screen = new ResultScreen();
         screen.Setup(chart, record, previousBest, isNewBest);
         // 结算页「返回」回到选歌

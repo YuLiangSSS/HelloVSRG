@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -98,6 +99,7 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>成绩历史对话框（懒创建）。</summary>
     private ConfirmationDialog? _scoresDialog;
     private VBoxContainer? _scoresRows;
+    private ScoreTrendGraph? _scoresTrend;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -1682,11 +1684,19 @@ public sealed partial class SongSelectScreen : Screen
         box.AddThemeConstantOverride("separation", 10);
         dialog.AddChild(box);
 
+        // 成绩趋势：把历史成绩按时间画成折线
+        _scoresTrend = new ScoreTrendGraph
+        {
+            CustomMinimumSize = new Vector2(0, 110),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        box.AddChild(_scoresTrend);
+
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            CustomMinimumSize = new Vector2(0, 380),
+            CustomMinimumSize = new Vector2(0, 320),
         };
         box.AddChild(scroll);
 
@@ -1709,6 +1719,15 @@ public sealed partial class SongSelectScreen : Screen
 
         string path = CurrentChartPathForScores();
         var history = ScoreStore.History(path);
+
+        // 趋势图：旧 → 新（history 是新到旧）
+        if (_scoresTrend != null)
+        {
+            var values = new List<double>(history.Count);
+            for (int i = history.Count - 1; i >= 0; i--) values.Add(history[i].Score);
+            _scoresTrend.Values = values.ToArray();
+            _scoresTrend.QueueRedraw();
+        }
 
         if (history.Count == 0)
         {
@@ -2026,5 +2045,64 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartPanel();
         RefreshBestScore();
         RefreshChartStats();
+    }
+}
+
+/// <summary>成绩趋势折线图（旧 → 新）。</summary>
+internal sealed partial class ScoreTrendGraph : Control
+{
+    public double[] Values = Array.Empty<double>();
+
+    public override void _Draw()
+    {
+        var size = Size;
+        if (size.X < 40 || size.Y < 30) return;
+
+        // 背景
+        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.06f, 0.08f, 0.11f, 0.7f));
+
+        if (Values.Length == 0)
+        {
+            var font0 = GetThemeDefaultFont();
+            if (font0 != null)
+                DrawString(font0, new Vector2(12, size.Y * 0.55f), Loc.T("scores.trendEmpty"),
+                    HorizontalAlignment.Left, size.X - 24, 13, Ui.TextDim);
+            return;
+        }
+
+        double min = Values.Min();
+        double max = Values.Max();
+        if (max - min < 1) { max = min + 1; }
+
+        const float pad = 10f;
+        float w = size.X - pad * 2;
+        float h = size.Y - pad * 2 - 16;
+
+        // 网格线
+        for (int i = 1; i < 4; i++)
+            DrawRect(new Rect2(pad, pad + h * i / 4f, w, 1), new Color(1, 1, 1, 0.05f));
+
+        var points = new Vector2[Values.Length];
+        for (int i = 0; i < Values.Length; i++)
+        {
+            float x = Values.Length == 1 ? pad + w * 0.5f : pad + w * i / (Values.Length - 1);
+            float y = pad + h - (float)((Values[i] - min) / (max - min) * h);
+            points[i] = new Vector2(x, y);
+        }
+
+        if (points.Length >= 2)
+            DrawPolyline(points, Ui.Accent, 2f, true);
+
+        // 最佳点标记
+        int bestIndex = Array.IndexOf(Values, Values.Max());
+        if (bestIndex >= 0)
+            DrawCircle(points[bestIndex], 4f, new Color("ffe066"));
+
+        var font = GetThemeDefaultFont();
+        if (font == null) return;
+        DrawString(font, new Vector2(pad, size.Y - 4),
+            $"{min:0000000}", HorizontalAlignment.Left, 90, 11, Ui.TextDim);
+        DrawString(font, new Vector2(size.X - 100, size.Y - 4),
+            $"{max:0000000}", HorizontalAlignment.Right, 90, 11, Ui.TextDim);
     }
 }

@@ -102,6 +102,18 @@ public static class Settings
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
 
+    /// <summary>游玩界面显示 Pacemaker（与最佳成绩的实时差值）。</summary>
+    private static bool _pacemaker = true;
+
+    public static bool PacemakerEnabled => _pacemaker;
+
+    public static void SetPacemakerEnabled(bool on)
+    {
+        _pacemaker = on;
+        MarkModified();
+        Save();
+    }
+
     // ---------- 选歌界面记住的 Mod ----------
 
     /// <summary>上次选择的速率。</summary>
@@ -378,6 +390,7 @@ public static class Settings
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
+        _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
         _modMirror = (bool)config.GetValue(Section, "mod_mirror", false);
@@ -462,6 +475,7 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
+        _pacemaker = true;
         _modRate = 1.0;
         _modMirror = false;
         _modRandom = false;
@@ -507,6 +521,7 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
+        config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
         config.SetValue(Section, "mod_mirror", _modMirror);
         config.SetValue(Section, "mod_random", _modRandom);

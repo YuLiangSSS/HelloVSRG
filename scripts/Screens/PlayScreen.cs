@@ -116,6 +116,11 @@ public sealed partial class PlayScreen : Screen
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
     private Label? _bestHudLabel;
+
+    /// <summary>Pacemaker：与最佳成绩的实时差值标签。</summary>
+    private Label? _paceLabel;
+    private ScoreRecord? _paceBest;
+    private int _shownPace = int.MinValue;
     private PlayProgress? _progressBar;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
@@ -432,11 +437,21 @@ public sealed partial class PlayScreen : Screen
 
         // 本谱最佳成绩：游玩中偷偷盯着自己最好的一局，有对比更有动力
         var best = ScoreStore.Best(_chart.ChartPath, _mods.Rate);
+        _paceBest = best;
         _bestHudLabel = Ui.MakeLabel(
             best == null ? "" : Ui.T("play.bestScore", $"{best.Score:0000000}"), 15,
             best == null ? TextDim : Accent);
         _bestHudLabel.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(_bestHudLabel);
+
+        // Pacemaker：与最佳成绩的实时差值（按已判定音符比例折算），
+        // 参考 Interlude 的 pacemaker，让「这局比上次好吗」一眼可见。
+        if (best != null && Settings.PacemakerEnabled)
+        {
+            _paceLabel = Ui.MakeLabel("", 15, TextDim);
+            _paceLabel.HorizontalAlignment = HorizontalAlignment.Right;
+            topRight.AddChild(_paceLabel);
+        }
 
         // 顶部中央：歌曲进度条 + 时间（不影响判定，只做进度提示）
         _progressBar = new PlayProgress { MouseFilter = MouseFilterEnum.Ignore };
@@ -1541,6 +1556,32 @@ public sealed partial class PlayScreen : Screen
         {
             _shownAccuracy = accKey;
             _accuracyLabel.Text = $"{acc * 100:0.00}%";
+        }
+
+        UpdatePacemaker();
+    }
+
+    /// <summary>刷新 Pacemaker 差值（只在数值变化时写 Label）。</summary>
+    private void UpdatePacemaker()
+    {
+        if (_paceLabel == null || _paceBest == null) return;
+
+        double ratio = _totalNotesForPace <= 0 ? 0 : Math.Clamp(_accuracyCount / (double)_totalNotesForPace, 0, 1);
+        int pace = (int)Math.Round(_score - _paceBest.Score * ratio);
+        if (pace == _shownPace) return;
+        _shownPace = pace;
+
+        _paceLabel.Text = pace >= 0 ? $"+{pace}" : pace.ToString();
+        _paceLabel.AddThemeColorOverride("font_color", pace >= 0 ? Ui.Accent : Ui.Danger);
+    }
+
+    /// <summary>参与判定的音符总数（长条按 1 个算）。</summary>
+    private int _totalNotesForPace
+    {
+        get
+        {
+            if (_notes.Length == 0) return 0;
+            return _notes.Length;
         }
     }
 
