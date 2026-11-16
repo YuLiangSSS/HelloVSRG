@@ -374,6 +374,9 @@ public sealed partial class Game : Control
 
         _importing = false;
 
+        // 导入改变了曲库：清扫描缓存，返回选歌/主菜单时能看到新歌
+        ChartLibrary.InvalidateCache();
+
         // 完成通知：把进度条换成一句话结果
         if (failures.Count == 0)
         {

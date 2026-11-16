@@ -81,6 +81,7 @@ public sealed partial class LibraryScreen : Screen
 
         var rescan = Ui.MakeButton(Ui.T("library.rescan"), () =>
         {
+            ChartLibrary.InvalidateCache();
             var songs = ChartLibrary.Scan();
             int charts = 0;
             foreach (var s in songs) charts += s.Charts.Count;
@@ -429,6 +430,7 @@ public sealed partial class LibraryScreen : Screen
     /// <summary>重新扫描并更新状态行。</summary>
     private void TriggerRescan()
     {
+        ChartLibrary.InvalidateCache();
         var songs = ChartLibrary.Scan();
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;

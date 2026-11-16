@@ -17,8 +17,36 @@ public static class ChartLibrary
     /// <summary>Mapset 的绝对路径（导出后在 exe 同级，编辑器里在项目根）。</summary>
     public static string MapsetPath => Path.Combine(AppPaths.DataRoot, MapsetDirName);
 
-    /// <summary>扫描 Mapset 下所有歌曲文件夹。</summary>
+    // ---- 扫描缓存 ----
+    // 界面切换时多处会调用 Scan()（主菜单状态栏、选歌、统计、音乐管理器……），
+    // 大曲库下每次全量扫盘并读音频时长很贵。用一个短时效缓存顶住同一帧/同一操作内的重复扫描。
+    private static List<SongSet>? _cache;
+    private static double _cacheStamp;
+    private static double _cacheTtl = 2.0;
+    private static bool _cacheBypass;
+
+    /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
+    public static void InvalidateCache()
+    {
+        _cache = null;
+        _cacheBypass = true;
+    }
+
+    /// <summary>扫描 Mapset 下所有歌曲文件夹（带短时效缓存）。</summary>
     public static List<SongSet> Scan()
+    {
+        double now = Time.GetTicksMsec() / 1000.0;
+        if (!_cacheBypass && _cache != null && now - _cacheStamp < _cacheTtl)
+            return _cache;
+
+        _cacheBypass = false;
+        var songs = ScanCore();
+        _cache = songs;
+        _cacheStamp = now;
+        return songs;
+    }
+
+    private static List<SongSet> ScanCore()
     {
         var songs = new List<SongSet>();
         string root = MapsetPath;
