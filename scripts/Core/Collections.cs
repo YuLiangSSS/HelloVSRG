@@ -202,6 +202,15 @@ public static class Collections
         return Playlists.TryGetValue(name, out var set) ? set.Count : 0;
     }
 
+    /// <summary>歌单内容快照（传给后台筛选线程）。</summary>
+    public static HashSet<string> PlaylistSnapshot(string name)
+    {
+        Load();
+        return Playlists.TryGetValue(name, out var set)
+            ? new HashSet<string>(set, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>某谱面是否在任一歌单里。</summary>
     public static bool InAnyPlaylist(string chartPath)
     {

@@ -68,7 +68,7 @@ public sealed class SongFilterEngine : IDisposable
     /// <summary>请求一次筛选（可频繁调用，旧的会被取消）。</summary>
     public void Request(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly = false,
-        HashSet<string>? favorites = null)
+        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null)
     {
         if (_disposed) return;
 
@@ -82,7 +82,7 @@ public sealed class SongFilterEngine : IDisposable
         var snapshot = new List<SongSet>(songs);
 
         _pending = Task.Run(() => Compute(snapshot, query, keyFilter, sort, group,
-            favoritesOnly, favorites, token), token);
+            favoritesOnly, favorites, allowedCharts, token), token);
     }
 
     /// <summary>在主线程每帧调用；有结果就触发 Completed。</summary>
@@ -102,7 +102,7 @@ public sealed class SongFilterEngine : IDisposable
 
     private static LibraryView? Compute(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly, HashSet<string>? favorites,
-        CancellationToken token)
+        HashSet<string>? allowedCharts, CancellationToken token)
     {
         var view = new LibraryView();
         string q = query.Trim();
@@ -116,7 +116,7 @@ public sealed class SongFilterEngine : IDisposable
 
             var song = songs[i];
 
-            // 收藏过滤：任一难度被收藏即显示
+            // 歌单 / 收藏过滤：任一难度被包含即显示
             if (favoritesOnly)
             {
                 bool fav = false;
@@ -126,6 +126,14 @@ public sealed class SongFilterEngine : IDisposable
                         if (favorites.Contains(c.ChartPath)) { fav = true; break; }
                 }
                 if (!fav) continue;
+            }
+
+            if (allowedCharts != null)
+            {
+                bool any = false;
+                foreach (var c in song.Charts)
+                    if (allowedCharts.Contains(c.ChartPath)) { any = true; break; }
+                if (!any) continue;
             }
 
             // 键数过滤：任一难度匹配就保留

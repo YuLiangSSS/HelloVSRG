@@ -716,6 +716,8 @@ public static class Loc
             "No favorites yet. Tap ☆ in Song Select to add one."),
         ["fav.star"] = ("☆", "☆"),
         ["fav.starred"] = ("★", "★"),
+        ["collections.all"] = ("全部曲目", "All charts"),
+        ["collections.favorites"] = ("☆ 收藏", "☆ Favorites"),
 
         // ===== 校准 =====
         ["calib.title"] = ("延迟校准", "Offset Calibration"),

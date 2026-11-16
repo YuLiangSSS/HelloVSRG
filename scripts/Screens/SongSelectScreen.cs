@@ -67,6 +67,11 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>只看收藏。</summary>
     private static bool _favoritesOnly;
 
+    /// <summary>歌单筛选：0=全部，1=收藏，2+=对应歌单（按名字排序后的下标+2）。</summary>
+    private static int _collectionMode;
+
+    private OptionButton _collectionFilter = null!;
+
     /// <summary>UI：Mod 面板控件。</summary>
     private ValueSlider _rateBar = null!;
     private Label _rateValue = null!;
@@ -130,8 +135,23 @@ public sealed partial class SongSelectScreen : Screen
     private void OnCollectionsChanged()
     {
         if (!IsInstanceValid(this)) return;
-        if (_favoritesOnly) RequestFilter();
+        if (_collectionFilter != null) BuildCollectionOptions();
+        if (_favoritesOnly || _collectionMode >= 2) RequestFilter();
         RefreshFavoriteButton();
+    }
+
+    /// <summary>重建「全部 / 收藏 / 各歌单」下拉。</summary>
+    private void BuildCollectionOptions()
+    {
+        if (_collectionFilter == null) return;
+
+        _collectionFilter.Clear();
+        _collectionFilter.AddItem(Ui.T("collections.all"));
+        _collectionFilter.AddItem(Ui.T("collections.favorites"));
+        foreach (var name in Collections.PlaylistNames) _collectionFilter.AddItem($"♪ {name}");
+
+        if (_collectionMode >= _collectionFilter.ItemCount) _collectionMode = 0;
+        _collectionFilter.Selected = _collectionMode;
     }
 
     private void OnScoresChanged()
@@ -1055,20 +1075,17 @@ public sealed partial class SongSelectScreen : Screen
         suggestBtn.TooltipText = Ui.T("select.suggestNote");
         row2.AddChild(suggestBtn);
 
-        // 只看收藏
-        var favOnly = new CheckBox
+        // 收藏 / 歌单筛选
+        _collectionFilter = Ui.MakeOption(14);
+        _collectionFilter.CustomMinimumSize = new Vector2(150, 34);
+        BuildCollectionOptions();
+        _collectionFilter.ItemSelected += index =>
         {
-            Text = Ui.T("fav.only"),
-            ButtonPressed = _favoritesOnly,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        favOnly.AddThemeFontSizeOverride("font_size", 14);
-        favOnly.Toggled += on =>
-        {
-            _favoritesOnly = on;
+            _collectionMode = Mathf.Clamp((int)index, 0, 999);
+            _favoritesOnly = _collectionMode == 1;
             RequestFilter();
         };
-        row2.AddChild(favOnly);
+        row2.AddChild(_collectionFilter);
     }
 
     /// <summary>推荐一首：优先挑难度接近当前曲目的（±3 级），没有就退回全随机。</summary>
@@ -1163,7 +1180,7 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
-            Collections.FavoritesSnapshot());
+            Collections.FavoritesSnapshot(), BuildPlaylistFilter());
         if (_filter.IsBusy) _loadingLabel.Visible = true;
     }
 
@@ -1201,6 +1218,22 @@ public sealed partial class SongSelectScreen : Screen
             index = _visible.FindIndex(s => string.Equals(s.FolderPath, _lastSelectedFolder, StringComparison.OrdinalIgnoreCase));
         if (index < 0) index = 0;
         SelectSong(index);
+    }
+
+    /// <summary>当前歌单筛选对应的谱面集合；未选歌单时返回 null。</summary>
+    private HashSet<string>? BuildPlaylistFilter()
+    {
+        if (_collectionMode < 2) return null;
+
+        var names = Collections.PlaylistNames;
+        int index = _collectionMode - 2;
+        if (index < 0 || index >= names.Count)
+        {
+            _collectionMode = 0;
+            if (_collectionFilter != null) _collectionFilter.Selected = 0;
+            return null;
+        }
+        return Collections.PlaylistSnapshot(names[index]);
     }
 
     /// <summary>把 _visible 下标映射到 ItemList 行号（跳过分组标题行）。</summary>
