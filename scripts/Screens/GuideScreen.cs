@@ -84,37 +84,42 @@ public sealed partial class GuideScreen : Screen
     private static void Section(VBoxContainer parent, string titleKey)
     {
         parent.AddChild(Ui.Spacer(6));
-        var title = Ui.MakeLabel(Ui.T(titleKey), 22, Ui.Accent);
-        parent.AddChild(title);
+        parent.AddChild(Ui.MakeSectionTitle(Ui.T(titleKey), 22));
     }
 
     private static void Paragraph(VBoxContainer parent, string text)
     {
+        // 每条说明包在一张淡卡片里，行距与视觉层次更清晰
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 16, 10);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+
         var label = Ui.MakeLabel(text, 17, Ui.Text);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        parent.AddChild(label);
+        card.AddChild(label);
+
+        parent.AddChild(card);
     }
 
     /// <summary>快捷键一览：动作名 + 当前实际绑定的键。</summary>
     private static Control BuildHotkeyTable()
     {
-        var panel = Ui.MakePanel();
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.06f), 20, 12);
         var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", 6);
         panel.AddChild(box);
 
         foreach (var action in KeyBindings.Order)
         {
-            var row = new HBoxContainer();
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
             row.AddThemeConstantOverride("separation", 20);
 
             var name = Ui.MakeLabel(Ui.T(KeyBindings.LabelKey(action)), 17, Ui.TextDim);
             name.CustomMinimumSize = new Vector2(260, 0);
+            name.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(name);
 
-            var key = Ui.MakeLabel(KeyBindings.KeyName(KeyBindings.Get(action)), 17, Ui.Text);
-            row.AddChild(key);
+            row.AddChild(Ui.MakeChip(KeyBindings.KeyName(KeyBindings.Get(action)), Ui.Accent, 15));
 
             box.AddChild(row);
         }
