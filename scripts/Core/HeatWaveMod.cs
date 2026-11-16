@@ -18,12 +18,24 @@ public sealed class HeatWaveMod : ModDef
 
     public override IReadOnlyList<ModOption> Options => new[]
     {
-        // 折射强度 / 暖光强度
+        // 整体强度（同时缩放折射与暖光）
         ModOption.Int("strength", "mods.heatwave.strength", 0, 100, 65, 5),
-        // 达到满屏所需的连击数
-        ModOption.Int("fullCombo", "mods.heatwave.fullCombo", 10, 1000, 150, 10),
+        // 折射幅度倍率（%）
+        ModOption.Int("amplitude", "mods.heatwave.amplitude", 10, 300, 100, 10),
+        // 波纹密度倍率（%）
+        ModOption.Int("frequency", "mods.heatwave.frequency", 20, 300, 100, 10),
         // 动画速度倍率（%）
         ModOption.Int("speed", "mods.heatwave.speed", 20, 400, 100, 10),
+        // 暖光/提亮强度（%）
+        ModOption.Int("glow", "mods.heatwave.glow", 0, 100, 35, 5),
+        // 覆盖边缘过渡带宽度（%）
+        ModOption.Int("softness", "mods.heatwave.softness", 5, 60, 22, 1),
+        // 纵向折射比例（%）
+        ModOption.Int("vertical", "mods.heatwave.vertical", 0, 100, 40, 5),
+        // 模糊强度（%）
+        ModOption.Int("blur", "mods.heatwave.blur", 0, 100, 15, 5),
+        // 达到满屏所需的连击数
+        ModOption.Int("fullCombo", "mods.heatwave.fullCombo", 10, 1000, 150, 10),
         // 是否连 HUD 一起扭曲（关 = 分数/连击文字保持清晰）
         ModOption.Toggle("distortHud", "mods.heatwave.distortHud", true),
     };

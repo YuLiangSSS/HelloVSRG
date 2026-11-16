@@ -1711,7 +1711,7 @@ public sealed partial class PlayScreen : Screen
         UpdateSvHud();
     }
 
-    /// <summary>创建热浪后处理节点，按 Mod 参数配置强度与速度。</summary>
+    /// <summary>创建热浪后处理节点，按 Mod 参数配置全部视觉参数。</summary>
     private void CreateHeatWave()
     {
         _heatFullCombo = Mathf.Max(1, _mods.GetInt("heatwave", "fullCombo", 150));
@@ -1719,8 +1719,14 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(_heatWave);
         AddChild(_heatWave);
         _heatWave.Configure(
-            _mods.GetInt("heatwave", "strength", 65) / 100f,
-            _mods.GetInt("heatwave", "speed", 100) / 100f);
+            _mods.GetInt("heatwave", "strength", 65),
+            _mods.GetInt("heatwave", "amplitude", 100),
+            _mods.GetInt("heatwave", "frequency", 100),
+            _mods.GetInt("heatwave", "speed", 100),
+            _mods.GetInt("heatwave", "glow", 35),
+            _mods.GetInt("heatwave", "softness", 22),
+            _mods.GetInt("heatwave", "vertical", 40),
+            _mods.GetInt("heatwave", "blur", 15));
     }
 
     /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击）。</summary>

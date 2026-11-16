@@ -24,6 +24,12 @@ public sealed partial class ModOverlay : Control
     private Label _detailDesc = null!;
     private ScrollContainer _detailScroll = null!;
 
+    /// <summary>预设下拉框（"不载入" + 各预设名）。</summary>
+    private OptionButton _presetOption = null!;
+
+    /// <summary>预设名称输入框。</summary>
+    private LineEdit _presetName = null!;
+
     public event Action<GameMods>? Changed;
 
     public void Load(GameMods mods)
@@ -93,6 +99,46 @@ public sealed partial class ModOverlay : Control
         close.CustomMinimumSize = new Vector2(0, 40);
         header.AddChild(close);
 
+        // 预设：把当前整套 Mod 配置（启用的 Mod + 参数 + 速率）保存成命名预设
+        var presetRow = new HBoxContainer();
+        presetRow.AddThemeConstantOverride("separation", 8);
+        root.AddChild(presetRow);
+
+        var presetLabel = Ui.MakeLabel(Ui.T("mods.preset"), 14, Ui.TextDim);
+        presetLabel.VerticalAlignment = VerticalAlignment.Center;
+        presetRow.AddChild(presetLabel);
+
+        _presetOption = Ui.MakeOption(14);
+        _presetOption.CustomMinimumSize = new Vector2(240, 0);
+        _presetOption.ItemSelected += i =>
+        {
+            int idx = (int)i - 1;
+            if (_presetName != null && idx >= 0 && idx < ModPresetStore.Items.Count)
+                _presetName.Text = ModPresetStore.Items[idx].Name;
+        };
+        presetRow.AddChild(_presetOption);
+
+        var loadBtn = Ui.MakeButton(Ui.T("mods.preset.load"), LoadSelectedPreset, 14);
+        loadBtn.CustomMinimumSize = new Vector2(0, 38);
+        presetRow.AddChild(loadBtn);
+
+        var delBtn = Ui.MakeButton(Ui.T("mods.preset.delete"), DeleteSelectedPreset, 14);
+        delBtn.CustomMinimumSize = new Vector2(0, 38);
+        presetRow.AddChild(delBtn);
+
+        presetRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _presetName = new LineEdit
+        {
+            PlaceholderText = Ui.T("mods.preset.nameHint"),
+            CustomMinimumSize = new Vector2(240, 38),
+        };
+        presetRow.AddChild(_presetName);
+
+        var savePresetBtn = Ui.MakeButton(Ui.T("mods.preset.save"), SavePresetFromUi, 14);
+        savePresetBtn.CustomMinimumSize = new Vector2(0, 38);
+        presetRow.AddChild(savePresetBtn);
+
         // 主体：左列表 + 右参数
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", 20);
@@ -139,6 +185,7 @@ public sealed partial class ModOverlay : Control
         if (_selectedId.Length == 0)
             _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? "";
         Visible = true;
+        RebuildPresetOption();
         RefreshAll();
         Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(this, "modulate:a", 1.0f, 0.12f);
@@ -162,6 +209,71 @@ public sealed partial class ModOverlay : Control
 
     private void Persist()
         => Changed?.Invoke(_mods.Clone());
+
+    // ---------- 预设 ----------
+
+    /// <summary>重建预设下拉：第 0 项是「不载入」占位，其余是已保存的预设名。</summary>
+    private void RebuildPresetOption()
+    {
+        if (_presetOption == null) return;
+
+        ModPresetStore.EnsureLoaded();
+        _presetOption.Clear();
+        _presetOption.AddItem(Ui.T("mods.preset.none"));
+        foreach (var p in ModPresetStore.Items) _presetOption.AddItem(p.Name);
+        _presetOption.Selected = 0;
+    }
+
+    /// <summary>当前下拉选中的预设下标（-1 = 未选）。</summary>
+    private int SelectedPresetIndex => _presetOption == null ? -1 : _presetOption.Selected - 1;
+
+    private void LoadSelectedPreset()
+    {
+        int idx = SelectedPresetIndex;
+        if (idx < 0 || idx >= ModPresetStore.Items.Count) return;
+
+        var preset = ModPresetStore.Items[idx];
+        var loaded = GameMods.FromStorage(preset.Label);
+        loaded.Autoplay = false;
+        _mods = loaded;
+
+        _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? _selectedId;
+        Persist();
+        RefreshAll();
+        if (_presetName != null) _presetName.Text = preset.Name;
+    }
+
+    private void DeleteSelectedPreset()
+    {
+        int idx = SelectedPresetIndex;
+        if (idx < 0 || idx >= ModPresetStore.Items.Count) return;
+
+        ModPresetStore.RemoveAt(idx);
+        RebuildPresetOption();
+        if (_presetName != null) _presetName.Text = "";
+    }
+
+    /// <summary>把当前 Mod 状态存成预设；名称为空时沿用选中预设名或自动命名。</summary>
+    private void SavePresetFromUi()
+    {
+        string name = (_presetName?.Text ?? "").Trim();
+        int idx = SelectedPresetIndex;
+        if (name.Length == 0)
+        {
+            name = idx >= 0 && idx < ModPresetStore.Items.Count
+                ? ModPresetStore.Items[idx].Name
+                : Ui.T("mods.preset.autoName", ModPresetStore.Items.Count + 1);
+        }
+
+        var clone = _mods.Clone();
+        clone.Autoplay = false;
+        ModPresetStore.AddOrUpdate(name, clone.StorageLabel());
+
+        RebuildPresetOption();
+        int newIdx = ModPresetStore.IndexOf(name);
+        if (_presetOption != null && newIdx >= 0) _presetOption.Selected = newIdx + 1;
+        if (_presetName != null) _presetName.Text = name;
+    }
 
     // ---------- 列表 ----------
 
