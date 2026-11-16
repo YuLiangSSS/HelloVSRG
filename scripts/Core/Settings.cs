@@ -146,6 +146,9 @@ public static class Settings
     /// <summary>上次启用的开关型 Mod（分号分隔的 id 列表）。</summary>
     private static string _activeMods = "";
 
+    /// <summary>开关型 Mod 的数值参数（如 "id=1.5;id2=0.3"）。</summary>
+    private static string _modValues = "";
+
     public static double ModRate => _modRate;
 
     /// <summary>当前记住的 mod 组合（不含 Autoplay）。</summary>
@@ -155,14 +158,32 @@ public static class Settings
         foreach (var id in _activeMods.Split(';', StringSplitOptions.RemoveEmptyEntries))
             if (ModRegistry.Find(id) != null)
                 mods.SetActive(id, true);
+
+        foreach (var pair in _modValues.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = pair.IndexOf('=');
+            if (eq <= 0) continue;
+            string id = pair[..eq];
+            if (ModRegistry.Find(id) == null) continue;
+            if (double.TryParse(pair[(eq + 1)..], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double value))
+                mods.SetValue(id, value);
+        }
         return mods;
     }
 
-    /// <summary>保存一整组 Mod 状态（速率 + 启用的 Mod 列表）。</summary>
+    /// <summary>保存一整组 Mod 状态（速率 + 启用的 Mod 列表 + 数值参数）。</summary>
     public static void SetActiveMods(GameMods mods)
     {
         _modRate = Math.Clamp(mods.Rate, GameMods.MinRate, GameMods.MaxRate);
         _activeMods = string.Join(";", mods.ActiveIds);
+
+        var values = new List<string>(4);
+        foreach (var pair in mods.Values)
+            if (mods.IsActive(pair.Key))
+                values.Add($"{pair.Key}={pair.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}");
+        _modValues = string.Join(";", values);
+
         MarkModified();
         Save();
     }
@@ -434,6 +455,7 @@ public static class Settings
             if ((bool)config.GetValue(Section, "mod_random", false)) legacy.Add("random");
             _activeMods = string.Join(";", legacy);
         }
+        _modValues = (string)config.GetValue(Section, "mod_values", "");
 
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
@@ -518,6 +540,7 @@ public static class Settings
         _pacemaker = true;
         _modRate = 1.0;
         _activeMods = "";
+        _modValues = "";
         _restSkipThresholdSec = 5.0;
         _skipLeadMs = 1000.0;
         _frameMode = FrameMode.Limited;
@@ -564,6 +587,7 @@ public static class Settings
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
         config.SetValue(Section, "active_mods", _activeMods);
+        config.SetValue(Section, "mod_values", _modValues);
         // 旧字段继续写一份，回退到旧版本时不会丢镜像/随机
         config.SetValue(Section, "mod_mirror", _activeMods.Contains("mirror", StringComparison.OrdinalIgnoreCase));
         config.SetValue(Section, "mod_random", _activeMods.Contains("random", StringComparison.OrdinalIgnoreCase));

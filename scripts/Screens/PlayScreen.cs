@@ -124,6 +124,10 @@ public sealed partial class PlayScreen : Screen
     private Label? _paceLabel;
     private ScoreRecord? _paceBest;
     private int _shownPace = int.MinValue;
+
+    /// <summary>实时 SV 倍率标签。</summary>
+    private Label? _svHudLabel;
+    private int _shownSvPermille = -1;
     private PlayProgress? _progressBar;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
@@ -426,6 +430,13 @@ public sealed partial class PlayScreen : Screen
         {
             var tagLabel = Ui.MakeLabel(string.Join("   ", tags), 15, Ui.Pink);
             topLeft.AddChild(tagLabel);
+        }
+
+        // 实时 SV 指示：谱面有变速时显示当前倍率
+        if (_chart.HasSv)
+        {
+            _svHudLabel = Ui.MakeLabel("SV 1.00x", 14, Ui.AccentDim);
+            topLeft.AddChild(_svHudLabel);
         }
 
         var topRight = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -1595,6 +1606,20 @@ public sealed partial class PlayScreen : Screen
         }
 
         UpdatePacemaker();
+        UpdateSvHud();
+    }
+
+    /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
+    private void UpdateSvHud()
+    {
+        if (_svHudLabel == null) return;
+
+        int permille = (int)Math.Round(_svTimeline.MultiplierAt(_songTime) * 1000);
+        if (permille == _shownSvPermille) return;
+        _shownSvPermille = permille;
+        _svHudLabel.Text = $"SV {permille / 1000.0:0.00}x";
+        _svHudLabel.AddThemeColorOverride("font_color",
+            Math.Abs(permille - 1000) > 1 ? Ui.Pink : Ui.AccentDim);
     }
 
     /// <summary>刷新 Pacemaker 差值（只在数值变化时写 Label）。</summary>

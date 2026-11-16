@@ -193,6 +193,9 @@ public sealed class GameMods
 
     private readonly HashSet<string> _active = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>开关型 Mod 的数值参数（如未来的「突然出现距离」等）。</summary>
+    private readonly Dictionary<string, double> _values = new(StringComparer.OrdinalIgnoreCase);
+
     public const double MinRate = 0.5;
     public const double MaxRate = 2.0;
     public const double RateStep = 0.05;
@@ -223,7 +226,19 @@ public sealed class GameMods
 
     public IReadOnlyCollection<string> ActiveIds => _active;
 
-    public void ClearMods() => _active.Clear();
+    public void ClearMods()
+    {
+        _active.Clear();
+        _values.Clear();
+    }
+
+    /// <summary>设置/读取开关型 Mod 的数值参数。</summary>
+    public void SetValue(string id, double value) => _values[id] = value;
+
+    public double GetValue(string id, double fallback = 0.0)
+        => _values.TryGetValue(id, out double v) ? v : fallback;
+
+    public IReadOnlyDictionary<string, double> Values => _values;
 
     /// <summary>是否有任何非原速/非自动的 Mod。</summary>
     public bool IsVanilla => Math.Abs(Rate - 1.0) < 0.0001 && _active.Count == 0;
@@ -248,6 +263,7 @@ public sealed class GameMods
             Autoplay = Autoplay,
         };
         foreach (var id in _active) copy._active.Add(id);
+        foreach (var pair in _values) copy._values[pair.Key] = pair.Value;
         return copy;
     }
 
@@ -274,7 +290,12 @@ public sealed class GameMods
 
         var sb = new StringBuilder();
         if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.##};");
-        foreach (var id in _active) sb.Append(id).Append(';');
+        foreach (var id in _active)
+        {
+            sb.Append(id);
+            if (_values.TryGetValue(id, out double value)) sb.Append('=').Append(value.ToString("0.###"));
+            sb.Append(';');
+        }
         if (Autoplay) sb.Append("A;");
         return sb.ToString();
     }
@@ -288,6 +309,21 @@ public sealed class GameMods
         foreach (var part in label.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             if (part.Length == 0) continue;
+
+            // 带数值的写法：id=value
+            int eq = part.IndexOf('=');
+            if (eq > 0)
+            {
+                string id = part[..eq];
+                if (ModRegistry.Find(id) != null
+                    && double.TryParse(part[(eq + 1)..], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double value))
+                {
+                    mods.SetActive(id, true);
+                    mods.SetValue(id, value);
+                }
+                continue;
+            }
 
             // 旧格式：单字母
             switch (part)

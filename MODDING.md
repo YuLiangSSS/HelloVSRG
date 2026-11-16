@@ -48,6 +48,17 @@ ModRegistry.Register(new MyMod());
 - `IsToggle`：默认 `true`，会显示为复选框；数值型 Mod（如 Rate）设为 `false`
 - `ShowInPanel`：设为 `false` 则不在面板显示，但仍可通过存档/回放启用（如 Autoplay）
 
+## 数值参数
+
+如果 Mod 需要可调数值（例如「音符缩放 0.8」「突然出现距离 300ms」），直接使用 `GameMods` 的通用数值槽：
+
+```csharp
+mods.SetValue("my_mod", 0.8);          // 保存
+double v = mods.GetValue("my_mod", 1); // 读取（带默认值）
+```
+
+数值会随 Mod 开关一起写进 `Settings`（`mod_values`）与回放标签（`my_mod=0.8;`），无需新增存档字段。
+
 ## 注意
 
 1. **不要原地修改谱面缓存**：`ApplyNotes` 里请返回新数组（或原样返回），否则第二次游玩会叠加效果。
