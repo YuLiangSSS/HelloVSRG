@@ -1436,6 +1436,20 @@ public sealed partial class PlayScreen : Screen
 
         double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
 
+        // 成绩存档：回放不计入最佳，但仍记录历史（便于复盘）
+        var record = new ScoreRecord
+        {
+            At = DateTime.UtcNow.ToString("O"),
+            Score = _score,
+            Accuracy = acc,
+            MaxCombo = _maxCombo,
+            Autoplay = _autoplay != null,
+            JudgeSetId = _judgeSet.Id,
+            JudgeCounts = (int[])_judgeCounts.Clone(),
+        };
+        var previousBest = ScoreStore.Best(_chart.ChartPath);
+        bool improved = ScoreStore.Submit(_chart.ChartPath, record);
+
         _result = new ResultPanel
         {
             Title = _chart.Title,
@@ -1445,6 +1459,9 @@ public sealed partial class PlayScreen : Screen
             Accuracy = acc,
             JudgeSet = _judgeSet,
             JudgeCounts = _judgeCounts,
+            IsAutoplay = _autoplay != null,
+            IsNewBest = improved,
+            PreviousBest = previousBest,
         };
 
         AddChild(_result);

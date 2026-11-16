@@ -43,6 +43,7 @@ public sealed partial class Game : Control
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
         JudgeSets.Load();
+        ScoreStore.Load();
         Theme = Ui.BuildTheme();
         RenderingServer.SetDefaultClearColor(Ui.Bg);
 
@@ -101,6 +102,7 @@ public sealed partial class Game : Control
         // 退出时兜底存一次设置，避免最后几步改动没落盘
         Settings.FlushOnExit();
         KeyBindings.Save();
+        ScoreStore.Save();
 
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;

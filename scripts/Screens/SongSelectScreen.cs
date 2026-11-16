@@ -50,6 +50,7 @@ public sealed partial class SongSelectScreen : Screen
     private Label _title = null!;
     private Label _artist = null!;
     private Label _meta = null!;
+    private Label _bestLabel = null!;
     private Label _empty = null!;
     private Button _playButton = null!;
 
@@ -214,6 +215,10 @@ public sealed partial class SongSelectScreen : Screen
         _meta = Ui.MakeLabel("", 14, TextDim);
         info.AddChild(_meta);
 
+        // 最佳成绩
+        _bestLabel = Ui.MakeLabel("", 15, Accent);
+        info.AddChild(_bestLabel);
+
         // 难度区（空状态时整块隐藏，避免留白）
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         _chartSection.AddThemeConstantOverride("separation", 8);
@@ -227,7 +232,7 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 96),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); };
+        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
@@ -798,12 +803,46 @@ public sealed partial class SongSelectScreen : Screen
         _jacket.Texture = texture;
 
         _chartList.Clear();
-        foreach (var chart in _song.Charts) _chartList.AddItem(chart.DiffTag);
+        foreach (var chart in _song.Charts)
+        {
+            var rec = ScoreStore.Best(chart.ChartPath);
+            string suffix = rec != null ? $"   ★ {rec.Score:0000000}" : "";
+            _chartList.AddItem(chart.DiffTag + suffix);
+        }
         if (_song.Charts.Count > 0) _chartList.Select(0);
 
+        RefreshBestScore();
         RefreshStartButton();
         RefreshChartPanel();
         StartPreview();
+    }
+
+    /// <summary>在信息面板里显示当前难度的最佳成绩。</summary>
+    private void RefreshBestScore()
+    {
+        if (_bestLabel == null) return;
+
+        string path = CurrentChartPath();
+        if (path.Length == 0)
+        {
+            _bestLabel.Text = "";
+            _bestLabel.Visible = false;
+            return;
+        }
+
+        var rec = ScoreStore.Best(path);
+        _bestLabel.Visible = true;
+        if (rec == null)
+        {
+            _bestLabel.Text = Ui.T("score.none");
+            _bestLabel.AddThemeColorOverride("font_color", TextDim);
+        }
+        else
+        {
+            _bestLabel.Text = Ui.T("score.bestAcc", $"{rec.Score:0000000}", $"{rec.Accuracy * 100:0.00}")
+                              + $"   ♪ {rec.MaxCombo}";
+            _bestLabel.AddThemeColorOverride("font_color", Ui.Accent);
+        }
     }
 
     private void RefreshStartButton()
@@ -987,5 +1026,6 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.EnsureCurrentIsVisible();
         RefreshStartButton();
         RefreshChartPanel();
+        RefreshBestScore();
     }
 }

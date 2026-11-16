@@ -486,11 +486,38 @@ public static class Loc
 
         // 结算
         ["result.header"] = ("结算", "RESULT"),
+        ["result.replayHeader"] = ("回放结算", "REPLAY RESULT"),
+        ["result.newBest"] = ("☆ 新最佳成绩 ☆", "☆ NEW BEST ☆"),
+        ["result.firstClear"] = ("首次完成，已记为最佳成绩", "First clear — saved as your best"),
+        ["result.prevBest"] = ("此前最佳", "Previous Best"),
+        ["result.plusScore"] = ("分差", "Score Δ"),
+        ["result.minusScore"] = ("分差", "Score Δ"),
+        ["result.tie"] = ("与最佳持平", "Matched Best"),
+        ["result.plusAcc"] = ("准确率差", "Acc Δ"),
         ["result.score"] = ("分数", "Score"),
         ["result.accuracy"] = ("准确率", "Accuracy"),
         ["result.maxCombo"] = ("最大连击", "Max Combo"),
         ["result.retry"] = ("重试   (R)", "Retry   (R)"),
         ["result.back"] = ("返回选歌   (Esc)", "Song Select   (Esc)"),
+
+        // 成绩展示（选歌 / 曲库）
+        ["score.best"] = ("最佳 {0}", "Best {0}"),
+        ["score.bestAcc"] = ("最佳 {0}  ·  {1}%", "Best {0} · {1}%"),
+        ["score.played"] = ("已游玩", "Played"),
+        ["score.none"] = ("未游玩", "Not played"),
+        ["score.newTag"] = ("NEW", "NEW"),
+        ["score.history"] = ("游玩记录", "Play History"),
+        ["score.historyEmpty"] = ("还没有成绩记录，去玩一把吧。", "No records yet — play a round!"),
+        ["score.clearAll"] = ("清除全部成绩", "Clear All Scores"),
+        ["score.clearConfirm"] = ("确定要清除所有谱面的成绩记录吗？此操作不可撤销。",
+            "Clear all score records for every chart? This cannot be undone."),
+        ["score.cleared"] = ("已清除全部成绩", "All scores cleared"),
+        ["score.colDate"] = ("时间", "Date"),
+        ["score.colScore"] = ("分数", "Score"),
+        ["score.colAcc"] = ("准确率", "Acc"),
+        ["score.colCombo"] = ("连击", "Combo"),
+        ["score.replay"] = ("回放", "Replay"),
+        ["score.totalPlays"] = ("共 {0} 次游玩", "{0} plays total"),
     };
 
     public static void SetLanguage(string locale)
