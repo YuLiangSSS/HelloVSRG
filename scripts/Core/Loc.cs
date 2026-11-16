@@ -89,6 +89,26 @@ public static class Loc
         ["menu.volDown"] = ("音量 −", "Vol −"),
         ["menu.volUp"] = ("音量 +", "Vol +"),
         ["menu.volume"] = ("主音量 {0}%", "Master volume {0}%"),
+        ["menu.help"] = ("快捷键", "Shortcuts"),
+
+        // F1 快捷键速查
+        ["help.title"] = ("快捷键速查  (F1)", "Shortcuts  (F1)"),
+        ["help.secGlobal"] = ("全局", "Global"),
+        ["help.secSelect"] = ("选歌", "Song Select"),
+        ["help.secResult"] = ("结算", "Result"),
+        ["help.f1"] = ("打开 / 关闭本速查", "Toggle this panel"),
+        ["help.f11"] = ("切换全屏", "Toggle fullscreen"),
+        ["help.altWheel"] = ("调整主音量", "Adjust master volume"),
+        ["help.updown"] = ("上一首 / 下一首", "Prev / next song"),
+        ["help.leftright"] = ("上一个 / 下一个难度", "Prev / next difficulty"),
+        ["help.enter"] = ("开始游戏", "Play"),
+        ["help.escBack"] = ("返回上一页", "Back"),
+        ["help.retry"] = ("重试本曲", "Retry"),
+        ["help.escSelect"] = ("返回选歌", "Back to song select"),
+        ["help.footer"] = ("游玩中 Esc 暂停 / 继续，R 重试。所有按键可在「设置 → 快捷键」里改。",
+            "In game, Esc pauses/resumes and R retries. All keys are rebindable under Settings → Key Bindings."),
+        ["help.close"] = ("关闭", "Close"),
+        ["help.inPlay"] = ("游玩中不显示速查，按 Esc 暂停后再看", "Not available mid-play — press Esc to pause first"),
 
         // 主菜单
         ["menu.title"] = ("主菜单", "Main Menu"),

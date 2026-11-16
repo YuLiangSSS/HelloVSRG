@@ -32,6 +32,9 @@ public sealed partial class Game : Control
     /// <summary>Alt+滚轮调音量时弹出的覆盖层。</summary>
     private VolumeOverlay _volumeOverlay = null!;
 
+    /// <summary>F1 弹出的快捷键速查浮层。</summary>
+    private HelpOverlay _helpOverlay = null!;
+
     public override void _Ready()
     {
         Instance = this;
@@ -63,6 +66,12 @@ public sealed partial class Game : Control
         AddChild(volumeLayer);
         _volumeOverlay = new VolumeOverlay();
         volumeLayer.AddChild(_volumeOverlay);
+
+        // F1 快捷键速查浮层：盖在最上层
+        var helpLayer = new CanvasLayer { Layer = 30 };
+        AddChild(helpLayer);
+        _helpOverlay = new HelpOverlay();
+        helpLayer.AddChild(_helpOverlay);
 
         // UI 音效（按钮点击等），走 Sfx 总线
         UiSounds.Init(this);
@@ -230,6 +239,9 @@ public sealed partial class Game : Control
     /// <summary>弹出右上角通知。</summary>
     public void Notify(string message, string kind = "info", double life = 4.0)
         => _notifications?.Notify(message, kind, life);
+
+    /// <summary>打开 F1 快捷键速查浮层。</summary>
+    public void ShowHelp() => _helpOverlay?.Show();
 
     /// <summary>开始一条带进度条的常驻通知，返回句柄。</summary>
     public int BeginProgress(string message, string kind = "info")
@@ -410,14 +422,30 @@ public sealed partial class Game : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        // F11 切换全屏，不管在哪一屏都可用
-        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.F11)
+        if (@event is InputEventKey key && key.Pressed && !key.Echo)
         {
-            Settings.SetFullscreen(!Settings.Fullscreen);
+            // F1 快捷键速查浮层（游玩中不弹出，避免干扰）
+            if (key.Keycode == Key.F1)
+            {
+                if (_current is PlayScreen)
+                {
+                    Notify(Ui.T("help.inPlay"), "info", 2.0);
+                }
+                else if (_helpOverlay.IsOpen) _helpOverlay.Hide();
+                else _helpOverlay.Show();
+                AcceptEvent();
+                return;
+            }
 
-            // 设置页开着的话刷新一下控件状态（保留原来的返回目标）
-            if (_current is SettingsScreen settings) ShowSettings(settings.OnBack);
-            AcceptEvent();
+            // F11 切换全屏，不管在哪一屏都可用
+            if (key.Keycode == Key.F11)
+            {
+                Settings.SetFullscreen(!Settings.Fullscreen);
+
+                // 设置页开着的话刷新一下控件状态（保留原来的返回目标）
+                if (_current is SettingsScreen settings) ShowSettings(settings.OnBack);
+                AcceptEvent();
+            }
         }
     }
 

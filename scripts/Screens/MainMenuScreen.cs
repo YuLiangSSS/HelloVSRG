@@ -121,6 +121,11 @@ public sealed partial class MainMenuScreen : Screen
         settings.CustomMinimumSize = new Vector2(0, 40);
         bar.AddChild(settings);
 
+        var help = Ui.MakeButton(Ui.T("menu.help"), () => Game.Instance?.ShowHelp(), 15);
+        help.CustomMinimumSize = new Vector2(0, 40);
+        help.TooltipText = "F1";
+        bar.AddChild(help);
+
         return wrap;
     }
 
