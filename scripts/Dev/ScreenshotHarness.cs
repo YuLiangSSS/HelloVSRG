@@ -71,10 +71,28 @@ public sealed partial class ScreenshotHarness : Node
                         Game.Instance?.StartAutoplay(songs[0].Charts[0], 40000);
                     break;
                 }
+                case "result":
+                {
+                    // 用自动回放跳到接近结尾，等它自然结算，抓结算面板
+                    var songs = Core.ChartLibrary.Scan();
+                    if (songs.Count > 0 && songs[0].Charts.Count > 0)
+                    {
+                        var chart = songs[0].Charts[0];
+                        double end = 0;
+                        foreach (var n in chart.Notes) end = Math.Max(end, n.EndTime);
+                        Game.Instance?.StartAutoplay(chart, Math.Max(0, end - 500));
+                    }
+                    break;
+                }
                 default: continue;
             }
 
-            await WaitFrames(step is "play" or "autoplay" ? 150 : 6);
+            await WaitFrames(step switch
+            {
+                "play" or "autoplay" => 150,
+                "result" => 400,
+                _ => 6,
+            });
             Capture(outDir, step);
             GD.Print($"[shot] {step} -> {Path.Combine(outDir, step + ".png")}");
         }
