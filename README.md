@@ -283,6 +283,6 @@ public sealed class MyMod : ModDef
 ## 已知限制（样板阶段）
 
 - 只支持 osu!mania 谱面（`.osu` Mode 3），键数 1~18K；其他模式会被跳过
-- 目前按「音符时间」对齐音频，并读取 osu TimingPoints 的继承段实现 SV 变速；红线段 BPM 变更按 osu!mania 语义不影响下落速度
+- 目前按「音符时间」对齐音频，并读取 osu TimingPoints 的红线（BPM）与绿线（SV）共同计算下落速度；Constant Speed Mod 可忽略变速
 - 评级是基于密度的本地估算，不追求与 Etterna / Interlude 的数值对齐
 - 暂不支持上隐 / 下隐以外的覆盖式视觉 Mod（如 Flashlight），也不支持多人联机
