@@ -65,6 +65,18 @@ ModRegistry.Register(new MyMod());
 
 **随机种子**：参数 id 用 `"seed"` 时，`GameMods.ResolveSeed(Id)` 会在填写了数字时用它，留空时每次游玩都换不同种子。新 Mod 内部直接用 `ctx.Rng` 即可。
 
+## 视觉 / Shader Mod
+
+纯视觉 Mod 不改谱面，只在游玩界面挂一个全屏后处理。参考 `scripts/Core/HeatWaveMod.cs` + `scripts/UI/HeatWaveEffect.cs`（热浪）：
+
+- `ModDef` 只声明 `Id` / `Category = ModCategory.Visual` / `Options`，不实现任何音符钩子。
+- 真正渲染在 `PlayScreen.Build()` 里按 `_mods.IsActive("你的id")` 创建节点；
+  读参数用 `_mods.GetInt("你的id", "参数id", 默认值)`（`GetBool` / `GetFloat` / `GetText` 同理）。
+- 全屏 Shader：`ColorRect` + `canvas_item` shader，用
+  `uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;`
+  读取已经画好的画面做折射 / 调色。覆盖层必须加在 HUD 之后、暂停 `CanvasLayer` 之前。
+- 每帧在 `_Process` 里推进参数（如连击）；未激活时设 `Visible = false`，完全不参与渲染。
+
 ## 注意
 
 1. **不要原地修改谱面缓存**：`ApplyNotes` 里返回新数组（或原样返回）。

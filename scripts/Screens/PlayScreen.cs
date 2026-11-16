@@ -121,6 +121,12 @@ public sealed partial class PlayScreen : Screen
 
     private PlayArea _area = null!;
     private Label _scoreLabel = null!;
+
+    /// <summary>热浪 Mod 的全屏后处理（未启用时为 null）。</summary>
+    private HeatWaveEffect? _heatWave;
+
+    /// <summary>热浪达到满屏所需连击数。</summary>
+    private int _heatFullCombo = 150;
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
@@ -315,6 +321,19 @@ public sealed partial class PlayScreen : Screen
 
         BuildHud();
         BuildPauseLayer();
+
+        // 热浪 Mod：全屏后处理，盖在轨道与 HUD 之上、暂停层之下。
+        // 连击越高，覆盖高度从底部向上增长；未启用时不创建，零开销。
+        if (_mods.IsActive("heatwave"))
+        {
+            _heatFullCombo = Mathf.Max(1, _mods.GetInt("heatwave", "fullCombo", 150));
+            _heatWave = new HeatWaveEffect();
+            Ui.Fill(_heatWave);
+            AddChild(_heatWave);
+            _heatWave.Configure(
+                _mods.GetInt("heatwave", "strength", 65) / 100f,
+                _mods.GetInt("heatwave", "speed", 100) / 100f);
+        }
 
         _toast = new Toast();
         AddChild(_toast);
@@ -843,6 +862,7 @@ public sealed partial class PlayScreen : Screen
                 _area.QueueRedraw();
                 _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
                 UpdateSeekBar();
+                UpdateHeatWave(delta);
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -864,6 +884,7 @@ public sealed partial class PlayScreen : Screen
 
         _area.QueueRedraw();
         UpdateSeekBar();
+        UpdateHeatWave(delta);
 
         // 练习模式：到达段落终点后循环或结算
         if (_practice.Enabled && _started && !_finished)
@@ -1674,6 +1695,14 @@ public sealed partial class PlayScreen : Screen
         UpdateSvHud();
     }
 
+    /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击）。</summary>
+    private void UpdateHeatWave(double delta)
+    {
+        if (_heatWave == null) return;
+        float level = _heatFullCombo <= 0 ? 0f : Mathf.Clamp((float)_combo / _heatFullCombo, 0f, 1f);
+        _heatWave.Tick(delta, level);
+    }
+
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
     private void UpdateSvHud()
     {
@@ -1959,6 +1988,7 @@ public sealed partial class PlayScreen : Screen
         _paused = true;
         _pauseLayer.Visible = true;
         _audio.StreamPaused = true;
+        _heatWave?.Freeze();
         RefreshPauseInfo();
     }
 

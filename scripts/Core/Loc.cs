@@ -738,6 +738,12 @@ public static class Loc
         ["mods.constant"] = ("恒定速度（CS）", "Constant Speed"),
         ["mods.constantNote"] = ("忽略谱面的所有 BPM / SV 变速，音符始终按你设定的落速匀速下落（osu!lazer 的 Constant Speed）。",
             "Ignores all BPM / SV scroll changes; notes always fall at your chosen speed (like osu!lazer's Constant Speed)."),
+        ["mods.heatwave"] = ("热浪", "Heat Wave"),
+        ["mods.heatwaveNote"] = ("纯视觉 Mod：连击越高，热浪从屏幕底部向上蔓延，满连击时覆盖整屏。不影响判定与成绩。",
+            "Visual only: the higher your combo, the further the heat wave rises from the bottom; a full combo fills the screen. Doesn't affect judgement or score."),
+        ["mods.heatwave.strength"] = ("热浪强度 (%)", "Heat Strength (%)"),
+        ["mods.heatwave.fullCombo"] = ("满屏所需连击", "Combo for Full Screen"),
+        ["mods.heatwave.speed"] = ("热浪速度 (%)", "Heat Speed (%)"),
 
         ["mods.menuTitle"] = ("Mod 菜单", "Mods"),
         ["mods.menuHint"] = ("可多选；不兼容的 Mod 会变灰", "Multi-select; incompatible mods are greyed out"),

@@ -156,6 +156,7 @@ public static class ModRegistry
         Register(new MirrorMod());
         Register(new RandomMod());
         Register(new ConstantSpeedMod());
+        Register(new HeatWaveMod());
         Register(new AutoplayMod());
 
         // 转谱 / LN 系 Mod
