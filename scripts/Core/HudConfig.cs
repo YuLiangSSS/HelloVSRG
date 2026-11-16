@@ -103,6 +103,30 @@ public sealed class HudConfig
 
     public float AccRight { get; set; } = 40;
 
+    // ---------- 文本组件 ----------
+
+    public bool ShowText { get; set; }
+    public string TextContent { get; set; } = "Hello VSRG";
+    /// <summary>文本左上角 X（基准 1600 宽）。</summary>
+    public float TextX { get; set; } = 100;
+    /// <summary>文本左上角 Y（基准 900 高）。</summary>
+    public float TextY { get; set; } = 100;
+    /// <summary>字号（基准 900 高）。</summary>
+    public int TextSize { get; set; } = 32;
+    /// <summary>文本颜色（#rrggbb）。</summary>
+    public string TextColor { get; set; } = "#ffffff";
+
+    // ---------- 图片组件 ----------
+
+    public bool ShowImage { get; set; }
+    /// <summary>图片文件名（位于 HudAssets/picture 下）。</summary>
+    public string ImageFile { get; set; } = "";
+    public float ImageX { get; set; } = 200;
+    public float ImageY { get; set; } = 200;
+    public float ImageWidth { get; set; } = 240;
+    public float ImageHeight { get; set; } = 240;
+    public float ImageOpacity { get; set; } = 1f;
+
     // ---------- KPS 组件 ----------
 
     /// <summary>是否显示 KPS 组件。</summary>

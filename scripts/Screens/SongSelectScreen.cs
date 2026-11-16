@@ -214,6 +214,9 @@ public sealed partial class SongSelectScreen : Screen
         // 皮肤选择（紧跟在曲库按钮右侧）
         actions.AddChild(MakeSkinPicker());
 
+        // HUD 预设选择（皮肤下拉框旁边）
+        actions.AddChild(MakeHudPresetPicker());
+
         // 皮肤编辑（在皮肤下拉框右边）
         actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
 
@@ -1025,6 +1028,34 @@ public sealed partial class SongSelectScreen : Screen
         };
 
         // 皮肤名可能很长，给个下限宽度避免被内容压扁
+        option.FitToLongestItem = true;
+        return option;
+    }
+
+    /// <summary>标题栏里的 HUD 预设下拉框：选一个预设即套用到当前皮肤。</summary>
+    private Control MakeHudPresetPicker()
+    {
+        var option = Ui.MakeOption(17);
+        option.CustomMinimumSize = new Vector2(260, 48);
+
+        HudPresetStore.EnsureLoaded();
+        option.Clear();
+        option.AddItem(Ui.T("select.hudPresetCurrent"));
+        foreach (var preset in HudPresetStore.Items) option.AddItem(preset.Name);
+        option.Selected = 0;
+
+        option.ItemSelected += index =>
+        {
+            int i = (int)index - 1;
+            if (i < 0) return;
+
+            var cfg = HudPresetStore.Get(i);
+            if (cfg == null) return;
+
+            HudConfig.Save(Settings.ResolveSkin(), cfg);
+            Game.Instance?.Notify(Ui.T("select.hudPresetApplied", HudPresetStore.Items[i].Name), "success");
+        };
+
         option.FitToLongestItem = true;
         return option;
     }

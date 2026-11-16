@@ -22,6 +22,8 @@ public static class HudLayout
         Accuracy,
         ProgressBar,
         Kps,
+        Text,
+        Image,
     }
 
     public static readonly Element[] All =
@@ -34,6 +36,8 @@ public static class HudLayout
         Element.Accuracy,
         Element.ProgressBar,
         Element.Kps,
+        Element.Text,
+        Element.Image,
     };
 
     /// <summary>元素在画布上的实际矩形。</summary>
@@ -103,6 +107,19 @@ public static class HudLayout
 
             case Element.Kps:
                 return KpsLayout.Bounds(cfg, viewport, keyCount);
+
+            case Element.Text:
+            {
+                float size = Math.Max(8f, cfg.TextSize * scale);
+                int lines = 1;
+                foreach (char ch in cfg.TextContent) if (ch == '\n') lines++;
+                float w = Math.Max(60f, cfg.TextContent.Length * size * 0.55f);
+                return new Rect2(cfg.TextX * scaleX, cfg.TextY * scale, w, lines * size * 1.25f);
+            }
+
+            case Element.Image:
+                return new Rect2(cfg.ImageX * scaleX, cfg.ImageY * scale,
+                    Math.Max(8f, cfg.ImageWidth * scaleX), Math.Max(8f, cfg.ImageHeight * scale));
 
             default:
                 return new Rect2();

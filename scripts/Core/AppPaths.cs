@@ -20,12 +20,20 @@ public static class AppPaths
     /// <summary>数据根目录的绝对路径。</summary>
     public static string DataRoot => ResolveDataRoot();
 
+    /// <summary>HUD 资源包根目录（导出的 exe 同级 / 编辑器项目根）。</summary>
+    public static string HudAssetsPath => Path.Combine(DataRoot, "HudAssets");
+
+    /// <summary>HUD 图片资源目录：文本/图片 HUD 组件用的图片、动图放这里。</summary>
+    public static string PicturePath => Path.Combine(HudAssetsPath, "picture");
+
     /// <summary>确保运行时数据目录存在。返回是否全部可用。</summary>
     public static bool EnsureDataDirectories()
     {
         bool ok = true;
         ok &= EnsureDirectory(ChartLibrary.MapsetPath);
         ok &= EnsureDirectory(SkinLibrary.SkinPath);
+        ok &= EnsureDirectory(HudAssetsPath);
+        ok &= EnsureDirectory(PicturePath);
         return ok;
     }
 

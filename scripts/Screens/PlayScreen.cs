@@ -178,6 +178,8 @@ public sealed partial class PlayScreen : Screen
     // ---------- 斜轨 / KPS ----------
     private float _slantSlope;            // 斜轨错切斜率（0 = 不倾斜）
     private KpsOverlay? _kps;
+    private HudTextOverlay? _hudText;
+    private HudImageOverlay? _hudImage;
     private readonly List<double>?[] _lanePressTimes = new List<double>?[18];
     private int _songPressCount;
 
@@ -447,6 +449,17 @@ public sealed partial class PlayScreen : Screen
         _kps.Configure(_hudConfig, _keyCount);
         _kps.Visible = _hudConfig.ShowKps && Settings.KpsMode != Settings.KpsDisplayMode.Off;
 
+        // HUD 文本 / 图片组件
+        _hudText = new HudTextOverlay();
+        Ui.Fill(_hudText);
+        AddChild(_hudText);
+        _hudText.Configure(_hudConfig);
+
+        _hudImage = new HudImageOverlay();
+        Ui.Fill(_hudImage);
+        AddChild(_hudImage);
+        _hudImage.Configure(_hudConfig);
+
         _toast = new Toast();
         AddChild(_toast);
 
@@ -553,6 +566,9 @@ public sealed partial class PlayScreen : Screen
             _kps.Configure(config, _keyCount);
             _kps.Visible = config.ShowKps && Settings.KpsMode != Settings.KpsDisplayMode.Off;
         }
+
+        _hudText?.Configure(config);
+        _hudImage?.Configure(config);
 
         _hud?.QueueRedraw();
     }

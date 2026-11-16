@@ -241,23 +241,35 @@ public sealed partial class HudDragLayer : Control
                     cfg.ComboY = start.ComboY + (float)(dragDelta.Y / scale);
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarHeight = Math.Max(8, start.ProgressBarHeight - (float)(dragDelta.Y / scale));
+                if (_selected == HudLayout.Element.Image)
+                    cfg.ImageHeight = Math.Max(8, start.ImageHeight - (float)(dragDelta.Y / scale));
                 break;
             case DragMode.ResizeS:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarHeight = Math.Max(30, start.ErrorBarHeight + (float)(dragDelta.Y / scale));
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - (float)(dragDelta.Y / scale));
+                if (_selected == HudLayout.Element.Image)
+                    cfg.ImageHeight = Math.Max(8, start.ImageHeight + (float)(dragDelta.Y / scale));
+                if (_selected == HudLayout.Element.Text)
+                    cfg.TextSize = Math.Max(8, start.TextSize + (int)(dragDelta.Y / scale));
                 break;
             case DragMode.ResizeW:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth - (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth - (float)(dragDelta.X / scale));
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth - (float)(dragDelta.X * 2 / scaleX));
+                if (_selected == HudLayout.Element.Image)
+                    cfg.ImageWidth = Math.Max(8, start.ImageWidth - (float)(dragDelta.X / scaleX));
                 break;
             case DragMode.ResizeE:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth + (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth + (float)(dragDelta.X / scale));
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth + (float)(dragDelta.X * 2 / scaleX));
+                if (_selected == HudLayout.Element.Image)
+                    cfg.ImageWidth = Math.Max(8, start.ImageWidth + (float)(dragDelta.X / scaleX));
+                if (_selected == HudLayout.Element.Text)
+                    cfg.TextSize = Math.Max(8, start.TextSize + (int)(dragDelta.X / scale));
                 break;
         }
 
@@ -314,6 +326,20 @@ public sealed partial class HudDragLayer : Control
                 cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - (float)(delta.Y / scale));
                 break;
             }
+
+            case HudLayout.Element.Text:
+            {
+                cfg.TextX = start.TextX + (float)(delta.X / scaleX);
+                cfg.TextY = start.TextY + (float)(delta.Y / scale);
+                break;
+            }
+
+            case HudLayout.Element.Image:
+            {
+                cfg.ImageX = start.ImageX + (float)(delta.X / scaleX);
+                cfg.ImageY = start.ImageY + (float)(delta.Y / scale);
+                break;
+            }
         }
 
         // 吸附
@@ -323,8 +349,8 @@ public sealed partial class HudDragLayer : Control
     /// <summary>对元素矩形应用吸附。</summary>
     private void ApplySnap(HudConfig cfg, float scale, float scaleX)
     {
-        // KPS 支持自由摆放（尤其拆分模式），不参与吸附
-        if (_selected == HudLayout.Element.Kps) return;
+        // KPS / 文本 / 图片支持自由摆放，不参与吸附
+        if (_selected is HudLayout.Element.Kps or HudLayout.Element.Text or HudLayout.Element.Image) return;
 
         var rect = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
 

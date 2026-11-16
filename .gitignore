@@ -36,3 +36,7 @@ obj/
 /scripts/Dev/
 /scenes/DevShot.tscn
 /scenes/ScoreCheck.tscn
+
+# HUD 资源包（运行时数据，不入库）
+/HudAssets/*
+!/HudAssets/.gdignore

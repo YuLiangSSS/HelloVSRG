@@ -53,6 +53,7 @@ public sealed partial class HudEditorScreen : Screen
     private Label _statusLabel = null!;
     private double _statusTimer;
     private VBoxContainer _propBox = null!;
+    private LineEdit _presetName = null!;
 
     private static readonly HudLayout.Element[] ElementOrder =
     {
@@ -64,6 +65,8 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Accuracy,
         HudLayout.Element.ProgressBar,
         HudLayout.Element.Kps,
+        HudLayout.Element.Text,
+        HudLayout.Element.Image,
     };
 
     protected override void Build()
@@ -131,6 +134,27 @@ public sealed partial class HudEditorScreen : Screen
 
     private void BuildLeftPanel(VBoxContainer box)
     {
+        // HUD 预设：把当前布局存成命名预设（选歌界面可一键套用）
+        box.AddChild(Ui.MakeLabel(Ui.T("hud.presetSection"), 16, Accent));
+        var presetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        presetRow.AddThemeConstantOverride("separation", 6);
+        _presetName = new LineEdit
+        {
+            PlaceholderText = Ui.T("hud.presetNameHint"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, 38),
+        };
+        presetRow.AddChild(_presetName);
+        var savePreset = Ui.MakeButton(Ui.T("hud.presetSave"), SavePresetFromUi, 14);
+        savePreset.CustomMinimumSize = new Vector2(0, 38);
+        presetRow.AddChild(savePreset);
+        box.AddChild(presetRow);
+        var presetNote = Ui.MakeLabel(Ui.T("hud.presetNote"), 13, TextDim);
+        presetNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(presetNote);
+
+        box.AddChild(Ui.Spacer(8));
+
         box.AddChild(Ui.MakeLabel(Ui.T("hud.elements"), 16, Accent));
 
         // 元素选择按钮
@@ -175,6 +199,8 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
         HudLayout.Element.ProgressBar => Ui.T("hud.elProgress"),
         HudLayout.Element.Kps => Ui.T("hud.elKps"),
+        HudLayout.Element.Text => Ui.T("hud.elText"),
+        HudLayout.Element.Image => Ui.T("hud.elImage"),
         _ => el.ToString(),
     };
 
@@ -309,7 +335,94 @@ public sealed partial class HudEditorScreen : Screen
                 kpsHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                 _propBox.AddChild(kpsHint);
                 break;
+
+            case HudLayout.Element.Text:
+            {
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowText,
+                    v => { _config.ShowText = v; Apply(); }));
+
+                var contentBox = new VBoxContainer();
+                contentBox.AddChild(Ui.MakeLabel(Ui.T("hud.textContent"), 14, Ui.Text));
+                var contentEdit = new LineEdit
+                {
+                    Text = _config.TextContent,
+                    CustomMinimumSize = new Vector2(0, 38),
+                };
+                contentEdit.TextChanged += text => { _config.TextContent = text; Apply(); };
+                contentBox.AddChild(contentEdit);
+                _propBox.AddChild(contentBox);
+
+                _propBox.AddChild(SliderRow(Ui.T("hud.fontSize"), 10, 160,
+                    _config.TextSize, v => { _config.TextSize = (int)v; Apply(); }));
+
+                var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                colorRow.AddThemeConstantOverride("separation", 10);
+                var colorLabel = Ui.MakeLabel(Ui.T("hud.textColor"), 15, Ui.Text);
+                colorLabel.CustomMinimumSize = new Vector2(120, 0);
+                colorLabel.VerticalAlignment = VerticalAlignment.Center;
+                colorRow.AddChild(colorLabel);
+                var picker = new ColorPickerButton
+                {
+                    Color = ParseHexColor(_config.TextColor),
+                    CustomMinimumSize = new Vector2(160, 36),
+                };
+                picker.ColorChanged += c => { _config.TextColor = "#" + c.ToHtml(false); Apply(); };
+                colorRow.AddChild(picker);
+                _propBox.AddChild(colorRow);
+                break;
+            }
+
+            case HudLayout.Element.Image:
+            {
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowImage,
+                    v => { _config.ShowImage = v; Apply(); }));
+
+                var imgRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                imgRow.AddThemeConstantOverride("separation", 10);
+                var imgLabel = Ui.MakeLabel(Ui.T("hud.imageFile"), 15, Ui.Text);
+                imgLabel.CustomMinimumSize = new Vector2(120, 0);
+                imgLabel.VerticalAlignment = VerticalAlignment.Center;
+                imgRow.AddChild(imgLabel);
+
+                var imgOption = Ui.MakeOption(14);
+                imgOption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                var images = HudAssetLibrary.ListImages();
+                var labels = new List<string> { Ui.T("hud.imageNone") };
+                labels.AddRange(images);
+                Ui.FillOption(imgOption, labels.ToArray());
+                int sel = images.FindIndex(n => string.Equals(n, _config.ImageFile, StringComparison.OrdinalIgnoreCase));
+                imgOption.Selected = sel >= 0 ? sel + 1 : 0;
+                imgOption.ItemSelected += index =>
+                {
+                    int i = (int)index;
+                    _config.ImageFile = i <= 0 ? "" : images[Mathf.Clamp(i - 1, 0, images.Count - 1)];
+                    Apply();
+                };
+                imgRow.AddChild(imgOption);
+                _propBox.AddChild(imgRow);
+
+                _propBox.AddChild(SliderRow(Ui.T("hud.width"), 10, 2000,
+                    _config.ImageWidth, v => { _config.ImageWidth = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.height"), 10, 2000,
+                    _config.ImageHeight, v => { _config.ImageHeight = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
+                    _config.ImageOpacity, v => { _config.ImageOpacity = (float)v; Apply(); }));
+
+                var imgHint = Ui.MakeLabel(Ui.T("hud.imageHint", AppPaths.PicturePath), 12, TextDim);
+                imgHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _propBox.AddChild(imgHint);
+                break;
+            }
         }
+    }
+
+    private static Color ParseHexColor(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Colors.White;
+        string s = text.Trim();
+        if (!s.StartsWith('#')) s = "#" + s;
+        try { return Color.FromHtml(s); }
+        catch { return Colors.White; }
     }
 
     private Control ToggleRow(string title, bool value, Action<bool> onChange)
@@ -359,6 +472,18 @@ public sealed partial class HudEditorScreen : Screen
         if (_skin != null) HudConfig.Save(_skin, _config);
         _play?.ApplyHudConfig(_config);
         SetStatus(Ui.T("hud.applied"));
+    }
+
+    /// <summary>把当前 HUD 布局存成预设。</summary>
+    private void SavePresetFromUi()
+    {
+        string name = (_presetName?.Text ?? "").Trim();
+        if (name.Length == 0)
+            name = Ui.T("hud.presetAutoName", HudPresetStore.Items.Count + 1);
+
+        HudPresetStore.SavePreset(name, _config);
+        if (_presetName != null) _presetName.Text = name;
+        SetStatus(Ui.T("hud.presetSaved", name));
     }
 
     private void StartAutoplay(Control holder)
@@ -445,6 +570,16 @@ public sealed partial class HudEditorScreen : Screen
             case HudLayout.Element.Kps:
                 _config.KpsX += dx;
                 _config.KpsY += dy;
+                changed = true;
+                break;
+            case HudLayout.Element.Text:
+                _config.TextX += dx;
+                _config.TextY += dy;
+                changed = true;
+                break;
+            case HudLayout.Element.Image:
+                _config.ImageX += dx;
+                _config.ImageY += dy;
                 changed = true;
                 break;
         }
