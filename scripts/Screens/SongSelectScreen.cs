@@ -204,6 +204,12 @@ public sealed partial class SongSelectScreen : Screen
         jacketRow.AddThemeConstantOverride("separation", 18);
         info.AddChild(jacketRow);
 
+        // 曲绘卡片（带描边）
+        var jacketCard = Ui.MakeCard(new Color(0, 0, 0, 0), new Color(1, 1, 1, 0.10f), 0, 14);
+        jacketCard.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        jacketCard.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        jacketRow.AddChild(jacketCard);
+
         _jacketHolder = new CenterContainer
         {
             CustomMinimumSize = JacketSize,
@@ -211,7 +217,7 @@ public sealed partial class SongSelectScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkBegin,
             Visible = false,
         };
-        jacketRow.AddChild(_jacketHolder);
+        jacketCard.AddChild(_jacketHolder);
 
         _jacket = new TextureRect
         {
@@ -229,19 +235,30 @@ public sealed partial class SongSelectScreen : Screen
         _judgePanel.CustomMinimumSize = new Vector2(480, 0);
         jacketRow.AddChild(_judgePanel);
 
-        _title = Ui.MakeLabel("", 26, Colors.White);
-        _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        info.AddChild(_title);
+        // 标题卡片：标题 / 作者 / 难度数 / 最佳成绩，集中一栏
+        var titleCard = new VBoxContainer();
+        titleCard.AddThemeConstantOverride("separation", 4);
+        info.AddChild(titleCard);
 
-        _artist = Ui.MakeLabel("", 17, Accent);
-        info.AddChild(_artist);
+        _title = Ui.MakeLabel("", 28, Colors.White);
+        _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        titleCard.AddChild(_title);
+
+        _artist = Ui.MakeLabel("", 18, Accent);
+        titleCard.AddChild(_artist);
+
+        var metaRow = new HBoxContainer();
+        metaRow.AddThemeConstantOverride("separation", 10);
+        titleCard.AddChild(metaRow);
 
         _meta = Ui.MakeLabel("", 14, TextDim);
-        info.AddChild(_meta);
+        _meta.VerticalAlignment = VerticalAlignment.Center;
+        metaRow.AddChild(_meta);
 
-        // 最佳成绩
-        _bestLabel = Ui.MakeLabel("", 15, Accent);
-        info.AddChild(_bestLabel);
+        // 最佳成绩胶囊
+        _bestLabel = Ui.MakeLabel("", 14, Accent);
+        _bestLabel.VerticalAlignment = VerticalAlignment.Center;
+        metaRow.AddChild(_bestLabel);
 
         // 难度区（空状态时整块隐藏，避免留白）
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -858,13 +875,12 @@ public sealed partial class SongSelectScreen : Screen
         _bestLabel.Visible = true;
         if (rec == null)
         {
-            _bestLabel.Text = Ui.T("score.none");
+            _bestLabel.Text = "  ·  " + Ui.T("score.none");
             _bestLabel.AddThemeColorOverride("font_color", TextDim);
         }
         else
         {
-            _bestLabel.Text = Ui.T("score.bestAcc", $"{rec.Score:0000000}", $"{rec.Accuracy * 100:0.00}")
-                              + $"   ♪ {rec.MaxCombo}";
+            _bestLabel.Text = "  ·  ★ " + $"{rec.Score:0000000}" + $"  {rec.Accuracy * 100:0.00}%";
             _bestLabel.AddThemeColorOverride("font_color", Ui.Accent);
         }
     }

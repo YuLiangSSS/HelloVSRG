@@ -28,6 +28,13 @@ public abstract partial class Screen : Control
 
         // 构建完统一给按钮挂点击音，省得每处 new Button 都手动接线
         UI.UiSounds.AttachToButtons(this);
+
+        // 柔和淡入：界面切换不再硬切，观感更顺
+        Modulate = new Color(1, 1, 1, 0);
+        var tween = CreateTween();
+        tween.TweenProperty(this, "modulate:a", 1.0f, 0.14f)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.Out);
     }
 
     /// <summary>子类在这里搭界面。</summary>
