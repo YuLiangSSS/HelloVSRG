@@ -45,6 +45,7 @@ public sealed partial class ScreenshotHarness : Node
                 case "select": Game.Instance?.ShowSongSelect(); break;
                 case "library": Game.Instance?.ShowLibrary(); break;
                 case "guide": Game.Instance?.ShowGuide(); break;
+                case "stats": Game.Instance?.ShowStats(); break;
                 case "settings": Game.Instance?.ShowSettings(); break;
                 case "judge": Game.Instance?.ShowJudgeEditor(null); break;
                 case "colors": Game.Instance?.ShowColorEditor(null); break;

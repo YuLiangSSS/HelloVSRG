@@ -171,6 +171,7 @@ public sealed partial class Game : Control
         if (type == typeof(SongSelectScreen)) return new SongSelectScreen();
         if (type == typeof(LibraryScreen)) return new LibraryScreen();
         if (type == typeof(GuideScreen)) return new GuideScreen();
+        if (type == typeof(StatsScreen)) return new StatsScreen();
         if (type == typeof(SettingsScreen)) return new SettingsScreen();
         if (type == typeof(SkinEditorScreen)) return new SkinEditorScreen();
         if (type == typeof(HudEditorScreen)) return new HudEditorScreen();
@@ -193,6 +194,8 @@ public sealed partial class Game : Control
     public void ShowLibrary() => Swap(new LibraryScreen(), pushHistory: true);
 
     public void ShowGuide() => Swap(new GuideScreen(), pushHistory: true);
+
+    public void ShowStats() => Swap(new StatsScreen(), pushHistory: true);
 
     /// <summary>打开判定集编辑器。</summary>
     public void ShowJudgeEditor(Action? onBack = null)

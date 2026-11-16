@@ -90,6 +90,7 @@ public static class Loc
         ["menu.play"] = ("开始游戏", "Play"),
         ["menu.library"] = ("曲库", "Library"),
         ["menu.guide"] = ("游玩说明", "How to Play"),
+        ["menu.stats"] = ("游玩统计", "Statistics"),
         ["menu.quit"] = ("退出", "Quit"),
         ["menu.continueLabel"] = ("继续游玩 / 上次在听", "Continue / Last played"),
         ["menu.continuePlay"] = ("继续 ▶", "Resume ▶"),
@@ -522,6 +523,16 @@ public static class Loc
         ["score.colCombo"] = ("连击", "Combo"),
         ["score.replay"] = ("回放", "Replay"),
         ["score.totalPlays"] = ("共 {0} 次游玩", "{0} plays total"),
+
+        // 游玩统计页
+        ["stats.title"] = ("游玩统计", "Statistics"),
+        ["stats.charts"] = ("已完成难度", "Charts Played"),
+        ["stats.plays"] = ("总游玩次数", "Total Plays"),
+        ["stats.bestAcc"] = ("最高准确率", "Best Accuracy"),
+        ["stats.totalScore"] = ("最佳分数合计", "Sum of Best Scores"),
+        ["stats.recent"] = ("最近游玩", "Recent Plays"),
+        ["stats.empty"] = ("还没有游玩记录。去选歌界面挑一首开一把吧！",
+            "No plays yet. Hop into Song Select and play a chart!"),
     };
 
     public static void SetLanguage(string locale)
