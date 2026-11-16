@@ -27,6 +27,7 @@ public sealed partial class StatsScreen : Screen
         var header = Ui.MakeHeader(Ui.T("stats.title"), out var actions);
         column.AddChild(header);
         actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("score.clearAll"), OnClearAll, 16));
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 汇总卡片行
@@ -161,6 +162,27 @@ public sealed partial class StatsScreen : Screen
         box.AddChild(l);
 
         return card;
+    }
+
+    private void OnClearAll()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("score.clearAll"),
+            DialogText = Ui.T("score.clearConfirm"),
+            OkButtonText = Ui.T("score.clearAll"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Exclusive = true,
+        };
+        dialog.Confirmed += () =>
+        {
+            ScoreStore.Clear();
+            Game.Instance?.Notify(Ui.T("score.cleared"), "success");
+            // 重建本页刷新统计
+            Game.Instance?.ShowStats();
+        };
+        AddChild(dialog);
+        dialog.PopupCentered(new Vector2I(560, 200));
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
