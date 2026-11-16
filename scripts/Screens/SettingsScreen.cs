@@ -108,6 +108,8 @@ public sealed partial class SettingsScreen : Screen
     {
         var button = Ui.MakeButton(Ui.T(labelKey), () => ShowSection(section), 18);
         button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        button.Alignment = HorizontalAlignment.Left;
+        button.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
         nav.AddChild(button);
         _navButtons[section] = button;
     }
@@ -116,8 +118,18 @@ public sealed partial class SettingsScreen : Screen
     {
         _section = section;
 
+        // 当前分区用主色「高亮 + 左侧竖线」表示，其余保持普通样式（不再统统禁用导致看不出哪个选中）
         foreach (var pair in _navButtons)
-            pair.Value.Disabled = pair.Key == section;
+        {
+            var b = pair.Value;
+            bool active = pair.Key == section;
+            b.Disabled = active;
+            if (active)
+            {
+                b.AddThemeStyleboxOverride("disabled", Ui.Style(0, Ui.Presets.AccentCardBg, Ui.Accent, 2, 10, 28, 13));
+                b.AddThemeColorOverride("font_disabled_color", Ui.Accent);
+            }
+        }
 
         foreach (var child in _content.GetChildren())
         {
