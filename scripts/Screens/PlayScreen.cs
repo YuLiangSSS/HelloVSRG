@@ -92,6 +92,7 @@ public sealed partial class PlayScreen : Screen
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
     private Label? _bestHudLabel;
+    private PlayProgress? _progressBar;
     private Label _readyLabel = null!;
     private CanvasLayer _pauseLayer = null!;
 
@@ -337,6 +338,15 @@ public sealed partial class PlayScreen : Screen
         _bestHudLabel.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(_bestHudLabel);
 
+        // 顶部中央：歌曲进度条 + 时间（不影响判定，只做进度提示）
+        _progressBar = new PlayProgress { MouseFilter = MouseFilterEnum.Ignore };
+        _progressBar.SetAnchorsPreset(LayoutPreset.TopWide);
+        _progressBar.OffsetLeft = 40;
+        _progressBar.OffsetRight = -40;
+        _progressBar.OffsetTop = 108;
+        _progressBar.OffsetBottom = 108 + 20;
+        hud.AddChild(_progressBar);
+
         // 中央连击与判定
         _comboLabel = Ui.MakeLabel("", 60, Colors.White);
         _comboLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -540,6 +550,7 @@ public sealed partial class PlayScreen : Screen
                 _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
                 _area.QueueRedraw();
                 _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
+                _progressBar?.SetProgress(_songTime / TotalSongMs(), _songTime, TotalSongMs());
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -552,6 +563,7 @@ public sealed partial class PlayScreen : Screen
         UpdateHud();
 
         _area.QueueRedraw();
+        UpdateProgressBar();
 
         // 垂直同步在某些机器上会掉到个位数帧率，检测到就自动降级并提示
         _vsyncCheckTimer += delta;
@@ -2013,7 +2025,71 @@ public sealed partial class PlayScreen : Screen
         }
     }
 
+    /// <summary>同步顶部进度条（谱面时间已知总长时）。</summary>
+    private void UpdateProgressBar()
+    {
+        if (_progressBar == null) return;
+        double total = TotalSongMs();
+        double pos = Math.Max(0, _songTime);
+        _progressBar.SetProgress(total <= 0 ? 0 : pos / total, pos, total);
+    }
+
     // ---------- 回放进度条控件 ----------
+
+    /// <summary>
+    /// 游玩时的顶部进度条：一条细线 + 已播放比例 + 右侧时间文字。
+    /// 只读、不拦截鼠标，纯展示，不干扰判定。
+    /// </summary>
+    private sealed partial class PlayProgress : Control
+    {
+        private double _ratio;
+        private double _posMs;
+        private double _totalMs;
+
+        public PlayProgress()
+        {
+            MouseFilter = MouseFilterEnum.Ignore;
+        }
+
+        public void SetProgress(double ratio, double posMs, double totalMs)
+        {
+            double clamped = Math.Clamp(ratio, 0, 1);
+            // 只在分钟/百分比变化明显时重绘，省得每帧刷
+            if (Math.Abs(clamped - _ratio) < 0.0008
+                && Math.Abs(posMs - _posMs) < 200
+                && Math.Abs(totalMs - _totalMs) < 1) return;
+            _ratio = clamped;
+            _posMs = posMs;
+            _totalMs = totalMs;
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            float w = Size.X;
+            if (w < 10) return;
+
+            float y = 4;
+            float h = 4;
+            DrawRect(new Rect2(0, y, w, h), new Color(1, 1, 1, 0.12f));
+            float fw = w * (float)_ratio;
+            if (fw > 0)
+                DrawRect(new Rect2(0, y, fw, h), Ui.Accent with { A = 0.85f });
+            // 播放头
+            DrawCircle(new Vector2(fw, y + h * 0.5f), 5, Ui.Accent);
+
+            var font = GetThemeDefaultFont();
+            if (font != null)
+            {
+                string text = $"{TimeText(_posMs / 1000.0)} / {TimeText(_totalMs / 1000.0)}";
+                DrawString(font, new Vector2(w - 120, y + 18), text,
+                    HorizontalAlignment.Right, 120, 12, new Color(1, 1, 1, 0.5f));
+            }
+        }
+
+        private static string TimeText(double seconds)
+            => $"{(int)(seconds / 60)}:{(int)(seconds % 60):00}";
+    }
 
     /// <summary>
     /// 回放进度条：底部一条细进度轨，可点击跳转、拖动定位。
