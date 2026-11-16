@@ -188,15 +188,24 @@ public sealed partial class PlayScreen : Screen
     }
 
     public void Setup(ChartInfo chart, Autoplay? autoplay = null, GameMods? mods = null,
-        PracticeSettings? practice = null)
+        PracticeSettings? practice = null, ChartNote[]? presetNotes = null, int presetKeyCount = 0)
     {
         _chart = chart;
-        _keyCount = Mathf.Clamp(chart.KeyCount, 1, 18);
 
-        // Mod 在解析音符后统一应用（镜像/随机只改列，不改时间）
+        // Mod 在解析音符后统一应用（镜像/随机只改列，不改时间；转谱 Mod 可改变键数）
         _mods = (mods ?? new GameMods()).Clone();
         _practice = (practice ?? new PracticeSettings()).Clone();
-        _notes = _mods.Apply(chart.Notes, _keyCount, chart.ChartPath);
+
+        if (presetNotes != null)
+        {
+            _notes = presetNotes;
+            _keyCount = Mathf.Clamp(presetKeyCount > 0 ? presetKeyCount : chart.KeyCount, 1, 18);
+        }
+        else
+        {
+            _notes = _mods.Apply(chart, chart.Notes, out int moddedKeys);
+            _keyCount = Mathf.Clamp(moddedKeys, 1, 18);
+        }
 
         // 轨道按键来自设置页，可按键数自行绑定
         _keys = KeyBindings.GetLanes(_keyCount);
@@ -2014,6 +2023,7 @@ public sealed partial class PlayScreen : Screen
             Randomized = _mods.Random,
             Practice = _practice.Enabled,
             ChartLevel = ChartRating.For(_chart).Level,
+            ModsText = _mods.ShortLabel(),
             HitHistogram = (int[])_hitHistogram.Clone(),
             AccCurve = _accSamples.ToArray(),
             ComboCurve = _comboSamples.ToArray(),

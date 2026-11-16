@@ -173,56 +173,34 @@ public static class Settings
         return best;
     }
 
-    /// <summary>上次启用的开关型 Mod（分号分隔的 id 列表）。</summary>
-    private static string _activeMods = "";
-
-    /// <summary>开关型 Mod 的数值参数（如 "id=1.5;id2=0.3"）。</summary>
-    private static string _modValues = "";
+    /// <summary>上次保存的 Mod 状态（GameMods.StorageLabel 格式）。</summary>
+    private static string _modState = "";
 
     public static double ModRate => _modRate;
 
     /// <summary>当前记住的 mod 组合（不含 Autoplay）。</summary>
     public static GameMods CurrentMods()
     {
-        var mods = new GameMods { Rate = _modRate };
-        foreach (var id in _activeMods.Split(';', StringSplitOptions.RemoveEmptyEntries))
-            if (ModRegistry.Find(id) != null)
-                mods.SetActive(id, true);
-
-        foreach (var pair in _modValues.Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int eq = pair.IndexOf('=');
-            if (eq <= 0) continue;
-            string id = pair[..eq];
-            if (ModRegistry.Find(id) == null) continue;
-            if (double.TryParse(pair[(eq + 1)..], System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out double value))
-                mods.SetValue(id, value);
-        }
+        var mods = GameMods.FromStorage(_modState);
+        if (Math.Abs(mods.Rate - 1.0) < 1e-6 && Math.Abs(_modRate - 1.0) > 1e-6)
+            mods.Rate = _modRate;
         return mods;
     }
 
-    /// <summary>保存一整组 Mod 状态（速率 + 启用的 Mod 列表 + 数值参数）。</summary>
+    /// <summary>保存一整组 Mod 状态（速率 + 启用的 Mod + 参数）。</summary>
     public static void SetActiveMods(GameMods mods)
     {
         _modRate = Math.Clamp(mods.Rate, GameMods.MinRate, GameMods.MaxRate);
-        _activeMods = string.Join(";", mods.ActiveIds);
-
-        var values = new List<string>(4);
-        foreach (var pair in mods.Values)
-            if (mods.IsActive(pair.Key))
-                values.Add($"{pair.Key}={pair.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}");
-        _modValues = string.Join(";", values);
-
+        _modState = mods.StorageLabel();
         MarkModified();
         Save();
     }
 
     public static void SetModRate(double rate)
     {
-        _modRate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
-        MarkModified();
-        Save();
+        var mods = CurrentMods();
+        mods.Rate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
+        SetActiveMods(mods);
     }
 
     public static void SetModMirror(bool on)
@@ -477,16 +455,19 @@ public static class Settings
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
         _rateStep = NormalizeRateStep((double)config.GetValue(Section, "rate_step", 0.025));
-        _activeMods = (string)config.GetValue(Section, "active_mods", "");
-        if (_activeMods.Length == 0)
+        _modState = (string)config.GetValue(Section, "mod_state", "");
+        if (_modState.Length == 0)
         {
-            // 兼容旧存档：以前只存 mod_mirror / mod_random 两个布尔
-            var legacy = new List<string>(2);
-            if ((bool)config.GetValue(Section, "mod_mirror", false)) legacy.Add("mirror");
-            if ((bool)config.GetValue(Section, "mod_random", false)) legacy.Add("random");
-            _activeMods = string.Join(";", legacy);
+            // 兼容旧存档：以前存 active_mods（id 列表）+ mod_mirror / mod_random
+            var legacy = new GameMods();
+            string oldActive = (string)config.GetValue(Section, "active_mods", "");
+            foreach (var id in oldActive.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                if (ModRegistry.Find(id) != null) legacy.SetActive(id, true);
+            if ((bool)config.GetValue(Section, "mod_mirror", false)) legacy.SetActive("mirror", true);
+            if ((bool)config.GetValue(Section, "mod_random", false)) legacy.SetActive("random", true);
+            legacy.Rate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
+            _modState = legacy.StorageLabel();
         }
-        _modValues = (string)config.GetValue(Section, "mod_values", "");
 
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
@@ -573,8 +554,7 @@ public static class Settings
         _pacemaker = true;
         _modRate = 1.0;
         _rateStep = 0.025;
-        _activeMods = "";
-        _modValues = "";
+        _modState = "";
         _restSkipThresholdSec = 5.0;
         _skipLeadMs = 1500.0;
         _frameMode = FrameMode.Limited;
@@ -621,11 +601,10 @@ public static class Settings
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
         config.SetValue(Section, "rate_step", _rateStep);
-        config.SetValue(Section, "active_mods", _activeMods);
-        config.SetValue(Section, "mod_values", _modValues);
+        config.SetValue(Section, "mod_state", _modState);
         // 旧字段继续写一份，回退到旧版本时不会丢镜像/随机
-        config.SetValue(Section, "mod_mirror", _activeMods.Contains("mirror", StringComparison.OrdinalIgnoreCase));
-        config.SetValue(Section, "mod_random", _activeMods.Contains("random", StringComparison.OrdinalIgnoreCase));
+        config.SetValue(Section, "mod_mirror", _modState.Contains("mirror", StringComparison.OrdinalIgnoreCase));
+        config.SetValue(Section, "mod_random", _modState.Contains("random", StringComparison.OrdinalIgnoreCase));
         config.SetValue(Section, "rest_skip_threshold_sec", _restSkipThresholdSec);
         config.SetValue(Section, "skip_lead_ms", _skipLeadMs);
         config.SetValue(Section, "frame_mode", (int)_frameMode);

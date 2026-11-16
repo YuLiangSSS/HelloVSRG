@@ -75,14 +75,14 @@ public sealed class Autoplay
     public bool IsHeld(int column)
         => column >= 0 && column < _held.Length && _held[column];
 
-    public Autoplay(ChartInfo chart, JudgeSet judgeSet, int keyCount)
+    public Autoplay(ChartInfo chart, JudgeSet judgeSet, int keyCount, ChartNote[]? notes = null)
     {
         _chart = chart;
         _judgeSet = judgeSet;
         _held = new bool[keyCount];
         JudgeCounts = new int[judgeSet.Windows.Count];
 
-        foreach (var n in chart.Notes)
+        foreach (var n in notes ?? chart.Notes)
         {
             _states.Add(new NoteState { Data = n });
         }

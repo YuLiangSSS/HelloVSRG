@@ -77,12 +77,12 @@ public sealed partial class SongSelectScreen : Screen
     private Label _rateValue = null!;
     private Label _modsChip = null!;
 
-    /// <summary>按 Mod id 生成的开关（新 Mod 注册后会自动出现在这里）。</summary>
-    private readonly System.Collections.Generic.Dictionary<string, CheckBox> _modToggles = new();
-
     /// <summary>落速快捷滑条（与设置同步）。</summary>
     private ValueSlider _scrollBar = null!;
     private Label _scrollValue = null!;
+
+    /// <summary>Mod 覆盖层。</summary>
+    private ModOverlay _modOverlay = null!;
 
     /// <summary>UI：收藏按钮与评级标签。</summary>
     private Button _favButton = null!;
@@ -117,6 +117,17 @@ public sealed partial class SongSelectScreen : Screen
         _mods = Settings.CurrentMods();
         LoadLibrary();
         BuildLayout();
+
+        // Mod 覆盖层
+        _modOverlay = new ModOverlay();
+        _modOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_modOverlay);
+        _modOverlay.Changed += m =>
+        {
+            _mods = m;
+            Settings.SetActiveMods(_mods);
+            RefreshModsPanel();
+        };
 
         // 筛选引擎：后台计算，结果回主线程刷新列表
         _filter = new SongFilterEngine();
@@ -556,35 +567,14 @@ public sealed partial class SongSelectScreen : Screen
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(row);
 
-        // 开关型 Mod：从注册表自动生成（后续新增 Mod 无需改这里）
-        var toggles = new HFlowContainer { CustomMinimumSize = new Vector2(0, 34) };
-        toggles.AddThemeConstantOverride("h_separation", 14);
-        toggles.AddThemeConstantOverride("v_separation", 4);
-
-        _modToggles.Clear();
-        foreach (var def in ModRegistry.PanelToggles)
-        {
-            string id = def.Id;
-            var cb = new CheckBox
-            {
-                Text = Ui.T(def.NameKey),
-                ButtonPressed = _mods.IsActive(id),
-                SizeFlagsVertical = SizeFlags.ShrinkCenter,
-                TooltipText = Ui.T(def.DescKey),
-            };
-            cb.AddThemeFontSizeOverride("font_size", 14);
-            cb.Toggled += on =>
-            {
-                _mods.SetActive(id, on);
-                Settings.SetActiveMods(_mods);
-                RefreshModsPanel();
-            };
-            _modToggles[id] = cb;
-            toggles.AddChild(cb);
-        }
-
-        toggles.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        box.AddChild(toggles);
+        // Mod 菜单（独立覆盖层；支持多选、参数与不兼容置灰）
+        var modRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+        modRow.AddThemeConstantOverride("separation", 10);
+        var modBtn = Ui.MakeButton(Ui.T("mods.menuOpen"), OpenModsMenu, 14);
+        modBtn.CustomMinimumSize = new Vector2(0, 34);
+        modRow.AddChild(modBtn);
+        modRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(modRow);
 
         // 常用速率一键切换
         var quick = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
@@ -672,9 +662,6 @@ public sealed partial class SongSelectScreen : Screen
         _rateBar.SetValueSilent(_mods.Rate);
         _rateValue.Text = $"{_mods.Rate:0.###}x";
 
-        foreach (var pair in _modToggles)
-            pair.Value.SetPressedNoSignal(_mods.IsActive(pair.Key));
-
         string label = _mods.ShortLabel();
         _modsChip.Text = label.Length == 0 ? Ui.T("mods.chipNone") : label;
         _modsChip.AddThemeColorOverride("font_color", label.Length == 0 ? TextDim : Ui.Pink);
@@ -693,6 +680,14 @@ public sealed partial class SongSelectScreen : Screen
     {
         StopPreview();
         Game.Instance?.ShowSkinEditor();
+    }
+
+    /// <summary>打开独立的 Mod 菜单覆盖层。</summary>
+    private void OpenModsMenu()
+    {
+        StopPreview();
+        _modOverlay.Load(_mods);
+        _modOverlay.Open();
     }
 
     /// <summary>打开当前难度的全谱预览覆盖页。</summary>
@@ -2072,6 +2067,7 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
+        if (_modOverlay != null && _modOverlay.Visible) return;
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
 
         switch (key.Keycode)

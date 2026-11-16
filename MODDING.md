@@ -1,30 +1,39 @@
 # 添加自定义 Mod
 
-本项目的 Mod 采用**注册制接口**：新 Mod 只需要继承 `ModDef` 并注册，不需要改 UI、存档或回放代码。
+本项目的 Mod 采用**注册制接口**：新 Mod 只需要继承 `ModDef` 并注册，界面、存档、回放、参数 UI 和兼容性检查都会自动处理。
 
-相关文件：`scripts/Core/Mods.cs`
+相关文件：`scripts/Core/Mods.cs`（框架）、`scripts/Core/BuiltinMods.cs`（内置示例）、`scripts/Core/LNMods.cs` / `NtoMMods.cs` / `ColumnReorderMod.cs` / `DoublePlayGracerMods.cs`（移植示例）。
 
 ## 最小示例
 
 ```csharp
 using HelloVSRG.Core;
 
-/// <summary>示例：把所有音符的列顺序反转（不需要真的这么做，Mirror 已内置）。</summary>
 public sealed class MyMod : ModDef
 {
-    public override string Id => "my_mod";                 // 存档/回放用的唯一 id，别改
+    public override string Id => "my_mod";                 // 存档/回放用的唯一 id，发布后不要改
     public override string NameKey => "mods.myMod";        // Loc.cs 里的文案 key
     public override string DescKey => "mods.myModNote";
-    public override ModCategory Category => ModCategory.Visual;
+    public override ModCategory Category => ModCategory.Convert;
 
-    public override void ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods)
+    public override IReadOnlyList<ModOption> Options => new[]
     {
-        for (int i = 0; i < keyCount; i++) map[i] = keyCount - 1 - map[i];
+        ModOption.Int("amount", "mods.myMod.amount", 0, 100, 50, 5),
+        ModOption.Text("seed", "mods.seed"),
+    };
+
+    // 与哪些 Mod 不兼容（选中后这些会变灰不可选）
+    public override string[] Incompatible => new[] { "some_other_mod" };
+
+    public override ChartNote[] ApplyNotes(ChartNote[] notes, ModContext ctx)
+    {
+        // ctx.KeyCount / ctx.BeatLengthAt(ms) / ctx.Rng / ctx.Int("amount") ...
+        return notes;
     }
 }
 ```
 
-在任意静态初始化处注册一次（例如 `Game._Ready` 或 `ModRegistry` 的静态构造）：
+注册（例如在 `ModRegistry` 静态构造里）：
 
 ```csharp
 ModRegistry.Register(new MyMod());
@@ -34,35 +43,31 @@ ModRegistry.Register(new MyMod());
 
 | 钩子 | 用途 |
 | --- | --- |
-| `ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods)` | 修改列映射（镜像、随机、旋转等） |
-| `ApplyNotes(ChartNote[] notes, int keyCount, string chartPath, GameMods mods)` | 修改音符列表（加假音符、反转、变速等） |
+| `ApplyColumnMap(int[] map, ModContext ctx)` | 修改列映射（镜像、随机、旋转等） |
+| `ApplyNotes(ChartNote[] notes, ModContext ctx)` | 修改音符列表（转谱、LN 转换等） |
+| `OutputKeyCount(int currentKeys, GameMods mods)` | 转谱后新的键数（NtoM / DoublePlay / 列重排覆写） |
 | `ScrollSpeedMultiplier(double songTimeMs, GameMods mods)` | 修改**视觉**滚动速度（不影响判定时间） |
-| `AudioRate(GameMods mods)` | 修改音频播放速率（会再乘到 Rate 上） |
-| `IgnoresScrollVelocity`（属性） | 返回 `true` 时忽略谱面 BPM / SV 变速（参考内置 Constant Speed） |
-| `Label(GameMods mods)` | HUD / 结算里显示的短标签 |
+| `AudioRate(GameMods mods)` | 修改音频播放速率（会乘到 Rate 上） |
+| `IgnoresScrollVelocity`（属性） | 忽略谱面 BPM/SV 变速（Constant Speed） |
+| `Order`（属性） | 应用顺序，越小越先（转谱应先于 LN：NtoM = -10，LN = 60） |
+| `Incompatible`（属性） | 不兼容 Mod id 列表；UI 会自动把不兼容项置灰 |
+| `Options`（属性） | 参数定义，UI 自动生成滑条/复选框/文本框 |
+| `Label(GameMods mods)` | HUD / 结算显示的短标签 |
 
-## 元数据
+## 参数
 
-- `Id`：唯一 id（小写 + 下划线），**存档与回放按 id 记录，发布后不要改**
-- `NameKey` / `DescKey`：`Loc.cs` 中的本地化 key
-- `Category`：`Rate / Mirror / Random / Visual / Gameplay / Fun`，决定面板里的排序
-- `IsToggle`：默认 `true`，会显示为复选框；数值型 Mod（如 Rate）设为 `false`
-- `ShowInPanel`：设为 `false` 则不在面板显示，但仍可通过存档/回放启用（如 Autoplay）
+- `ModOption.Toggle("id", "labelKey", def)`：复选框
+- `ModOption.Int("id", "labelKey", min, max, def, step)`：整数滑条
+- `ModOption.Float(...)`：小数滑条
+- `ModOption.Text("id", "labelKey", def)`：文本框（随机种子就使用它）
 
-## 数值参数
+读取示例：`ctx.Int("amount", 50)`、`ctx.Bool("flag")`、`ctx.Text("rule")`、`ctx.Float("mu", 0.5)`。
 
-如果 Mod 需要可调数值（例如「音符缩放 0.8」「突然出现距离 300ms」），直接使用 `GameMods` 的通用数值槽：
-
-```csharp
-mods.SetValue("my_mod", 0.8);          // 保存
-double v = mods.GetValue("my_mod", 1); // 读取（带默认值）
-```
-
-数值会随 Mod 开关一起写进 `Settings`（`mod_values`）与回放标签（`my_mod=0.8;`），无需新增存档字段。
+**随机种子**：参数 id 用 `"seed"` 时，`GameMods.ResolveSeed(Id)` 会在填写了数字时用它，留空时每次游玩都换不同种子。新 Mod 内部直接用 `ctx.Rng` 即可。
 
 ## 注意
 
-1. **不要原地修改谱面缓存**：`ApplyNotes` 里请返回新数组（或原样返回），否则第二次游玩会叠加效果。
-2. **Random 类 Mod 请用谱面路径做稳定种子**（参考内置 `RandomMod` 的 `StableSeed`），保证同一张谱每次布局一致、成绩可比。
-3. **视觉 Mod 不要改时间轴**：请用 `ScrollSpeedMultiplier`，判定仍以音频时间为准。
-4. 启用状态由 `GameMods` 统一管理；新 Mod 不需要加存档字段——`Settings` 会把已启用的 id 列表存成 `active_mods`，回放里也按 id 记录。
+1. **不要原地修改谱面缓存**：`ApplyNotes` 里返回新数组（或原样返回）。
+2. **视觉 Mod 不要改时间轴**：用 `ScrollSpeedMultiplier`；判定仍以音频时间为准。
+3. `ChartNote` 是结构体：`Time`（开始毫秒）、`EndTime`（长条结束，tap 时等于 Time）、`Column`、`Kind`（Tap/Hold）。工具函数见 `ModNoteUtil`（`Tap/Hold/Add/IsHold/Sorted`）。
+4. 转谱 Mod 请按来源算法处理，且不要依赖音符采样（本项目的 ChartNote 不含采样信息）。

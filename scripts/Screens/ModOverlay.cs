@@ -1,0 +1,428 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using HelloVSRG.Core;
+using HelloVSRG.UI;
+
+namespace HelloVSRG.Screens;
+
+/// <summary>
+/// 独立的 Mod 覆盖层：列出所有 Mod（可多选）、显示每个 Mod 的参数、处理不兼容置灰。
+/// 不兼容规则写在每个 <see cref="ModDef.Incompatible"/> 里：选中一个 Mod 后，与它不兼容的 Mod 立即变灰不可选。
+/// </summary>
+public sealed partial class ModOverlay : Control
+{
+    private GameMods _mods = new();
+    private string _selectedId = "";
+
+    private VBoxContainer _listBox = null!;
+    private VBoxContainer _detailBox = null!;
+    private Label _detailTitle = null!;
+    private Label _detailDesc = null!;
+    private ScrollContainer _detailScroll = null!;
+
+    public event Action<GameMods>? Changed;
+
+    public void Load(GameMods mods)
+    {
+        _mods = mods.Clone();
+        if (_selectedId.Length == 0)
+            _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? "";
+    }
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        SetProcessUnhandledKeyInput(true);
+        Visible = false;
+        Build();
+    }
+
+    private void Build()
+    {
+        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.72f) };
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        dim.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Close();
+        };
+        AddChild(dim);
+
+        var center = new CenterContainer();
+        Ui.Fill(center);
+        center.MouseFilter = MouseFilterEnum.Ignore;
+        AddChild(center);
+
+        var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.5f }, 24, 16);
+        card.CustomMinimumSize = new Vector2(1180, 820);
+        center.AddChild(card);
+
+        var root = new VBoxContainer();
+        root.AddThemeConstantOverride("separation", 12);
+        card.AddChild(root);
+
+        // 标题
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 12);
+        root.AddChild(header);
+
+        var title = Ui.MakeLabel(Ui.T("mods.menuTitle"), 26, Colors.White);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        header.AddChild(title);
+
+        var hint = Ui.MakeLabel(Ui.T("mods.menuHint"), 13, Ui.TextDim);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        header.AddChild(hint);
+
+        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var reset = Ui.MakeButton(Ui.T("mods.resetAll"), () =>
+        {
+            _mods = new GameMods();
+            Persist();
+            RefreshAll();
+        }, 15);
+        reset.CustomMinimumSize = new Vector2(0, 40);
+        header.AddChild(reset);
+
+        var close = Ui.MakeButton(Ui.T("help.close"), Close, 15);
+        close.CustomMinimumSize = new Vector2(0, 40);
+        header.AddChild(close);
+
+        // 主体：左列表 + 右参数
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 20);
+        root.AddChild(body);
+
+        var leftScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(560, 0),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        body.AddChild(leftScroll);
+
+        _listBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _listBox.AddThemeConstantOverride("separation", 6);
+        leftScroll.AddChild(_listBox);
+
+        var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        right.AddThemeConstantOverride("separation", 8);
+        body.AddChild(right);
+
+        _detailTitle = Ui.MakeLabel("", 20, Ui.Accent);
+        right.AddChild(_detailTitle);
+
+        _detailDesc = Ui.MakeLabel("", 14, Ui.TextDim);
+        _detailDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        right.AddChild(_detailDesc);
+
+        _detailScroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        right.AddChild(_detailScroll);
+
+        _detailBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _detailBox.AddThemeConstantOverride("separation", 8);
+        _detailScroll.AddChild(_detailBox);
+    }
+
+    public void Open()
+    {
+        if (_selectedId.Length == 0)
+            _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? "";
+        Visible = true;
+        RefreshAll();
+        Modulate = new Color(1, 1, 1, 0);
+        CreateTween().TweenProperty(this, "modulate:a", 1.0f, 0.12f);
+    }
+
+    public void Close()
+    {
+        Visible = false;
+        Changed?.Invoke(_mods.Clone());
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (!Visible) return;
+        if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
+        {
+            Close();
+            AcceptEvent();
+        }
+    }
+
+    private void Persist()
+        => Changed?.Invoke(_mods.Clone());
+
+    // ---------- 列表 ----------
+
+    private void RefreshAll()
+    {
+        if (_listBox == null) return;
+        RebuildList();
+        RebuildDetail();
+    }
+
+    private void RebuildList()
+    {
+        foreach (var child in _listBox.GetChildren()) { _listBox.RemoveChild(child); child.QueueFree(); }
+
+        foreach (var category in ModRegistry.PanelToggles.GroupBy(d => d.Category).OrderBy(g => (int)g.Key))
+        {
+            var header = Ui.MakeLabel(CategoryName(category.Key), 16, Ui.TextDim);
+            _listBox.AddChild(header);
+
+            foreach (var def in category)
+                _listBox.AddChild(BuildModRow(def));
+        }
+    }
+
+    private Control BuildModRow(ModDef def)
+    {
+        bool active = _mods.IsActive(def.Id);
+        bool blocked = IsBlocked(def);
+
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        row.AddThemeConstantOverride("separation", 8);
+
+        var btn = new Button
+        {
+            ToggleMode = true,
+            ButtonPressed = active,
+            Disabled = blocked,
+            CustomMinimumSize = new Vector2(0, 40),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Alignment = HorizontalAlignment.Left,
+            Text = (active ? "✓  " : "□  ") + Ui.T(def.NameKey),
+        };
+        btn.AddThemeFontSizeOverride("font_size", 16);
+        btn.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
+        if (active)
+        {
+            btn.AddThemeStyleboxOverride("normal", Ui.Style(0, Ui.Presets.AccentCardBg, Ui.Accent, 1, 8, 16, 10));
+            btn.AddThemeColorOverride("font_color", Ui.Accent);
+        }
+        btn.AddThemeColorOverride("font_disabled_color", new Color(0.45f, 0.48f, 0.55f));
+        btn.Toggled += on =>
+        {
+            if (on && blocked) { btn.SetPressedNoSignal(false); return; }
+            _mods.SetActive(def.Id, on);
+            if (on) DisableIncompatible(def);
+            _selectedId = def.Id;
+            Persist();
+            RefreshAll();
+        };
+        btn.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+            {
+                _selectedId = def.Id;
+                RebuildDetail();
+            }
+        };
+        row.AddChild(btn);
+
+        if (blocked)
+        {
+            var why = Ui.MakeLabel(Ui.T("mods.blocked"), 12, Ui.Danger);
+            why.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(why);
+        }
+        else if (def.Incompatible.Length > 0)
+        {
+            var others = def.Incompatible.Where(x => !string.Equals(x, def.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (others.Length > 0)
+            {
+                var why = Ui.MakeLabel(Ui.T("mods.incompatibleHint", string.Join(" / ", others.Select(ModRegistry.NameOf))), 12, Ui.TextDim);
+                why.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(why);
+            }
+        }
+
+        return row;
+    }
+
+    private bool IsBlocked(ModDef def)
+    {
+        if (_mods.IsActive(def.Id)) return false;
+
+        foreach (var other in ModRegistry.All)
+        {
+            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
+            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
+                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private void DisableIncompatible(ModDef def)
+    {
+        foreach (var other in ModRegistry.All)
+        {
+            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
+            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
+                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
+                _mods.SetActive(other.Id, false);
+        }
+    }
+
+    // ---------- 参数 ----------
+
+    private void RebuildDetail()
+    {
+        if (_detailBox == null) return;
+        foreach (var child in _detailBox.GetChildren()) { _detailBox.RemoveChild(child); child.QueueFree(); }
+
+        var def = ModRegistry.Find(_selectedId);
+        if (def == null)
+        {
+            _detailTitle.Text = "";
+            _detailDesc.Text = "";
+            return;
+        }
+
+        _detailTitle.Text = Ui.T(def.NameKey);
+        _detailDesc.Text = Ui.T(def.DescKey);
+
+        _detailBox.AddChild(ToggleRow(def, "mods.enable", _mods.IsActive(def.Id), on =>
+        {
+            if (on && IsBlocked(def)) { RefreshAll(); return; }
+            _mods.SetActive(def.Id, on);
+            if (on) DisableIncompatible(def);
+            Persist();
+            RefreshAll();
+        }));
+
+        if (def.Incompatible.Length > 0)
+        {
+            var others = def.Incompatible.Where(x => !string.Equals(x, def.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (others.Length > 0)
+            {
+                var note = Ui.MakeLabel(Ui.T("mods.incompatibleWith",
+                    string.Join(" / ", others.Select(ModRegistry.NameOf))), 13, Ui.Danger);
+                note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _detailBox.AddChild(note);
+            }
+        }
+
+        foreach (var opt in def.Options)
+            _detailBox.AddChild(BuildOptionRow(def, opt));
+
+        if (def.Options.Count == 0)
+            _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.noOptions"), 13, Ui.TextDim));
+    }
+
+    private Control BuildOptionRow(ModDef def, ModOption opt)
+    {
+        switch (opt.Type)
+        {
+            case ModOptionType.Toggle:
+                return ToggleRow(def, opt.LabelKey, _mods.GetBool(def.Id, opt.Id, opt.DefaultText == "1"), on =>
+                {
+                    _mods.SetText(def.Id, opt.Id, on ? "1" : "0");
+                    Persist();
+                });
+
+            case ModOptionType.Text:
+            {
+                var box = new VBoxContainer();
+                box.AddChild(Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text));
+                var edit = new LineEdit
+                {
+                    Text = _mods.GetText(def.Id, opt.Id, opt.DefaultText),
+                    CustomMinimumSize = new Vector2(0, 38),
+                    PlaceholderText = opt.Id == "seed" ? Ui.T("mods.seedPlaceholder") : "",
+                };
+                edit.TextChanged += text =>
+                {
+                    _mods.SetText(def.Id, opt.Id, text);
+                    Persist();
+                };
+                box.AddChild(edit);
+                if (opt.Id == "seed")
+                    box.AddChild(Ui.MakeLabel(Ui.T("mods.seedNote"), 12, Ui.TextDim));
+                return box;
+            }
+
+            default:
+            {
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                row.AddThemeConstantOverride("separation", 10);
+
+                var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
+                label.CustomMinimumSize = new Vector2(150, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(label);
+
+                bool isInt = opt.Type == ModOptionType.Int;
+                var slider = new ValueSlider
+                {
+                    MinValue = opt.Min,
+                    MaxValue = opt.Max,
+                    Step = opt.Step <= 0 ? 1 : opt.Step,
+                    CustomMinimumSize = new Vector2(220, 28),
+                    SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                };
+                double current = isInt ? _mods.GetInt(def.Id, opt.Id, int.Parse(opt.DefaultText))
+                                       : _mods.GetFloat(def.Id, opt.Id, double.Parse(opt.DefaultText, System.Globalization.CultureInfo.InvariantCulture));
+                slider.SetValueSilent(current);
+                row.AddChild(slider);
+
+                var value = Ui.MakeLabel(isInt ? $"{current:0}" : $"{current:0.###}", 14, Ui.Accent);
+                value.CustomMinimumSize = new Vector2(70, 0);
+                value.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(value);
+
+                slider.ValueChanged += v =>
+                {
+                    if (isInt)
+                    {
+                        int iv = (int)Math.Round(v);
+                        _mods.SetText(def.Id, opt.Id, iv.ToString());
+                        value.Text = $"{iv:0}";
+                    }
+                    else
+                    {
+                        _mods.SetText(def.Id, opt.Id, v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                        value.Text = $"{v:0.###}";
+                    }
+                    Persist();
+                };
+
+                row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+                return row;
+            }
+        }
+    }
+
+    private static Control ToggleRow(ModDef def, string labelKey, bool value, Action<bool> onChange)
+    {
+        var box = new CheckBox { Text = Ui.T(labelKey), ButtonPressed = value };
+        box.AddThemeFontSizeOverride("font_size", 15);
+        box.Toggled += on => onChange(on);
+        return box;
+    }
+
+    private static string CategoryName(ModCategory category) => category switch
+    {
+        ModCategory.Rate => Ui.T("mods.cat.rate"),
+        ModCategory.Mirror => Ui.T("mods.cat.mirror"),
+        ModCategory.Random => Ui.T("mods.cat.random"),
+        ModCategory.Convert => Ui.T("mods.cat.convert"),
+        ModCategory.LN => Ui.T("mods.cat.ln"),
+        ModCategory.Visual => Ui.T("mods.cat.visual"),
+        ModCategory.Gameplay => Ui.T("mods.cat.gameplay"),
+        ModCategory.Fun => Ui.T("mods.cat.fun"),
+        _ => category.ToString(),
+    };
+}

@@ -70,6 +70,11 @@ public sealed class ChartInfo
     /// <summary>谱面是否含 SV 变速。</summary>
     public bool HasSv => ScrollVelocities.Length > 0;
 
+    private ChartTiming? _timing;
+
+    /// <summary>谱面的红线节拍信息（LN 类 Mod 用）。</summary>
+    public ChartTiming Timing => _timing ??= ChartTiming.FromChart(this);
+
     /// <summary>普通音符（点按）数量。</summary>
     public int NoteCount
     {

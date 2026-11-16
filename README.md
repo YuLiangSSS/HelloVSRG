@@ -106,19 +106,28 @@ Mapset/
 
 ## Mod 与练习
 
-选歌界面右侧「Mod」面板（也可用快捷键）：
+选歌界面右侧「打开 Mod 菜单…」会弹出**独立的 Mod 覆盖层**：可多选、可调参数、不兼容的 Mod 自动变灰不可选。
 
-- **速率 0.5x ~ 2.0x**：同时改变音乐速度与判定难度（音高随速度变化）；右侧有 0.75 / 0.9 / 1.0 / 1.1 / 1.25 / 1.5 快捷按钮；`[` / `]` 快捷键微调
-- **镜像（MIR）**：左右翻转轨道，用于打破手法记忆
-- **随机列（RND）**：按谱面路径做种子打乱轨道，同一张谱每次布局一致，成绩可比
-- **恒定速度（CS）**：忽略谱面所有 BPM / SV 变速，音符始终按你设定的落速匀速下落
-- **落速快捷滑条**：选歌时直接调手感
+已内置的 Mod：
+
+- **速率 0.5x ~ 2.0x**（面板滑条 + 快捷按钮 + `[` `]`）
+- **镜像**：可设**镜像概率**（有概率镜像、有概率保留原谱，减少手癖）
+- **随机列**：按种子打乱；种子留空则每次游玩都不同
+- **恒定速度（CS）**：忽略谱面 BPM / SV 变速
+- **列重排**：按规则字符串重排/清空/复制轨道（数字=原列、`-`=清空、`|`=全谱长条、`?`=随机列）
+- **LN 转换器 / LN 长短附加 / LN 简化 / LN 双分布**：移植自 Ez2Lazer 的长条转换系列（带完整参数）
+- **Nk → Mk 转谱 / Nk → Mk 转谱 (Another)**：低键数转高键数
+- **双打 (Double Play)**：4K 8 种双打样式；1~5K 复制为 2/4/6/8/10K
+- **Gracer**：随机时机偏差
+
+**随机种子**：所有带种子的 Mod 都遵循「填数字=固定，留空=每次游玩随机」。
+**不兼容**：例如两个转谱 Mod 或两个 LN 转换 Mod 不能同时选，选择其中一个后其它不兼容项立即变灰。
 
 **练习模式**（选歌 →「练习」或 P 键）：选择段落起点 / 终点并循环，练习成绩不计入最佳，但保留历史与回放。
 
 ### Mod 扩展接口（给开发者）
 
-Mod 系统采用注册制（`scripts/Core/Mods.cs`）：新增 Mod 只需继承 `ModDef` 并 `ModRegistry.Register(...)`，界面开关、存档、回放 id 全自动处理：
+Mod 系统采用注册制（`scripts/Core/Mods.cs`）：新增 Mod 只需继承 `ModDef` 并 `ModRegistry.Register(...)`，界面开关、参数控件、存档、回放 id、不兼容置灰全自动处理：
 
 ```csharp
 public sealed class MyMod : ModDef
@@ -126,16 +135,21 @@ public sealed class MyMod : ModDef
     public override string Id => "my_mod";
     public override string NameKey => "mods.myMod";
     public override string DescKey => "mods.myModNote";
-    public override ModCategory Category => ModCategory.Visual;
+    public override ModCategory Category => ModCategory.Convert;
+    public override string[] Incompatible => new[] { "some_other_mod" };
 
-    public override void ApplyColumnMap(int[] map, int keyCount, string chartPath, GameMods mods)
+    public override IReadOnlyList<ModOption> Options => new[]
     {
-        for (int i = 0; i < keyCount; i++) map[i] = keyCount - 1 - map[i];
-    }
+        ModOption.Int("amount", "mods.myMod.amount", 0, 100, 50, 5),
+        ModOption.Text("seed", "mods.seed"),
+    };
+
+    public override ChartNote[] ApplyNotes(ChartNote[] notes, ModContext ctx)
+        => notes; // 用 ctx.KeyCount / ctx.BeatLengthAt() / ctx.Rng / ctx.Int("amount")
 }
 ```
 
-可用钩子：`ApplyColumnMap`（列映射）、`ApplyNotes`（音符变换）、`ScrollSpeedMultiplier`（视觉滚动速度）、`AudioRate`（音频速率）、`Label`（HUD 标签）。详见 [MODDING.md](MODDING.md)。
+可用钩子：`ApplyColumnMap`、`ApplyNotes`、`OutputKeyCount`、`ScrollSpeedMultiplier`、`AudioRate`、`IgnoresScrollVelocity`、`Order`、`Incompatible`、`Options`。详见 [MODDING.md](MODDING.md)。
 
 ## SV（滚动速度）与上隐 / 下隐
 

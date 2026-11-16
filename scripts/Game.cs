@@ -287,13 +287,16 @@ public sealed partial class Game : Control
         var effective = (mods ?? Settings.CurrentMods()).Clone();
         effective.Autoplay = true;
 
+        // 先算一次转谱结果，让 Autoplay 与 PlayScreen 使用同一份音符（避免随机 Mod 两次结果不同）
+        var previewNotes = effective.Apply(chart, chart.Notes, out int previewKeys);
+
         var autoplay = new Play.Autoplay(chart, JudgeSets.Resolve(chart.OverallDifficulty),
-            Math.Clamp(chart.KeyCount, 1, 18));
+            Mathf.Clamp(previewKeys, 1, 18), previewNotes);
         autoplay.Seek(startMs);
         autoplay.Playing = true;
 
         var play = new PlayScreen();
-        play.Setup(chart, autoplay, effective);
+        play.Setup(chart, autoplay, effective, null, previewNotes, previewKeys);
         Swap(play);
     }
 

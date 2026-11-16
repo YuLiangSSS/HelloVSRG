@@ -63,11 +63,16 @@ public sealed class ScoreRecord
     /// <summary>曲线采样时的总时长（毫秒）。</summary>
     public double CurveTotalMs { get; set; }
 
+    /// <summary>本局使用的 Mod 文本（如 "1.2x MIR RND"），新版本写入；旧档为空时回退到旧字段拼装。</summary>
+    public string ModsText { get; set; } = "";
+
     /// <summary>mod 短标签（如 "1.2x MIR"）。</summary>
     public string ModsLabel
     {
         get
         {
+            if (!string.IsNullOrEmpty(ModsText)) return ModsText;
+
             var parts = new List<string>(4);
             if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.###}x");
             if (Mirrored) parts.Add("MIR");

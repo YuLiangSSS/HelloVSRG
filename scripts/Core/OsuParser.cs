@@ -266,6 +266,46 @@ public static class OsuParser
         return points.ToArray();
     }
 
+    /// <summary>解析 [TimingPoints] 中红线（uninherited）的节拍长度，供 LN 类 Mod 计算拍长。</summary>
+    public static (double Time, double BeatLength)[] ParseBeatLengths(string chartPath)
+    {
+        var points = new List<(double Time, double BeatLength)>();
+        if (!File.Exists(chartPath)) return points.ToArray();
+
+        try
+        {
+            bool inTiming = false;
+            foreach (var raw in File.ReadLines(chartPath))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("//")) continue;
+
+                if (line[0] == '[')
+                {
+                    inTiming = line.StartsWith("[TimingPoints]");
+                    continue;
+                }
+                if (!inTiming) continue;
+
+                var parts = line.Split(',');
+                if (parts.Length < 7) continue;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double time)) continue;
+                if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double beatLength)) continue;
+                if (!int.TryParse(parts[6], out int uninherited) || uninherited == 0) continue;
+                if (beatLength <= 0) continue;
+
+                points.Add((time, beatLength));
+            }
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"节拍解析失败 {chartPath}: {e.Message}");
+        }
+
+        points.Sort((a, b) => a.Time.CompareTo(b.Time));
+        return points.ToArray();
+    }
+
     private static bool TryValue(string line, string key, out string value)
     {
         value = "";
