@@ -217,7 +217,9 @@ public sealed class GameMods
 
     public const double MinRate = 0.5;
     public const double MaxRate = 2.0;
-    public const double RateStep = 0.05;
+
+    /// <summary>速率调节步长（跟随设置：0.05 / 0.025 / 0.01，默认 0.025）。</summary>
+    public static double RateStep => Settings.RateStep;
 
     // ---------- 常用便捷属性（保持旧代码可读） ----------
 
@@ -292,7 +294,7 @@ public sealed class GameMods
     public string ShortLabel()
     {
         var parts = new List<string>(4);
-        if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.##}x");
+        if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.###}x");
 
         foreach (var def in ModRegistry.All)
             if (IsActive(def.Id))
@@ -308,7 +310,7 @@ public sealed class GameMods
         if (IsVanilla && !Autoplay) return "";
 
         var sb = new StringBuilder();
-        if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.##};");
+        if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.###};");
         foreach (var id in _active)
         {
             sb.Append(id);

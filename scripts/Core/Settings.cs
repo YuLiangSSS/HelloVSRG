@@ -143,6 +143,36 @@ public static class Settings
     /// <summary>上次选择的速率。</summary>
     private static double _modRate = 1.0;
 
+    /// <summary>速率调节步长（0.05 / 0.025 / 0.01），默认 0.025。</summary>
+    public static readonly double[] RateSteps = { 0.05, 0.025, 0.01 };
+
+    private static double _rateStep = 0.025;
+
+    public static double RateStep => _rateStep;
+
+    public static void SetRateStep(double step)
+    {
+        _rateStep = NormalizeRateStep(step);
+        MarkModified();
+        Save();
+    }
+
+    private static double NormalizeRateStep(double step)
+    {
+        double best = RateSteps[0];
+        double bestDiff = double.MaxValue;
+        foreach (double option in RateSteps)
+        {
+            double diff = Math.Abs(option - step);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = option;
+            }
+        }
+        return best;
+    }
+
     /// <summary>上次启用的开关型 Mod（分号分隔的 id 列表）。</summary>
     private static string _activeMods = "";
 
@@ -446,6 +476,7 @@ public static class Settings
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
 
         _modRate = Math.Clamp((double)config.GetValue(Section, "mod_rate", 1.0), GameMods.MinRate, GameMods.MaxRate);
+        _rateStep = NormalizeRateStep((double)config.GetValue(Section, "rate_step", 0.025));
         _activeMods = (string)config.GetValue(Section, "active_mods", "");
         if (_activeMods.Length == 0)
         {
@@ -539,6 +570,7 @@ public static class Settings
         _themeAccent = "4fd6ff";
         _pacemaker = true;
         _modRate = 1.0;
+        _rateStep = 0.025;
         _activeMods = "";
         _modValues = "";
         _restSkipThresholdSec = 5.0;
@@ -586,6 +618,7 @@ public static class Settings
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "mod_rate", _modRate);
+        config.SetValue(Section, "rate_step", _rateStep);
         config.SetValue(Section, "active_mods", _activeMods);
         config.SetValue(Section, "mod_values", _modValues);
         // 旧字段继续写一份，回退到旧版本时不会丢镜像/随机

@@ -69,7 +69,7 @@ public sealed class ScoreRecord
         get
         {
             var parts = new List<string>(4);
-            if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.##}x");
+            if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.###}x");
             if (Mirrored) parts.Add("MIR");
             if (Randomized) parts.Add("RND");
             if (Practice) parts.Add("PRACTICE");

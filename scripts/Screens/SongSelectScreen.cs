@@ -541,7 +541,7 @@ public sealed partial class SongSelectScreen : Screen
             Step = GameMods.RateStep,
             CustomMinimumSize = new Vector2(150, 26),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            NudgeStep = 0.05,
+            NudgeStep = GameMods.RateStep,
         };
         _rateBar.ValueChanged += OnRateChanged;
         row.AddChild(_rateBar);
@@ -653,7 +653,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_rateBar == null) return;
 
         _rateBar.SetValueSilent(_mods.Rate);
-        _rateValue.Text = $"{_mods.Rate:0.00}x";
+        _rateValue.Text = $"{_mods.Rate:0.###}x";
 
         foreach (var pair in _modToggles)
             pair.Value.SetPressedNoSignal(_mods.IsActive(pair.Key));
@@ -1387,7 +1387,7 @@ public sealed partial class SongSelectScreen : Screen
 
         var rec = ScoreStore.Best(path, _mods.Rate);
         _bestLabel.Visible = true;
-        string rateSuffix = Math.Abs(_mods.Rate - 1.0) > 0.0001 ? $" @{_mods.Rate:0.##}x" : "";
+        string rateSuffix = Math.Abs(_mods.Rate - 1.0) > 0.0001 ? $" @{_mods.Rate:0.###}x" : "";
         if (rec == null)
         {
             _bestLabel.Text = "  ·  " + Ui.T("score.none") + rateSuffix;

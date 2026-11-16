@@ -421,6 +421,24 @@ public sealed partial class SettingsScreen : Screen
         scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
         box.AddChild(scrollNote);
 
+        // 速率调节步长：0.05 / 0.025 / 0.01（默认 0.025）
+        var rateStepOption = Ui.MakeOption();
+        var stepLabels = new List<string>();
+        foreach (double step in Settings.RateSteps) stepLabels.Add($"{step:0.###}x");
+        Ui.FillOption(rateStepOption, stepLabels.ToArray());
+        int stepIndex = Array.FindIndex(Settings.RateSteps, s => Math.Abs(s - Settings.RateStep) < 1e-6);
+        rateStepOption.Selected = stepIndex >= 0 ? stepIndex : 1;
+        rateStepOption.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, Settings.RateSteps.Length - 1);
+            Settings.SetRateStep(Settings.RateSteps[i]);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.rateStep"), rateStepOption));
+
+        var rateStepNote = Ui.MakeLabel(Ui.T("settings.rateStepNote"), 15, TextDim);
+        rateStepNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(rateStepNote);
+
         box.AddChild(Ui.Spacer(6));
 
         // 全局偏移：滑条 + ±1 微调 + 数值
