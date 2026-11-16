@@ -28,6 +28,8 @@ public enum ModOptionType
     Float,
     Text,
     Choice,
+    /// <summary>颜色选择（存为 rrggbb 文本）。</summary>
+    Color,
 }
 
 /// <summary>下拉选项的一个条目。</summary>
@@ -71,6 +73,10 @@ public sealed class ModOption
 
     public static ModOption Choice(string id, string labelKey, string defaultText, params ModOptionChoice[] choices)
         => new() { Id = id, LabelKey = labelKey, Type = ModOptionType.Choice, DefaultText = defaultText, Choices = choices };
+
+    /// <summary>颜色参数（默认值为 #rrggbb 文本）。UI 会显示颜色选择器。</summary>
+    public static ModOption ColorHex(string id, string labelKey, string defaultHex = "#ffffff")
+        => new() { Id = id, LabelKey = labelKey, Type = ModOptionType.Color, DefaultText = defaultHex };
 }
 
 /// <summary>

@@ -509,6 +509,32 @@ public sealed partial class ModOverlay : Control
                 return row;
             }
 
+            case ModOptionType.Color:
+            {
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                row.AddThemeConstantOverride("separation", 10);
+
+                var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
+                label.CustomMinimumSize = new Vector2(150, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(label);
+
+                var picker = new ColorPickerButton
+                {
+                    Color = ParseHexColor(_mods.GetText(def.Id, opt.Id, opt.DefaultText)),
+                    CustomMinimumSize = new Vector2(160, 36),
+                };
+                picker.ColorChanged += c =>
+                {
+                    _mods.SetText(def.Id, opt.Id, "#" + c.ToHtml(false));
+                    Persist();
+                };
+                row.AddChild(picker);
+
+                row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+                return row;
+            }
+
             default:
             {
                 var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
@@ -566,6 +592,16 @@ public sealed partial class ModOverlay : Control
         box.AddThemeFontSizeOverride("font_size", 15);
         box.Toggled += on => onChange(on);
         return box;
+    }
+
+    /// <summary>把 #rrggbb 文本解析成颜色（用于颜色参数控件）。</summary>
+    private static Color ParseHexColor(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Colors.White;
+        string s = text.Trim();
+        if (!s.StartsWith('#')) s = "#" + s;
+        try { return Color.FromHtml(s); }
+        catch { return Colors.White; }
     }
 
     private static string CategoryName(ModCategory category) => category switch

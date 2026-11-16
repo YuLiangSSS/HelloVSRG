@@ -28,6 +28,12 @@ public sealed class HeatWaveMod : ModDef
         ModOption.Int("speed", "mods.heatwave.speed", 20, 400, 100, 10),
         // 暖光/提亮强度（%）
         ModOption.Int("glow", "mods.heatwave.glow", 0, 100, 35, 5),
+        // 染色颜色（#rrggbb）
+        ModOption.ColorHex("tint", "mods.heatwave.tint", "#FFD9A8"),
+        // 染色强度（%）
+        ModOption.Int("tintStrength", "mods.heatwave.tintStrength", 0, 100, 100, 5),
+        // 色温：0 冷（偏蓝） ↔ 100 暖（偏橙）
+        ModOption.Int("temperature", "mods.heatwave.temperature", 0, 100, 50, 5),
         // 覆盖边缘过渡带宽度（%）
         ModOption.Int("softness", "mods.heatwave.softness", 5, 60, 22, 1),
         // 纵向折射比例（%）

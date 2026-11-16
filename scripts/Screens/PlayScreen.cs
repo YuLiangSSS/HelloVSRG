@@ -1726,7 +1726,20 @@ public sealed partial class PlayScreen : Screen
             _mods.GetInt("heatwave", "glow", 35),
             _mods.GetInt("heatwave", "softness", 22),
             _mods.GetInt("heatwave", "vertical", 40),
-            _mods.GetInt("heatwave", "blur", 15));
+            _mods.GetInt("heatwave", "blur", 15),
+            ParseModColor(_mods.GetText("heatwave", "tint", "#FFD9A8")),
+            _mods.GetInt("heatwave", "tintStrength", 100),
+            _mods.GetInt("heatwave", "temperature", 50));
+    }
+
+    /// <summary>把 Mod 里存的 #rrggbb 文本解析成颜色，失败时用默认暖白。</summary>
+    private static Color ParseModColor(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new Color(1f, 0.85f, 0.66f);
+        string s = text.Trim();
+        if (!s.StartsWith('#')) s = "#" + s;
+        try { return Color.FromHtml(s); }
+        catch { return new Color(1f, 0.85f, 0.66f); }
     }
 
     /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击）。</summary>

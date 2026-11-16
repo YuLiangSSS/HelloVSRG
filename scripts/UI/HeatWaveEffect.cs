@@ -33,6 +33,12 @@ uniform float u_frequency = 1.0;
 uniform float u_speed = 1.0;
 // 暖光/提亮强度 0..1
 uniform float u_glow = 0.35;
+// 染色颜色（用户自选）
+uniform vec4 u_tint : source_color = vec4(1.0, 0.85, 0.66, 1.0);
+// 染色强度 0..1
+uniform float u_tint_mix = 1.0;
+// 色温：0 = 冷（偏蓝），0.5 = 中性，1 = 暖（偏橙）
+uniform float u_temperature = 0.5;
 // 覆盖边缘过渡带宽度 0..1（越大越柔）
 uniform float u_softness = 0.22;
 // 纵向折射占横向的比例 0..1
@@ -80,10 +86,18 @@ void fragment() {
         col = blur_col / 5.0;
     }
 
-    // 暖色微光 + 轻微提亮，热度越高越明显
-    float glow = mask * u_strength * u_glow;
-    vec3 warm = vec3(1.10, 0.90, 0.72);
-    col = mix(col, col * warm + vec3(0.04, 0.015, 0.0), glow);
+    // 色温与染色：把用户选的颜色按色温（冷↔暖）做一次偏色，再按强度混进画面
+    vec3 cool = vec3(0.80, 0.92, 1.15);
+    vec3 warmc = vec3(1.15, 0.88, 0.66);
+    float temp = clamp(u_temperature, 0.0, 1.0);
+    vec3 temp_tint = temp < 0.5
+        ? mix(cool, vec3(1.0), temp * 2.0)
+        : mix(vec3(1.0), warmc, (temp - 0.5) * 2.0);
+    vec3 eff_tint = u_tint.rgb * temp_tint;
+
+    float glow = mask * u_strength * u_glow * u_tint_mix;
+    vec3 tinted = col * eff_tint + eff_tint * 0.05;
+    col = mix(col, tinted, clamp(glow, 0.0, 1.0));
 
     COLOR = vec4(col, 1.0);
 }
@@ -106,6 +120,9 @@ void fragment() {
     private float _frequency = 1f;
     private float _speed = 1f;
     private float _glow = 0.35f;
+    private Color _tint = new(1f, 0.85f, 0.66f);
+    private float _tintMix = 1f;
+    private float _temperature = 0.5f;
     private float _softness = 0.22f;
     private float _vertical = 0.4f;
     private float _blur = 0.15f;
@@ -134,18 +151,23 @@ void fragment() {
     }
 
     /// <summary>
-    /// 从 Mod 参数配置（全部传百分比数值）：
+    /// 从 Mod 参数配置（除 tint 外都传百分比数值）：
     /// strength 0~100、amplitude 10~300、frequency 20~300、speed 20~400、
-    /// glow 0~100、softness 5~60、vertical 0~100、blur 0~100。
+    /// glow 0~100、softness 5~60、vertical 0~100、blur 0~100；
+    /// tint 为染色颜色、tintStrengthPct 0~100、temperaturePct 0~100（50 中性）。
     /// </summary>
     public void Configure(float strengthPct, float amplitudePct, float frequencyPct, float speedPct,
-        float glowPct, float softnessPct, float verticalPct, float blurPct)
+        float glowPct, float softnessPct, float verticalPct, float blurPct,
+        Color tint, float tintStrengthPct, float temperaturePct)
     {
         _strength = Mathf.Clamp(strengthPct / 100f, 0f, 1f);
         _amplitude = Mathf.Clamp(amplitudePct / 100f, 0.05f, 3f);
         _frequency = Mathf.Clamp(frequencyPct / 100f, 0.2f, 3f);
         _speed = Mathf.Clamp(speedPct / 100f, 0.05f, 8f);
         _glow = Mathf.Clamp(glowPct / 100f, 0f, 1f);
+        _tint = tint;
+        _tintMix = Mathf.Clamp(tintStrengthPct / 100f, 0f, 1f);
+        _temperature = Mathf.Clamp(temperaturePct / 100f, 0f, 1f);
         _softness = Mathf.Clamp(softnessPct / 100f, 0.01f, 1f);
         _vertical = Mathf.Clamp(verticalPct / 100f, 0f, 2f);
         _blur = Mathf.Clamp(blurPct / 100f, 0f, 1f);
@@ -184,6 +206,9 @@ void fragment() {
         _mat.SetShaderParameter("u_frequency", _frequency);
         _mat.SetShaderParameter("u_speed", _speed);
         _mat.SetShaderParameter("u_glow", _glow);
+        _mat.SetShaderParameter("u_tint", _tint);
+        _mat.SetShaderParameter("u_tint_mix", _tintMix);
+        _mat.SetShaderParameter("u_temperature", _temperature);
         _mat.SetShaderParameter("u_softness", _softness);
         _mat.SetShaderParameter("u_vertical", _vertical);
         _mat.SetShaderParameter("u_blur", _blur);
