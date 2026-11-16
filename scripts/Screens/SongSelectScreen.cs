@@ -73,6 +73,10 @@ public sealed partial class SongSelectScreen : Screen
     private CheckBox _randomToggle = null!;
     private Label _modsChip = null!;
 
+    /// <summary>落速快捷滑条（与设置同步）。</summary>
+    private ValueSlider _scrollBar = null!;
+    private Label _scrollValue = null!;
+
     /// <summary>UI：收藏按钮与评级标签。</summary>
     private Button _favButton = null!;
     private Label _ratingLabel = null!;
@@ -84,6 +88,16 @@ public sealed partial class SongSelectScreen : Screen
     private Label? _practiceStartValue;
     private Label? _practiceEndValue;
     private CheckBox? _practiceLoopToggle;
+
+    /// <summary>歌单管理对话框（懒创建）。</summary>
+    private ConfirmationDialog? _playlistDialog;
+    private ItemList? _playlistList;
+    private LineEdit? _playlistName;
+    private Label? _playlistStatus;
+
+    /// <summary>成绩历史对话框（懒创建）。</summary>
+    private ConfirmationDialog? _scoresDialog;
+    private VBoxContainer? _scoresRows;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -169,6 +183,8 @@ public sealed partial class SongSelectScreen : Screen
         actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
 
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("select.playlists"), OnPlaylistsPressed, 17));
+        actions.AddChild(Ui.MakeButton(Ui.T("select.scores"), OnScoresPressed, 17));
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
@@ -524,6 +540,37 @@ public sealed partial class SongSelectScreen : Screen
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(row);
 
+        // 落速快捷调整：选歌时就能调手感，不用进设置页
+        var scrollRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
+        scrollRow.AddThemeConstantOverride("separation", 10);
+
+        var scrollLabel = Ui.MakeLabel(Ui.T("settings.scroll"), 14, Ui.Text);
+        scrollLabel.VerticalAlignment = VerticalAlignment.Center;
+        scrollRow.AddChild(scrollLabel);
+
+        _scrollBar = new ValueSlider
+        {
+            MinValue = Settings.MinScrollMs,
+            MaxValue = Settings.MaxScrollMs,
+            Step = 1,
+            CustomMinimumSize = new Vector2(260, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            NudgeStep = 5,
+        };
+        _scrollBar.ValueChanged += v =>
+        {
+            Settings.SetScrollMs(v);
+            _scrollValue.Text = $"{Settings.ScrollMs:0} ms";
+        };
+        scrollRow.AddChild(_scrollBar);
+
+        _scrollValue = Ui.MakeLabel($"{Settings.ScrollMs:0} ms", 14, Accent);
+        _scrollValue.CustomMinimumSize = new Vector2(70, 0);
+        _scrollValue.VerticalAlignment = VerticalAlignment.Center;
+        scrollRow.AddChild(_scrollValue);
+        scrollRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(scrollRow);
+
         return box;
     }
 
@@ -547,6 +594,12 @@ public sealed partial class SongSelectScreen : Screen
         string label = _mods.ShortLabel();
         _modsChip.Text = label.Length == 0 ? Ui.T("mods.chipNone") : label;
         _modsChip.AddThemeColorOverride("font_color", label.Length == 0 ? TextDim : Ui.Pink);
+
+        if (_scrollBar != null)
+        {
+            _scrollBar.SetValueSilent(Settings.ScrollMs);
+            _scrollValue.Text = $"{Settings.ScrollMs:0} ms";
+        }
 
         RefreshBestScore();
     }
@@ -782,6 +835,15 @@ public sealed partial class SongSelectScreen : Screen
     {
         var parts = new List<string>(4);
 
+        // 难度等级（若已算过；未算过不阻塞列表）
+        int level = 0;
+        foreach (var c in song.Charts)
+        {
+            var cached = ChartRating.Peek(c.ChartPath);
+            if (cached != null) level = Math.Max(level, cached.Level);
+        }
+        if (level > 0) parts.Add($"LV {level}");
+
         if (Settings.ListShowKeys)
         {
             string keys = KeyTagText(song);
@@ -985,6 +1047,12 @@ public sealed partial class SongSelectScreen : Screen
         randomBtn.CustomMinimumSize = new Vector2(0, 34);
         row2.AddChild(randomBtn);
 
+        // 推荐：在当前筛选结果里挑一首难度接近当前谱面的（Interlude 式 random suggestion）
+        var suggestBtn = Ui.MakeButton(Ui.T("select.suggest"), OnSuggestPressed, 14);
+        suggestBtn.CustomMinimumSize = new Vector2(0, 34);
+        suggestBtn.TooltipText = Ui.T("select.suggestNote");
+        row2.AddChild(suggestBtn);
+
         // 只看收藏
         var favOnly = new CheckBox
         {
@@ -999,6 +1067,49 @@ public sealed partial class SongSelectScreen : Screen
             RequestFilter();
         };
         row2.AddChild(favOnly);
+    }
+
+    /// <summary>推荐一首：优先挑难度接近当前曲目的（±3 级），没有就退回全随机。</summary>
+    private void OnSuggestPressed()
+    {
+        if (_visible.Count == 0) return;
+
+        int currentLevel = _song == null ? 0 : SongLevel(_song);
+        if (currentLevel == 0 && _song != null)
+        {
+            // 还没算过评级：为当前曲目算一次（缓存），推荐才有依据
+            foreach (var c in _song.Charts) currentLevel = Math.Max(currentLevel, ChartRating.For(c).Level);
+        }
+        var candidates = new List<int>();
+        for (int i = 0; i < _visible.Count; i++)
+        {
+            if (_visible[i] == _song) continue;
+            int lv = SongLevel(_visible[i]);
+            if (currentLevel > 0 && lv > 0 && Math.Abs(lv - currentLevel) <= 3)
+                candidates.Add(i);
+        }
+
+        if (candidates.Count == 0)
+        {
+            OnRandomPressed();
+            return;
+        }
+
+        int pick = candidates[(int)(GD.Randi() % (uint)candidates.Count)];
+        SelectSong(pick);
+        Game.Instance?.Notify(Ui.T("select.suggestPicked", _visible[pick].DisplayName), "info", 2.5);
+    }
+
+    private static int SongLevel(SongSet? song)
+    {
+        if (song == null) return 0;
+        int level = 0;
+        foreach (var c in song.Charts)
+        {
+            var cached = ChartRating.Peek(c.ChartPath);
+            if (cached != null) level = Math.Max(level, cached.Level);
+        }
+        return level;
     }
 
     /// <summary>在当前筛选结果里随机选一首歌。</summary>
@@ -1243,6 +1354,7 @@ public sealed partial class SongSelectScreen : Screen
             : 0;
 
         _practiceDialog ??= BuildPracticeDialog();
+        if (_practiceDialog.GetParent() == null) AddChild(_practiceDialog);
         SyncPracticeDialog(total, start);
         _practiceDialog.PopupCentered(new Vector2I(720, 430));
     }
@@ -1383,6 +1495,286 @@ public sealed partial class SongSelectScreen : Screen
         double last = 0;
         foreach (var n in chart.Notes) last = Math.Max(last, n.EndTime);
         return last > 0 ? last + 1000 : Math.Max(0, chart.AudioLength * 1000.0);
+    }
+
+    // ---------- 歌单管理 ----------
+
+    private void OnPlaylistsPressed()
+    {
+        _playlistDialog ??= BuildPlaylistDialog();
+        if (_playlistDialog.GetParent() == null) AddChild(_playlistDialog);
+        RefreshPlaylistDialog();
+        _playlistDialog.PopupCentered(new Vector2I(640, 560));
+    }
+
+    private ConfirmationDialog BuildPlaylistDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("playlist.title"),
+            OkButtonText = Ui.T("help.close"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Exclusive = true,
+        };
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(580, 420) };
+        box.AddThemeConstantOverride("separation", 10);
+        dialog.AddChild(box);
+
+        var note = Ui.MakeLabel(Ui.T("playlist.note"), 13, TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+
+        _playlistList = new ItemList
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            AutoHeight = false,
+            CustomMinimumSize = new Vector2(0, 220),
+        };
+        _playlistList.ItemSelected += _ => RefreshPlaylistStatus();
+        box.AddChild(ListFactory.Wrap(_playlistList, 10));
+
+        _playlistStatus = Ui.MakeLabel("", 14, Accent);
+        box.AddChild(_playlistStatus);
+
+        // 新建
+        var createRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        createRow.AddThemeConstantOverride("separation", 8);
+        _playlistName = new LineEdit
+        {
+            PlaceholderText = Ui.T("playlist.newPlaceholder"),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, 38),
+        };
+        createRow.AddChild(_playlistName);
+
+        var create = Ui.MakeButton(Ui.T("playlist.create"), () =>
+        {
+            string name = _playlistName?.Text.Trim() ?? "";
+            if (!Collections.CreatePlaylist(name))
+            {
+                Game.Instance?.Notify(Ui.T("playlist.exists"), "error");
+                return;
+            }
+            if (_playlistName != null) _playlistName.Text = "";
+            Game.Instance?.Notify(Ui.T("playlist.created", name), "success", 2.5);
+            RefreshPlaylistDialog();
+        }, 15);
+        create.CustomMinimumSize = new Vector2(0, 38);
+        createRow.AddChild(create);
+        box.AddChild(createRow);
+
+        // 操作
+        var actionRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        actionRow.AddThemeConstantOverride("separation", 8);
+
+        var add = Ui.MakeButton(Ui.T("playlist.addCurrent"), () =>
+        {
+            string? name = SelectedPlaylist();
+            if (name == null || _song == null) return;
+            foreach (var c in _song.Charts) Collections.AddToPlaylist(name, c.ChartPath);
+            Game.Instance?.Notify(Ui.T("playlist.added", name), "success", 2.0);
+            RefreshPlaylistDialog();
+        }, 14);
+        add.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        actionRow.AddChild(add);
+
+        var remove = Ui.MakeButton(Ui.T("playlist.removeCurrent"), () =>
+        {
+            string? name = SelectedPlaylist();
+            if (name == null || _song == null) return;
+            foreach (var c in _song.Charts) Collections.RemoveFromPlaylist(name, c.ChartPath);
+            Game.Instance?.Notify(Ui.T("playlist.removed", name), "success", 2.0);
+            RefreshPlaylistDialog();
+        }, 14);
+        remove.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        actionRow.AddChild(remove);
+
+        var del = Ui.MakeButton(Ui.T("playlist.delete"), () =>
+        {
+            string? name = SelectedPlaylist();
+            if (name == null) return;
+            Collections.DeletePlaylist(name);
+            Game.Instance?.Notify(Ui.T("playlist.deleted", name), "success", 2.0);
+            RefreshPlaylistDialog();
+        }, 14);
+        del.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        actionRow.AddChild(del);
+
+        box.AddChild(actionRow);
+        return dialog;
+    }
+
+    private string? SelectedPlaylist()
+    {
+        var selected = _playlistList?.GetSelectedItems() ?? Array.Empty<int>();
+        if (selected.Length == 0) return null;
+        var names = Collections.PlaylistNames;
+        int i = selected[0];
+        return i >= 0 && i < names.Count ? names[i] : null;
+    }
+
+    private void RefreshPlaylistDialog()
+    {
+        if (_playlistList == null) return;
+
+        int keep = _playlistList.GetSelectedItems().Length > 0 ? _playlistList.GetSelectedItems()[0] : -1;
+        _playlistList.Clear();
+
+        var names = Collections.PlaylistNames;
+        foreach (var name in names)
+            _playlistList.AddItem($"{name}   ({Ui.T("playlist.count", Collections.PlaylistCount(name))})");
+
+        if (names.Count == 0)
+        {
+            _playlistList.AddItem(Ui.T("playlist.empty"));
+            _playlistList.Select(0);
+        }
+        else if (keep >= 0 && keep < names.Count)
+        {
+            _playlistList.Select(keep);
+        }
+
+        RefreshPlaylistStatus();
+    }
+
+    private void RefreshPlaylistStatus()
+    {
+        if (_playlistStatus == null) return;
+        string? name = SelectedPlaylist();
+        if (name == null)
+        {
+            _playlistStatus.Text = "";
+            return;
+        }
+        _playlistStatus.Text = $"{name} · {Ui.T("playlist.count", Collections.PlaylistCount(name))}";
+    }
+
+    // ---------- 成绩历史 ----------
+
+    private void OnScoresPressed()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+        _scoresDialog ??= BuildScoresDialog();
+        if (_scoresDialog.GetParent() == null) AddChild(_scoresDialog);
+        RefreshScoresDialog();
+        _scoresDialog.PopupCentered(new Vector2I(780, 560));
+    }
+
+    private string CurrentChartPathForScores()
+    {
+        if (_song == null || _song.Charts.Count == 0) return "";
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        return _song.Charts[index].ChartPath;
+    }
+
+    private ConfirmationDialog BuildScoresDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("scores.title"),
+            OkButtonText = Ui.T("help.close"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Exclusive = true,
+        };
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(720, 460) };
+        box.AddThemeConstantOverride("separation", 10);
+        dialog.AddChild(box);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(0, 380),
+        };
+        box.AddChild(scroll);
+
+        _scoresRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _scoresRows.AddThemeConstantOverride("separation", 4);
+        scroll.AddChild(_scoresRows);
+
+        return dialog;
+    }
+
+    private void RefreshScoresDialog()
+    {
+        if (_scoresRows == null) return;
+
+        foreach (var child in _scoresRows.GetChildren())
+        {
+            _scoresRows.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        string path = CurrentChartPathForScores();
+        var history = ScoreStore.History(path);
+
+        if (history.Count == 0)
+        {
+            _scoresRows.AddChild(Ui.MakeLabel(Ui.T("scores.empty"), 16, TextDim));
+            return;
+        }
+
+        int rank = 0;
+        foreach (var rec in history)
+        {
+            rank++;
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+            row.AddThemeConstantOverride("separation", 12);
+
+            var idx = Ui.MakeLabel($"#{rank}", 14, rank == 1 ? new Color("ffe066") : TextDim);
+            idx.CustomMinimumSize = new Vector2(42, 0);
+            idx.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(idx);
+
+            var when = Ui.MakeLabel(rec.AtUtc.ToString("MM-dd HH:mm"), 13, TextDim);
+            when.CustomMinimumSize = new Vector2(96, 0);
+            when.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(when);
+
+            var score = Ui.MakeLabel($"{rec.Score:0000000}", 15, Ui.Accent);
+            score.CustomMinimumSize = new Vector2(96, 0);
+            score.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(score);
+
+            var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, Ui.Text);
+            acc.CustomMinimumSize = new Vector2(76, 0);
+            acc.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(acc);
+
+            var combo = Ui.MakeLabel($"x{rec.MaxCombo}", 13, Ui.Pink);
+            combo.CustomMinimumSize = new Vector2(70, 0);
+            combo.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(combo);
+
+            string tag = rec.ModsLabel;
+            if (tag.Length > 0)
+                row.AddChild(Ui.MakeChip(tag, Ui.Pink, 12));
+
+            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+            if (rec.HasReplay)
+            {
+                var chartRef = _song!.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)];
+                var recRef = rec;
+                var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
+                {
+                    var replay = ReplayStore.Load(recRef.ReplayId);
+                    if (replay == null)
+                    {
+                        Game.Instance?.Notify(Ui.T("result.replayMissing"), "error");
+                        return;
+                    }
+                    _scoresDialog?.Hide();
+                    Game.Instance?.ShowReplay(chartRef, replay);
+                }, 12);
+                watch.CustomMinimumSize = new Vector2(120, 32);
+                row.AddChild(watch);
+            }
+
+            _scoresRows.AddChild(row);
+        }
     }
 
     private void RefreshStartButton()

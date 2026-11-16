@@ -27,6 +27,11 @@ public sealed partial class JudgeOverlay : Control
     /// <summary>最近命中的时间误差记录。</summary>
     private readonly List<Entry> _entries = new();
 
+    /// <summary>累计误差统计（用于实时平均值 / 不稳定度 UR）。</summary>
+    private double _sumOffset;
+    private double _sumSqOffset;
+    private int _offsetCount;
+
     /// <summary>单条散点的存活时间（秒）。</summary>
     private const double EntryLife = 4.0;
 
@@ -50,11 +55,37 @@ public sealed partial class JudgeOverlay : Control
     {
         _entries.Add(new Entry { Offset = offsetMs, Judge = judge, Age = 0 });
         if (_entries.Count > 400) _entries.RemoveAt(0);
+
+        _sumOffset += offsetMs;
+        _sumSqOffset += offsetMs * offsetMs;
+        _offsetCount++;
+
         QueueRedraw();
     }
 
     /// <summary>清空散点（回放 seek 时用）。</summary>
-    public void ClearEntries() => _entries.Clear();
+    public void ClearEntries()
+    {
+        _entries.Clear();
+        _sumOffset = 0;
+        _sumSqOffset = 0;
+        _offsetCount = 0;
+    }
+
+    /// <summary>实时平均偏差（毫秒，正 = 偏晚）。</summary>
+    public double MeanOffset => _offsetCount == 0 ? 0 : _sumOffset / _offsetCount;
+
+    /// <summary>不稳定度 UR = 标准差 × 10（越小越稳，osu 同款指标）。</summary>
+    public double UnstableRate
+    {
+        get
+        {
+            if (_offsetCount < 2) return 0;
+            double mean = _sumOffset / _offsetCount;
+            double variance = Math.Max(0, _sumSqOffset / _offsetCount - mean * mean);
+            return Math.Sqrt(variance) * 10.0;
+        }
+    }
 
     public override void _Ready()
     {
@@ -178,6 +209,14 @@ public sealed partial class JudgeOverlay : Control
 
         DrawRect(new Rect2(centerX - 1, top, 2, height), new Color(1, 1, 1, 0.45f * alpha));
 
+        // 实时平均偏差标记（让玩家立刻看出自己整体偏早还是偏晚）
+        if (_offsetCount >= 3)
+        {
+            float meanX = centerX + (float)(MeanOffset / maxWindow) * halfWidth;
+            meanX = Mathf.Clamp(meanX, left + 1, left + width - 2);
+            DrawRect(new Rect2(meanX - 1, top, 2, height), Ui.Pink with { A = 0.95f * alpha });
+        }
+
         foreach (var e in _entries)
         {
             float x = centerX + (float)(e.Offset / maxWindow) * halfWidth;
@@ -197,5 +236,12 @@ public sealed partial class JudgeOverlay : Control
         DrawString(font, new Vector2(left + width - 76, top + height - 6),
             $"+{maxWindow:0}ms", HorizontalAlignment.Right, 70, 13,
             new Color(1, 1, 1, 0.45f * alpha));
+
+        if (_offsetCount >= 3)
+        {
+            string stats = $"AVG {MeanOffset:+0.0;-0.0;0.0}ms   UR {UnstableRate:0}";
+            DrawString(font, new Vector2(left + 6, top - 6), stats,
+                HorizontalAlignment.Left, width - 12, 13, Ui.Pink with { A = 0.85f * alpha });
+        }
     }
 }

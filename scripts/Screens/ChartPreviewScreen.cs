@@ -59,9 +59,12 @@ public sealed partial class ChartPreviewScreen : Screen
         trailing.AddChild(Ui.MakeChip($"{_chart.KeyCount}K", Ui.Accent, 13));
         trailing.AddChild(Ui.MakeChip(Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
 
-        var best = ScoreStore.Best(_chart.ChartPath);
+        var best = ScoreStore.BestOverall(_chart.ChartPath);
         if (best != null)
             trailing.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
+
+        var rating = ChartRating.For(_chart);
+        trailing.AddChild(Ui.MakeChip(Loc.T("rating.shortTag", rating.Level, rating.PrimaryName), Ui.AccentDim, 13));
 
         _infoLabel = Ui.MakeLabel("", 13, TextDim);
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -74,6 +77,15 @@ public sealed partial class ChartPreviewScreen : Screen
         _canvas = new PreviewCanvas(this) { ClipContents = true };
         Ui.Fill(_canvas);
         holder.AddChild(_canvas);
+
+        // 底部密度曲线：一眼看出谱面的高潮段与休息段
+        column.AddChild(new NpsGraph
+        {
+            Notes = _notes,
+            TotalMs = TotalMs(),
+            CustomMinimumSize = new Vector2(0, 84),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        });
 
         RefreshInfo();
         _canvas.QueueRedraw();
@@ -241,5 +253,48 @@ public sealed partial class ChartPreviewScreen : Screen
                     HorizontalAlignment.Left, size.X - 20, 12, new Color(1, 1, 1, 0.55f));
             }
         }
+    }
+}
+
+/// <summary>谱面密度曲线：按秒统计 NPS，画出整首的起伏，方便找高潮段/休息段。</summary>
+internal sealed partial class NpsGraph : Control
+{
+    public ChartNote[] Notes = Array.Empty<ChartNote>();
+    public double TotalMs = 1;
+
+    public override void _Draw()
+    {
+        var size = Size;
+        if (size.X < 20 || size.Y < 20 || Notes.Length == 0) return;
+
+        double totalSec = Math.Max(1, TotalMs / 1000.0);
+        int buckets = Math.Clamp((int)(size.X / 4), 60, 480);
+        var counts = new int[buckets];
+
+        foreach (var n in Notes)
+        {
+            int b = (int)(n.Time / 1000.0 / totalSec * buckets);
+            if (b >= 0 && b < buckets) counts[b]++;
+        }
+
+        int max = 1;
+        foreach (int c in counts) max = Math.Max(max, c);
+
+        float w = size.X / buckets;
+        for (int i = 0; i < buckets; i++)
+        {
+            float h = counts[i] / (float)max * (size.Y - 18);
+            if (h < 0.5f) continue;
+            var color = Ui.Accent with { A = 0.55f };
+            DrawRect(new Rect2(i * w, size.Y - 14 - h, Math.Max(1f, w - 0.6f), h), color);
+        }
+
+        DrawRect(new Rect2(0, size.Y - 14, size.X, 1), new Color(1, 1, 1, 0.12f));
+
+        var font = GetThemeDefaultFont();
+        if (font == null) return;
+        DrawString(font, new Vector2(2, size.Y - 3),
+            Loc.T("preview.npsCurve", $"{Notes.Length / totalSec:0.0}"), HorizontalAlignment.Left,
+            size.X - 4, 11, Ui.TextDim);
     }
 }
