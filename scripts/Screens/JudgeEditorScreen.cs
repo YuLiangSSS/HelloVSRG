@@ -44,21 +44,12 @@ public sealed partial class JudgeEditorScreen : Screen
         margin.AddChild(column);
 
         // 顶栏
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
-        header.AddThemeConstantOverride("separation", 14);
-        column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 17);
-        back.CustomMinimumSize = new Vector2(130, 46);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(Ui.T("judge.editorTitle"), 28, Colors.White));
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        var header = Ui.MakeNavBar(Ui.T("judge.editorTitle"), () => Back(), out var trailing);
 
         _statusLabel = Ui.MakeLabel("", 15, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(_statusLabel);
+        trailing.AddChild(_statusLabel);
+        column.AddChild(header);
 
         // 主体：左列表 + 右详情
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };

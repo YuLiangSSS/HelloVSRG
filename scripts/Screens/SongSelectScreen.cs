@@ -121,11 +121,11 @@ public sealed partial class SongSelectScreen : Screen
         column.AddThemeConstantOverride("separation", 20);
         margin.AddChild(column);
 
-        // 标题栏
-        var header = Ui.MakeHeader(Ui.T("select.title"), out var actions);
+        // 标题栏（统一面包屑：← 返回上页 / 主菜单 › 选歌）
+        var header = Ui.MakeNavBar(Ui.T("select.title"), () => Game.Instance?.GoBack(),
+            out var actions, Ui.T("menu.title"));
         column.AddChild(header);
 
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
         actions.AddChild(Ui.MakeButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), 17));
 
         // 皮肤选择（紧跟在曲库按钮右侧）

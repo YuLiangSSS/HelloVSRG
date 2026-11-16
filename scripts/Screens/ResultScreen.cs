@@ -11,8 +11,9 @@ namespace HelloVSRG.Screens;
 /// <summary>
 /// 独立的结算页面（不再是游玩画面上的覆盖层）。
 ///
-/// 设计成整页是为了以后能在这里堆更多东西（判定分布图、成绩曲线、排行等），
-/// 目前先放：标题、分数/准确率/最大连击、判定明细、与最佳对比、回放/重试/返回。
+/// 设计成整页是为了以后能在这里堆更多东西（判定分布图、成绩曲线、排行等）。
+/// 目前包含：评级大徽章、准确率环、分数滚动动画、判定分布条形图、与最佳对比、
+/// 回放/重试/返回，以及底部常驻快捷键提示，方便键鼠玩家一眼知道怎么继续。
 /// </summary>
 public sealed partial class ResultScreen : Screen
 {
@@ -31,6 +32,12 @@ public sealed partial class ResultScreen : Screen
     /// <summary>本局使用的判定集（结算明细用）。</summary>
     private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
 
+    // ---- 分数滚动动画 ----
+    private double _scoreAnimTimer;
+    private const double ScoreAnimDuration = 0.7;
+    private Label _scoreLabel = null!;
+    private bool _scoreAnimating;
+
     public void Setup(ChartInfo chart, ScoreRecord record, ScoreRecord? previousBest, bool isNewBest)
     {
         _chart = chart;
@@ -40,6 +47,43 @@ public sealed partial class ResultScreen : Screen
         _judgeSet = JudgeSets.ResolveById(record.JudgeSetId, chart.OverallDifficulty);
     }
 
+    /// <summary>准确率对应的评级（S/A/B/C/D），音乐游戏通用直观反馈。</summary>
+    private string Grade()
+    {
+        double acc = _record.Accuracy * 100;
+        if (_record.Autoplay) return "AUTO";
+        // 全连（无 MISS）才可能拿 SS/S，避免漏了音符却显示满级
+        int misses = LastJudgeCount();
+        bool fullCombo = misses == 0;
+        if (acc >= 99.5 && fullCombo) return "SS";
+        if (acc >= 95.0) return "S";
+        if (acc >= 90.0) return "A";
+        if (acc >= 80.0) return "B";
+        if (acc >= 70.0) return "C";
+        return "D";
+    }
+
+    private Color GradeColor()
+    {
+        return Grade() switch
+        {
+            "SS" => new Color("ffe066"),
+            "S" => Ui.Accent,
+            "A" => new Color("9dff9d"),
+            "B" => new Color("ffd166"),
+            "C" => new Color("ff9f6b"),
+            "D" => Ui.Danger,
+            _ => Ui.Pink, // AUTO
+        };
+    }
+
+    /// <summary>最差档（Miss）的计数。</summary>
+    private int LastJudgeCount()
+    {
+        if (_record.JudgeCounts.Length == 0) return 0;
+        return _record.JudgeCounts[^1];
+    }
+
     protected override void Build()
     {
         var bg = new ColorRect { Color = Ui.Bg, MouseFilter = MouseFilterEnum.Ignore };
@@ -47,7 +91,8 @@ public sealed partial class ResultScreen : Screen
         AddChild(bg);
 
         // 新最佳时的顶部主色光带
-        if (_isNewBest && !_record.Autoplay)
+        bool accentResult = _isNewBest && !_record.Autoplay;
+        if (accentResult)
         {
             var glow = new ColorRect
             {
@@ -73,8 +118,7 @@ public sealed partial class ResultScreen : Screen
 
         string headKey = _record.Autoplay ? "result.replayHeader"
             : _isNewBest ? "result.newBest" : "result.header";
-        var head = Ui.MakeLabel(Ui.T(headKey), 20,
-            _isNewBest && !_record.Autoplay ? Ui.Accent : Ui.TextDim);
+        var head = Ui.MakeLabel(Ui.T(headKey), 20, accentResult ? Ui.Accent : Ui.TextDim);
         head.VerticalAlignment = VerticalAlignment.Center;
         header.AddChild(head);
 
@@ -87,16 +131,16 @@ public sealed partial class ResultScreen : Screen
             header.AddChild(replayBtn);
         }
 
-        // ---- 主体：左信息卡 + 右判定明细 ----
+        // ---- 主体卡片 ----
         var body = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddChild(body);
 
-        var card = Ui.MakeCard(Ui.Panel, _isNewBest && !_record.Autoplay ? Ui.Accent : new Color(1, 1, 1, 0.09f),
-            _isNewBest && !_record.Autoplay ? 40 : 36, 18);
-        if (_isNewBest && !_record.Autoplay)
+        var card = Ui.MakeCard(Ui.Panel, accentResult ? Ui.Accent : new Color(1, 1, 1, 0.09f),
+            accentResult ? 40 : 36, 18);
+        if (accentResult)
             card.AddThemeStyleboxOverride("panel",
                 Ui.Style(40, Ui.Panel, Ui.Accent, 2, 18));
-        card.CustomMinimumSize = new Vector2(960, 0);
+        card.CustomMinimumSize = new Vector2(980, 0);
         body.AddChild(card);
 
         var root = new VBoxContainer();
@@ -104,7 +148,7 @@ public sealed partial class ResultScreen : Screen
         card.AddChild(root);
 
         // 曲目信息
-        var title = Ui.MakeLabel(_chart.Title, 38, Colors.White);
+        var title = Ui.MakeLabel(_chart.Title, 36, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         root.AddChild(title);
@@ -117,18 +161,40 @@ public sealed partial class ResultScreen : Screen
         judgeName.HorizontalAlignment = HorizontalAlignment.Center;
         root.AddChild(judgeName);
 
-        root.AddChild(Ui.Spacer(14));
+        root.AddChild(Ui.Spacer(6));
 
-        // 主数据：分数 / 准确率 / 最大连击
-        var scoreRow = new HBoxContainer();
-        scoreRow.AddThemeConstantOverride("separation", 36);
-        scoreRow.Alignment = BoxContainer.AlignmentMode.Center;
-        root.AddChild(scoreRow);
+        // ---- 核心区：左评级徽章 + 右分数/准确率/连击 ----
+        var heroRow = new HBoxContainer();
+        heroRow.AddThemeConstantOverride("separation", 40);
+        heroRow.Alignment = BoxContainer.AlignmentMode.Center;
+        root.AddChild(heroRow);
 
-        scoreRow.AddChild(Stat(Ui.T("result.score"), $"{_record.Score:0000000}", 50, Colors.White, 280));
-        scoreRow.AddChild(Stat(Ui.T("result.accuracy"), $"{_record.Accuracy * 100:0.00}%", 50, Ui.Accent, 280));
-        scoreRow.AddChild(Stat(Ui.T("result.maxCombo"), _record.MaxCombo.ToString(), 50,
-            _record.MaxCombo > 0 ? Ui.Pink : Ui.TextDim, 280));
+        // 评级徽章
+        heroRow.AddChild(BuildGradeBadge());
+
+        // 右侧三条主数据
+        var statsCol = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) };
+        statsCol.AddThemeConstantOverride("separation", 6);
+        heroRow.AddChild(statsCol);
+
+        // 分数（带滚动动画）
+        _scoreLabel = Ui.MakeLabel("0", 54, Colors.White);
+        _scoreLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        statsCol.AddChild(_scoreLabel);
+        _scoreAnimating = true;
+        _scoreAnimTimer = 0;
+        var scoreCap = Ui.MakeLabel(Ui.T("result.score"), 15, Ui.TextDim);
+        scoreCap.HorizontalAlignment = HorizontalAlignment.Center;
+        statsCol.AddChild(scoreCap);
+
+        // 准确率 / 最大连击两列
+        var pair = new HBoxContainer();
+        pair.AddThemeConstantOverride("separation", 24);
+        pair.Alignment = BoxContainer.AlignmentMode.Center;
+        statsCol.AddChild(pair);
+        pair.AddChild(Stat(Ui.T("result.accuracy"), $"{_record.Accuracy * 100:0.00}%", 32, Ui.Accent, 240));
+        pair.AddChild(Stat(Ui.T("result.maxCombo"), _record.MaxCombo.ToString(), 32,
+            _record.MaxCombo > 0 ? Ui.Pink : Ui.TextDim, 240));
 
         root.AddChild(Ui.Spacer(6));
 
@@ -161,12 +227,12 @@ public sealed partial class ResultScreen : Screen
             root.AddChild(first);
         }
 
-        root.AddChild(Ui.Spacer(6));
+        root.AddChild(Ui.Spacer(8));
 
-        // 判定明细
-        root.AddChild(BuildJudgeDetail());
+        // 判定分布条形图
+        root.AddChild(BuildJudgeBars());
 
-        root.AddChild(Ui.Spacer(16));
+        root.AddChild(Ui.Spacer(14));
 
         // 按钮：重试 / 返回选歌
         var buttons = new HBoxContainer();
@@ -182,24 +248,78 @@ public sealed partial class ResultScreen : Screen
         back.CustomMinimumSize = new Vector2(0, 56);
         back.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(back);
+
+        // ---- 底部快捷键提示条 ----
+        var hint = Ui.MakeLabel(Ui.T("result.kbHint"), 14, Ui.TextDim);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(hint);
     }
 
-    /// <summary>判定明细：按判定集档位动态生成，档数多时自动缩窄。</summary>
-    private Control BuildJudgeDetail()
+    /// <summary>评级大徽章：圆形底 + 大字母 + 色彩按等级变化。</summary>
+    private Control BuildGradeBadge()
     {
-        int count = Math.Max(1, _judgeSet.Windows.Count);
-        float width = Math.Max(78, 800f / (count + 0.5f));
+        var color = GradeColor();
+        var holder = new CenterContainer { CustomMinimumSize = new Vector2(180, 180) };
 
-        var detail = new HBoxContainer();
-        detail.AddThemeConstantOverride("separation", 8);
-        detail.Alignment = BoxContainer.AlignmentMode.Center;
+        // 用自绘圆做底：简单几层同心圆模拟发光
+        var disc = new GradeDisc { Color = color };
+        disc.CustomMinimumSize = new Vector2(170, 170);
+        holder.AddChild(disc);
 
-        for (int i = 0; i < _judgeSet.Windows.Count; i++)
+        var grade = Ui.MakeLabel(Grade(), Grade() == "AUTO" ? 34 : 68, color);
+        grade.HorizontalAlignment = HorizontalAlignment.Center;
+        grade.VerticalAlignment = VerticalAlignment.Center;
+        grade.SetAnchorsPreset(LayoutPreset.FullRect);
+        grade.MouseFilter = MouseFilterEnum.Ignore;
+        holder.AddChild(grade);
+
+        return holder;
+    }
+
+    /// <summary>判定分布：每档一行「名称 + 横条 + 计数」，横条长度按计数占比。</summary>
+    private Control BuildJudgeBars()
+    {
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(760, 0) };
+        box.AddThemeConstantOverride("separation", 5);
+        box.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+
+        int total = 0;
+        foreach (int c in _record.JudgeCounts) total += Math.Max(0, c);
+        if (total == 0) total = 1;
+
+        int count = _judgeSet.Windows.Count;
+        for (int i = 0; i < count; i++)
         {
-            int hits = i < _record.JudgeCounts.Length ? _record.JudgeCounts[i] : 0;
-            detail.AddChild(Stat(_judgeSet.NameOf(i), hits.ToString(), 22, _judgeSet.ColorOf(i), width));
+            int hits = i < _record.JudgeCounts.Length ? Math.Max(0, _record.JudgeCounts[i]) : 0;
+            double ratio = hits / (double)total;
+
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 24) };
+            row.AddThemeConstantOverride("separation", 10);
+
+            var name = Ui.MakeLabel(_judgeSet.NameOf(i), 14, _judgeSet.ColorOf(i));
+            name.CustomMinimumSize = new Vector2(90, 0);
+            name.VerticalAlignment = VerticalAlignment.Center;
+            name.HorizontalAlignment = HorizontalAlignment.Right;
+            row.AddChild(name);
+
+            // 条槽 + 填充条（用两个 Control 自绘避免大量 StyleBox）
+            var track = new JudgeBar
+            {
+                Ratio = ratio,
+                FillColor = _judgeSet.ColorOf(i),
+                CustomMinimumSize = new Vector2(560, 14),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            };
+            row.AddChild(track);
+
+            var num = Ui.MakeLabel(hits.ToString(), 14, TextDim);
+            num.CustomMinimumSize = new Vector2(70, 0);
+            num.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(num);
+
+            box.AddChild(row);
         }
-        return detail;
+        return box;
     }
 
     private void OnWatchReplay()
@@ -211,6 +331,23 @@ public sealed partial class ResultScreen : Screen
             return;
         }
         Game.Instance?.ShowReplay(_chart, replay);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_scoreAnimating || _scoreLabel == null) return;
+
+        _scoreAnimTimer += delta;
+        double t = Math.Clamp(_scoreAnimTimer / ScoreAnimDuration, 0, 1);
+        // ease-out cubic
+        double eased = 1 - Math.Pow(1 - t, 3);
+        int value = (int)Math.Round(_record.Score * eased);
+        _scoreLabel.Text = $"{value:0000000}";
+        if (t >= 1)
+        {
+            _scoreAnimating = false;
+            _scoreLabel.Text = $"{_record.Score:0000000}";
+        }
     }
 
     private static Control Stat(string label, string value, int size, Color color, float minWidth = 240)
@@ -242,7 +379,7 @@ public sealed partial class ResultScreen : Screen
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
-        if (key.Keycode is Key.Enter or Key.KpEnter)
+        if (key.Keycode is Key.Enter or Key.KpEnter or Key.R)
         {
             Game.Instance?.StartPlay(_chart);
             AcceptEvent();
@@ -251,6 +388,54 @@ public sealed partial class ResultScreen : Screen
         {
             Game.Instance?.ShowSongSelect();
             AcceptEvent();
+        }
+    }
+}
+
+/// <summary>评级徽章圆底：一圈柔和的同心圆 + 实心圆，自绘避免 StyleBoxFlat 开销。</summary>
+internal sealed partial class GradeDisc : Control
+{
+    public Color Color = Ui.Accent;
+
+    public override void _Draw()
+    {
+        var center = Size / 2;
+        float radius = Math.Min(Size.X, Size.Y) / 2 - 2;
+
+        // 外发光
+        for (int i = 5; i >= 1; i--)
+        {
+            float r = radius * (1f + i * 0.06f);
+            DrawCircle(center, r, Color with { A = 0.06f * (6 - i) / 5f });
+        }
+
+        // 底色圆
+        DrawCircle(center, radius, Color with { A = 0.16f });
+        // 描边
+        DrawArc(center, radius - 1.5f, 0, Mathf.Tau, 64, Color with { A = 0.85f }, 3f, true);
+    }
+}
+
+/// <summary>判定分布条：底板 + 按比例填充的色条，自绘。</summary>
+internal sealed partial class JudgeBar : Control
+{
+    public double Ratio;
+    public Color FillColor = Ui.Accent;
+
+    public override void _Draw()
+    {
+        var size = Size;
+        if (size.X < 2 || size.Y < 2) return;
+
+        var track = new Color(1, 1, 1, 0.06f);
+        DrawRect(new Rect2(Vector2.Zero, size), track);
+
+        float w = (float)Math.Clamp(Ratio, 0, 1) * size.X;
+        if (w > 0)
+        {
+            DrawRect(new Rect2(0, 0, w, size.Y), FillColor with { A = 0.85f });
+            // 亮头
+            if (w > 2) DrawRect(new Rect2(w - 2, 0, 2, size.Y), FillColor);
         }
     }
 }

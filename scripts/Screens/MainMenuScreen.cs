@@ -27,12 +27,15 @@ public sealed partial class MainMenuScreen : Screen
         root.AddThemeConstantOverride("separation", 0);
         AddChild(root);
 
+        // 右上角快捷入口：全屏 / 音量 / 设置（不打断主菜单布局，随手可及）
+        root.AddChild(BuildQuickBar());
+
         // 顶部标题区
-        var header = new VBoxContainer { CustomMinimumSize = new Vector2(0, 250) };
+        var header = new VBoxContainer { CustomMinimumSize = new Vector2(0, 220) };
         header.AddThemeConstantOverride("separation", 6);
         root.AddChild(header);
 
-        header.AddChild(Ui.Spacer(64));
+        header.AddChild(Ui.Spacer(28));
 
         var title = Ui.MakeLabel("HelloVSRG", 92, Colors.White);
         title.HorizontalAlignment = HorizontalAlignment.Center;
@@ -81,6 +84,51 @@ public sealed partial class MainMenuScreen : Screen
         var info = Ui.MakeLabel(StatusText(), 16, TextDim);
         info.HorizontalAlignment = HorizontalAlignment.Center;
         footer.AddChild(info);
+    }
+
+    /// <summary>右上角快捷条：全屏切换、音量调节、设置，无需进设置页即可随手操作。</summary>
+    private Control BuildQuickBar()
+    {
+        var wrap = new MarginContainer { CustomMinimumSize = new Vector2(0, 56) };
+        wrap.AddThemeConstantOverride("margin_left", Ui.Px(Ui.ScreenMarginX));
+        wrap.AddThemeConstantOverride("margin_right", Ui.Px(Ui.ScreenMarginX));
+        wrap.AddThemeConstantOverride("margin_top", Ui.Px(18));
+
+        var bar = new HBoxContainer();
+        wrap.AddChild(bar);
+        bar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        // 全屏切换
+        var full = Ui.MakeButton(Settings.Fullscreen ? Ui.T("common.windowed") : Ui.T("common.fullscreen"),
+            () =>
+            {
+                Settings.SetFullscreen(!Settings.Fullscreen);
+                Game.Instance?.ShowMainMenu();
+            }, 15);
+        full.CustomMinimumSize = new Vector2(0, 40);
+        bar.AddChild(full);
+
+        // 音量 -/+ 快捷键
+        var volDown = Ui.MakeButton(Ui.T("menu.volDown"), () => NudgeVolume(-0.1f), 15);
+        volDown.CustomMinimumSize = new Vector2(0, 40);
+        bar.AddChild(volDown);
+
+        var volUp = Ui.MakeButton(Ui.T("menu.volUp"), () => NudgeVolume(0.1f), 15);
+        volUp.CustomMinimumSize = new Vector2(0, 40);
+        bar.AddChild(volUp);
+
+        var settings = Ui.MakeButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), 15);
+        settings.CustomMinimumSize = new Vector2(0, 40);
+        bar.AddChild(settings);
+
+        return wrap;
+    }
+
+    private static void NudgeVolume(float delta)
+    {
+        float next = Mathf.Clamp(Settings.VolumeMaster + delta, 0f, 1f);
+        Settings.SetVolumeMaster(next);
+        Game.Instance?.Notify(Ui.T("menu.volume", $"{next * 100:0}"), "info", 1.5);
     }
 
     /// <summary>主操作按钮：略高、字体更大、主色描边；其余是普通大按钮。</summary>

@@ -57,17 +57,8 @@ public sealed partial class ColorEditorScreen : Screen
         margin.AddChild(column);
 
         // 顶栏
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
-        header.AddThemeConstantOverride("separation", 12);
+        var header = Ui.MakeNavBar(Ui.T("colors.title"), () => Back(), out var trailing, titleSize: 26);
         column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 16);
-        back.CustomMinimumSize = new Vector2(120, 42);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(Ui.T("colors.title"), 26, Colors.White));
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _modeOption = Ui.MakeOption(15);
         _modeOption.CustomMinimumSize = new Vector2(120, 42);

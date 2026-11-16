@@ -84,8 +84,14 @@ public static class Loc
         ["common.back"] = ("← 返回", "← Back"),
         ["common.settings"] = ("设置", "Settings"),
         ["common.openFolder"] = ("打开文件夹", "Open Folder"),
+        ["common.fullscreen"] = ("全屏", "Fullscreen"),
+        ["common.windowed"] = ("窗口化", "Windowed"),
+        ["menu.volDown"] = ("音量 −", "Vol −"),
+        ["menu.volUp"] = ("音量 +", "Vol +"),
+        ["menu.volume"] = ("主音量 {0}%", "Master volume {0}%"),
 
         // 主菜单
+        ["menu.title"] = ("主菜单", "Main Menu"),
         ["menu.subtitle"] = ("纯代码的垂直下落式音游", "a code-only vertical scrolling rhythm game"),
         ["menu.play"] = ("开始游戏", "Play"),
         ["menu.library"] = ("曲库", "Library"),
@@ -446,6 +452,10 @@ public static class Loc
         ["settings.listRowWide"] = ("宽", "Wide"),
         ["settings.listNote"] = ("曲名始终显示；关掉艺术家后只显示曲名。宽行以后可用于显示更多信息。",
             "The title is always shown; turn off artist to show only the title. Wide rows leave room for more info later."),
+        ["settings.uiScaleSection"] = ("界面缩放", "UI Scale"),
+        ["settings.uiScale"] = ("缩放比例", "Scale"),
+        ["settings.uiScaleNote"] = ("把界面整体放大或缩小，适合高分屏或远距离观看。改动后重开设置页生效。",
+            "Enlarge or shrink the whole interface — handy for high-DPI screens or viewing from a distance. Reopen Settings to apply."),
 
         // 跳段
         ["settings.skipSection"] = ("跳段（前奏 / 休息段）", "Skipping (Intro / Rest)"),
@@ -537,6 +547,7 @@ public static class Loc
         ["result.back"] = ("返回选歌   (Esc)", "Song Select   (Esc)"),
         ["result.watchReplay"] = ("▶ 观看回放", "▶ Watch Replay"),
         ["result.replayMissing"] = ("回放文件缺失，无法播放", "Replay file missing"),
+        ["result.kbHint"] = ("Enter / R 重试        Esc 返回选歌", "Enter / R Retry        Esc Song Select"),
 
         // 成绩展示（选歌 / 曲库）
         ["score.best"] = ("最佳 {0}", "Best {0}"),

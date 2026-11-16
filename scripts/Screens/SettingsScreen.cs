@@ -53,22 +53,13 @@ public sealed partial class SettingsScreen : Screen
         column.AddThemeConstantOverride("separation", 20);
         margin.AddChild(column);
 
-        // 顶栏
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
-        header.AddThemeConstantOverride("separation", 16);
+        // 顶栏（← 返回上页 › 设置）
+        var header = Ui.MakeNavBar(Ui.T("settings.title"), OnBackPressed, out var trailing);
         column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), OnBackPressed, 18);
-        back.CustomMinimumSize = new Vector2(150, 52);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(Ui.T("settings.title"), 32, Colors.White));
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _statusLabel = Ui.MakeLabel("", 16, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(_statusLabel);
+        trailing.AddChild(_statusLabel);
 
         // 主体：左导航 + 右内容
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -782,6 +773,29 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.listRowHeight"), heightOption));
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.listApplyNote"), 13, TextDim));
+
+        box.AddChild(Ui.Spacer(10));
+
+        // ---- 界面缩放 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiScaleSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var scaleOption = Ui.MakeOption();
+        var scaleLabels = new List<string>();
+        foreach (var s in Settings.UiScales) scaleLabels.Add($"{s * 100:0}%");
+        Ui.FillOption(scaleOption, scaleLabels.ToArray());
+        int scaleIndex = Array.IndexOf(Settings.UiScales, Settings.UiScale);
+        scaleOption.Selected = scaleIndex >= 0 ? scaleIndex : 1;
+        scaleOption.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, Settings.UiScales.Length - 1);
+            Settings.SetUiScale(Settings.UiScales[i]);
+            // 缩放影响全界面，重开设置页让所有控件重新按新比例排布
+            Game.Instance?.ShowSettings(OnBack);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.uiScale"), scaleOption));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiScaleNote"), 13, TextDim));
 
         return panel;
     }

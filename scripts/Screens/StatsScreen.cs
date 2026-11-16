@@ -24,11 +24,10 @@ public sealed partial class StatsScreen : Screen
         column.AddThemeConstantOverride("separation", 16);
         margin.AddChild(column);
 
-        var header = Ui.MakeHeader(Ui.T("stats.title"), out var actions);
+        var header = Ui.MakeNavBar(Ui.T("stats.title"), () => Game.Instance?.GoBack(),
+            out var actions, Ui.T("menu.title"));
         column.AddChild(header);
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
         actions.AddChild(Ui.MakeButton(Ui.T("score.clearAll"), OnClearAll, 16));
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 汇总卡片行
         var songs = ChartLibrary.Scan();

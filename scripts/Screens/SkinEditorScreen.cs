@@ -44,27 +44,18 @@ public sealed partial class SkinEditorScreen : Screen
         margin.AddChild(column);
 
         // 顶栏
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
-        header.AddThemeConstantOverride("separation", 14);
-        column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 17);
-        back.CustomMinimumSize = new Vector2(130, 46);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(Ui.T("skin.editorTitle"), 28, Colors.White));
+        var header = Ui.MakeNavBar(Ui.T("skin.editorTitle"), () => Back(), out var trailing);
 
         // HUD 编辑器入口（HUD 与音符皮肤同属一个皮肤体系，从这里进更有逻辑）
         var hudBtn = Ui.MakeButton(Ui.T("hud.editorTitle"), () =>
             Game.Instance?.ShowHudEditor(), 15);
         hudBtn.CustomMinimumSize = new Vector2(0, 44);
-        header.AddChild(hudBtn);
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        trailing.AddChild(hudBtn);
 
         _statusLabel = Ui.MakeLabel("", 15, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(_statusLabel);
+        trailing.AddChild(_statusLabel);
+        column.AddChild(header);
 
         // 主体：左参数 + 右预览
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };

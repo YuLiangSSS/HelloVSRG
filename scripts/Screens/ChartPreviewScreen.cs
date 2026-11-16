@@ -48,33 +48,24 @@ public sealed partial class ChartPreviewScreen : Screen
         column.AddThemeConstantOverride("separation", 8);
         margin.AddChild(column);
 
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 46) };
-        header.AddThemeConstantOverride("separation", 12);
-        column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 16);
-        back.CustomMinimumSize = new Vector2(120, 42);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(_chart.Title, 22, Colors.White));
+        var header = Ui.MakeNavBar(_chart.Title, () => Back(), out var trailing, titleSize: 22);
 
         var diff = Ui.MakeLabel($"{_chart.Artist}   {_chart.DiffTag}", 14, TextDim);
         diff.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(diff);
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        trailing.AddChild(diff);
+        column.AddChild(header);
 
         // 概览胶囊：判定集 / BPM 未知 / 最佳成绩
-        header.AddChild(Ui.MakeChip($"{_chart.KeyCount}K", Ui.Accent, 13));
-        header.AddChild(Ui.MakeChip(Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
+        trailing.AddChild(Ui.MakeChip($"{_chart.KeyCount}K", Ui.Accent, 13));
+        trailing.AddChild(Ui.MakeChip(Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
 
         var best = ScoreStore.Best(_chart.ChartPath);
         if (best != null)
-            header.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
+            trailing.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
 
         _infoLabel = Ui.MakeLabel("", 13, TextDim);
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(_infoLabel);
+        trailing.AddChild(_infoLabel);
 
         var holder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         holder.SizeFlagsHorizontal = SizeFlags.ExpandFill;

@@ -42,6 +42,8 @@ public sealed partial class Game : Control
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
+        // 界面缩放：在 BuildTheme 之前生效，所有字号/内边距按它换算
+        Ui.SetScale(Settings.UiScale);
         JudgeSets.Load();
         ScoreStore.Load();
         Theme = Ui.BuildTheme();

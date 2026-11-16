@@ -36,11 +36,9 @@ public sealed partial class LibraryScreen : Screen
         column.AddThemeConstantOverride("separation", 14);
         margin.AddChild(column);
 
-        var header = Ui.MakeHeader(Ui.T("library.title"), out var actions);
+        var header = Ui.MakeNavBar(Ui.T("library.title"), () => Game.Instance?.GoBack(),
+            out _, Ui.T("menu.title"));
         column.AddChild(header);
-
-        actions.AddChild(Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17));
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         column.AddChild(Ui.MakeLabel(Ui.T("library.desc"), 17, TextDim));
         column.AddChild(Ui.MakeLabel(Ui.T("library.descFormats"), 15, TextDim));

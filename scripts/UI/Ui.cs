@@ -39,6 +39,23 @@ namespace HelloVSRG.UI;
     public const int ScreenMarginX = 64;
     public const int ScreenMarginY = 40;
 
+    /// <summary>
+    /// 界面缩放（0.85 / 1.0 / 1.15 …）。设置页可调，让不同分辨率 / 屏幕距离下都舒服。
+    /// 这是一个全局常量通道：Loc 等静态类无法访问 Settings，故把生效值放在这里，
+    /// 由 Game 在设置变化时写入。所有字号 / 内边距都过这个系数。
+    /// </summary>
+    public static float Scale { get; private set; } = 1f;
+
+    /// <summary>设置界面缩放（由 Game 调用）。</summary>
+    public static void SetScale(float scale)
+        => Scale = Mathf.Clamp(scale, 0.75f, 1.5f);
+
+    /// <summary>按缩放系数换算字号（最小 10，避免太小看不清）。</summary>
+    public static int Fs(int baseSize) => Mathf.Max(10, Mathf.RoundToInt(baseSize * Scale));
+
+    /// <summary>按缩放系数换算像素值。</summary>
+    public static int Px(int basePx) => Mathf.RoundToInt(basePx * Scale);
+
     public static Theme BuildTheme()
     {
         var font = new SystemFont
@@ -388,6 +405,47 @@ theme.SetConstant("slider_width", "HSlider", 8);
         actions.AddThemeConstantOverride("separation", 10);
         header.AddChild(actions);
         return header;
+    }
+
+    /// <summary>
+    /// 统一顶栏（更亲民的导航）：左边一个显眼的「← 返回上页」面包屑按钮，
+    /// 后面跟当前页标题；中间留空给页面自有按钮；右侧可放提示。
+    /// 相比各页自己塞一个「返回」按钮，这个按钮视觉上更醒目、文案统一为「返回上页」。
+    /// <para>backText 为 null 时用默认 Loc 文案；subtitle 为上级页面名，可为空。</para>
+    /// </summary>
+    public static HBoxContainer MakeNavBar(string title, Action onBack,
+        out HBoxContainer trailing, string? subtitle = null, int titleSize = 30)
+    {
+        var bar = new HBoxContainer { CustomMinimumSize = new Vector2(0, Px(56)) };
+        bar.AddThemeConstantOverride("separation", 14);
+
+        var back = MakeButton("←", onBack, Fs(22));
+        back.CustomMinimumSize = new Vector2(Px(64), Px(48));
+        back.TooltipText = T("common.back");
+        bar.AddChild(back);
+
+        // 面包屑：上级页面（可选）+ 当前页标题
+        if (!string.IsNullOrEmpty(subtitle))
+        {
+            var crumb = MakeLabel(subtitle!, Fs(20), TextDim);
+            crumb.VerticalAlignment = VerticalAlignment.Center;
+            bar.AddChild(crumb);
+
+            var sep = MakeLabel("›", Fs(20), TextDim with { A = 0.6f });
+            sep.VerticalAlignment = VerticalAlignment.Center;
+            bar.AddChild(sep);
+        }
+
+        var titleLabel = MakeLabel(title, Fs(titleSize), Colors.White);
+        titleLabel.VerticalAlignment = VerticalAlignment.Center;
+        bar.AddChild(titleLabel);
+
+        trailing = new HBoxContainer();
+        trailing.AddThemeConstantOverride("separation", 10);
+        trailing.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        trailing.Alignment = BoxContainer.AlignmentMode.End;
+        bar.AddChild(trailing);
+        return bar;
     }
 
     /// <summary>下拉框里按顺序填入文案，并返回选中项的下标?/summary>

@@ -77,21 +77,12 @@ public sealed partial class HudEditorScreen : Screen
         margin.AddChild(column);
 
         // 顶栏
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
-        header.AddThemeConstantOverride("separation", 12);
-        column.AddChild(header);
-
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Back(), 16);
-        back.CustomMinimumSize = new Vector2(110, 42);
-        header.AddChild(back);
-
-        header.AddChild(Ui.MakeLabel(Ui.T("hud.editorTitle"), 26, Colors.White));
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        var header = Ui.MakeNavBar(Ui.T("hud.editorTitle"), () => Back(), out var trailing, titleSize: 26);
 
         _statusLabel = Ui.MakeLabel("", 14, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(_statusLabel);
+        trailing.AddChild(_statusLabel);
+        column.AddChild(header);
 
         // 主体：左属性面板 + 右回放画面
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
