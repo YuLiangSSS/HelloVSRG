@@ -1289,6 +1289,36 @@ public sealed partial class SongSelectScreen : Screen
         if (_filter.IsBusy) _loadingLabel.Visible = true;
     }
 
+    /// <summary>
+    /// 恢复选中时的候选歌曲文件夹，按优先级排列：
+    /// 本会话上次选中 → 最近游玩过的歌 → 持久化的「上次在听」。
+    /// 这样关掉游戏重开也能回到上次那首，而不是回到第一首。
+    /// </summary>
+    private IEnumerable<string> RestoreFolderCandidates()
+    {
+        // 1) 本会话内上次选中
+        if (_lastSelectedFolder.Length > 0)
+            yield return _lastSelectedFolder;
+
+        // 2) 最近游玩过的歌曲文件夹（与主菜单「继续游玩」一致）
+        string? recentFolder = null;
+        DateTime recentTime = DateTime.MinValue;
+        foreach (var s in _songs)
+        {
+            if (s.LastPlayedUtc > recentTime)
+            {
+                recentTime = s.LastPlayedUtc;
+                recentFolder = s.FolderPath;
+            }
+        }
+        if (recentFolder != null && recentFolder.Length > 0)
+            yield return recentFolder;
+
+        // 3) 持久化的「上次在听」（音乐管理器续播用的同一份数据）
+        if (!string.IsNullOrEmpty(Settings.LastSongFolder))
+            yield return Settings.LastSongFolder;
+    }
+
     /// <summary>筛选结果回到主线程后刷新列表。</summary>
     private void OnFilterCompleted(LibraryView view)
     {
@@ -1317,10 +1347,21 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        // 恢复选中：优先保持当前 _song，其次找上次选中的歌曲文件夹，最后回到第一首
+        // 恢复选中（与主菜单「继续游玩」保持同一优先级）：
+        // 1) 保持当前 _song；2) 本会话上次选中的文件夹；
+        // 3) 最近游玩过的歌；4) 持久化的「上次在听」(Settings.LastSongFolder，重开游戏后仍在)；
+        // 5) 第一首。这样关掉游戏重开也能回到上次那首，而不是永远回到第一首。
         int index = previous != null ? _visible.IndexOf(previous) : -1;
-        if (index < 0 && _lastSelectedFolder.Length > 0)
-            index = _visible.FindIndex(s => string.Equals(s.FolderPath, _lastSelectedFolder, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            foreach (var folder in RestoreFolderCandidates())
+            {
+                if (folder.Length == 0) continue;
+                index = _visible.FindIndex(s =>
+                    string.Equals(s.FolderPath, folder, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0) break;
+            }
+        }
         if (index < 0) index = 0;
         SelectSong(index);
     }

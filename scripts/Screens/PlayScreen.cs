@@ -2837,7 +2837,12 @@ public sealed partial class PlayScreen : Screen
     {
         _finished = true;
         ResetShake();
-        if (_autoplay == null && _replay == null) StatsStore.RecordPlay();
+        if (_autoplay == null && _replay == null)
+        {
+            StatsStore.RecordPlay();
+            // 记录最近游玩时间（磁盘持久化）：主菜单「继续游玩」、选歌界面恢复选中、按最近游玩排序都依赖它
+            LibraryMeta.MarkPlayed(System.IO.Path.GetDirectoryName(_chart.ChartPath) ?? "");
+        }
         _readyLabel.Text = "";
 
         // 变节拍回放只是观看，不产生新成绩，直接回选歌
