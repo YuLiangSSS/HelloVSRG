@@ -216,6 +216,16 @@ public sealed partial class PlayScreen : Screen
     private float _glitchScreenChance;
     private GlitchEffect? _glitch;
 
+    // ---------- 卡顿 Mod ----------
+    private bool _stutterEnabled;
+    private bool _stutterRandom;
+    private double _stutterInterval = 1.0 / 15;
+    private double _stutterDropChance;
+    private Random _stutterRng = new();
+    /// <summary>音符绘制的视觉时间（卡顿 Mod 下按低帧率更新；否则等于 _songTime）。</summary>
+    private double _visualSongTime;
+    private double _visualHoldUntil;
+
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
     private float _vibStrength;           // 0..1 幅度
@@ -544,6 +554,18 @@ public sealed partial class PlayScreen : Screen
             _vibResponse = Mathf.Clamp(_mods.GetInt("vibration", "response", 100) / 100f, 0.1f, 3f);
         }
 
+        // 卡顿 Mod：音符视觉位置按低帧率更新（判定不受影响）
+        if (_mods.IsActive("stutter"))
+        {
+            _stutterEnabled = true;
+            _stutterRandom = _mods.GetText("stutter", "mode", "uniform")
+                .Equals("random", StringComparison.OrdinalIgnoreCase);
+            int fps = Mathf.Clamp(_mods.GetInt("stutter", "fps", 15), 3, 60);
+            _stutterInterval = 1.0 / fps;
+            _stutterDropChance = Mathf.Clamp(_mods.GetInt("stutter", "drop", 30) / 100f, 0f, 1f);
+            _stutterRng = new Random();
+        }
+
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
         // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
         // - 开：加在 HUD 之后 → 整个屏幕（含 HUD）一起扭曲
@@ -621,6 +643,10 @@ public sealed partial class PlayScreen : Screen
                 _audio.Play();
             }
         }
+
+        // 视觉时间初始化：与歌曲时间一致（卡顿 Mod 下会离散更新）
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
 
         ComputeLastNoteTime();
         UpdateHud();
@@ -1026,6 +1052,8 @@ public sealed partial class PlayScreen : Screen
 
         // 静默重演：把 [0, target] 区间内的输入依次喂进去，直接得到目标状态
         _songTime = targetMs;
+        _visualSongTime = targetMs;
+        _visualHoldUntil = targetMs + _stutterInterval;
         UpdateNotes(0);          // 把该时间窗内的音符放进可视区
         AdvanceReplayInputs();
 
@@ -1061,6 +1089,8 @@ public sealed partial class PlayScreen : Screen
         // Autoplay 内部会从头重放统计，保证分数/连击/准确率/各档计数一致
         _autoplay.Seek(targetMs);
         _songTime = _autoplay.Time;
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
 
         // 重置可视音符列表：清空后按新时间重新填充窗口
         _visual.Clear();
@@ -1115,6 +1145,7 @@ public sealed partial class PlayScreen : Screen
                 // 速率 mod 下回放时间也按 rate 推进
                 _autoplay.Advance(delta * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate));
                 _songTime = _autoplay.Time;
+                UpdateStutter();
                 SyncAudioToAutoplay();
                 UpdateAutoplayVisual();
                 _judgeCounts = _autoplay.JudgeCounts;
@@ -1146,6 +1177,7 @@ public sealed partial class PlayScreen : Screen
         }
 
         UpdateTime(delta);
+        UpdateStutter();
         UpdateNotes(delta);
         UpdateJudgeLabel(delta);
         UpdateHud();
@@ -1456,6 +1488,8 @@ public sealed partial class PlayScreen : Screen
         _nextIndex = idx;
 
         _songTime = targetMs;
+        _visualSongTime = targetMs;
+        _visualHoldUntil = targetMs + _stutterInterval;
 
         // 音频跳转（扣掉输出延迟与偏移，让落地时间与判定一致）
         if (_audio.Stream != null)
@@ -2238,6 +2272,43 @@ public sealed partial class PlayScreen : Screen
         if (_fireEnabled) _fire?.Tick(delta);
     }
 
+    /// <summary>
+    /// 卡顿 Mod：把音符用的「视觉时间」按低帧率离散更新，让 note 一顿一顿地下落。
+    /// 判定与音频完全不受影响；倒退 / 跳转会立即同步，避免卡在旧画面。
+    /// </summary>
+    private void UpdateStutter()
+    {
+        if (!_stutterEnabled)
+        {
+            _visualSongTime = _songTime;
+            return;
+        }
+
+        // 倒退 / 大幅跳转 / 冻结计时异常：直接同步到当前时间
+        if (_songTime < _visualSongTime
+            || _songTime - _visualSongTime > 0.6
+            || _visualHoldUntil > _songTime + _stutterInterval * 4)
+        {
+            _visualSongTime = _songTime;
+            _visualHoldUntil = _songTime + _stutterInterval;
+            return;
+        }
+
+        // 视觉冻结中：位置保持不动
+        if (_songTime < _visualHoldUntil) return;
+
+        if (_stutterRandom && _stutterRng.NextDouble() < _stutterDropChance)
+        {
+            // 随机掉帧：冻结 1~3 个视觉帧间隔
+            int frames = 1 + _stutterRng.Next(3);
+            _visualHoldUntil = _songTime + frames * _stutterInterval;
+            return;
+        }
+
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
+    }
+
     /// <summary>创建画面撕裂层。</summary>
     private void CreateTear()
     {
@@ -2695,6 +2766,8 @@ public sealed partial class PlayScreen : Screen
 
         _songTime = Math.Max(0, _practice.StartMs);
         _smoothSongTime = _songTime;
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
         _audioClockValid = false;
 
         if (_audio.Stream != null)
@@ -2991,11 +3064,12 @@ public sealed partial class PlayScreen : Screen
 
         private float NoteY(double time, int column)
         {
-            // 视觉 Mod 可以再叠一层滚动倍率（不影响判定时间）
-            float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._songTime);
+            // 视觉 Mod 可以再叠一层滚动倍率（不影响判定时间）；
+            // 时间用「视觉时间」：卡顿 Mod 下按低帧率离散更新
+            float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
             if (modScroll <= 0.001f) modScroll = 1f;
             float judge = JudgeYFor(column);
-            float delta = (float)(_game._svTimeline.Distance(_game._songTime, time)) * PixelsPerMsFor(column) * modScroll;
+            float delta = (float)(_game._svTimeline.Distance(_game._visualSongTime, time)) * PixelsPerMsFor(column) * modScroll;
             return IsUp(column) ? judge + delta : judge - delta;
         }
 
@@ -3003,7 +3077,7 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>当前 SV 倍率（用于「跟随 SV」的隐藏高度）。</summary>
         private float CurrentSvMultiplier()
-            => (float)Math.Clamp(_game._svTimeline.MultiplierAt(_game._songTime), 0.05, 20.0);
+            => (float)Math.Clamp(_game._svTimeline.MultiplierAt(_game._visualSongTime), 0.05, 20.0);
 
         /// <summary>上隐遮挡高度（像素）。跟随 SV 时按倍率缩放，保持隐藏的时间窗口一致。</summary>
         private float HideTopPx(float judgeY)
