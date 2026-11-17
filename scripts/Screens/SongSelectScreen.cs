@@ -221,7 +221,7 @@ public sealed partial class SongSelectScreen : Screen
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 第二行工具栏：皮肤 / HUD 预设 + 操作提示
-        var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
         toolRow.AddThemeConstantOverride("separation", 10);
         column.AddChild(toolRow);
 
@@ -249,7 +249,7 @@ public sealed partial class SongSelectScreen : Screen
 
         // 主体
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", 28);
+        body.AddThemeConstantOverride("separation", 18);
         column.AddChild(body);
 
         // 左：搜索/筛选/排序工具条 + 曲目列表
@@ -315,7 +315,7 @@ public sealed partial class SongSelectScreen : Screen
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsStretchRatio = 1f,
         };
-        info.AddThemeConstantOverride("separation", 9);
+        info.AddThemeConstantOverride("separation", 6);
         infoScroll.AddChild(info);
 
         _empty = Ui.MakeLabel(Ui.T("select.empty"), 22, TextDim);
@@ -404,7 +404,7 @@ public sealed partial class SongSelectScreen : Screen
 
         // 难度区（空状态时整块隐藏，避免留白）
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        _chartSection.AddThemeConstantOverride("separation", 8);
+        _chartSection.AddThemeConstantOverride("separation", 6);
         info.AddChild(_chartSection);
 
         _chartSection.AddChild(Ui.MakeLabel(Ui.T("select.difficulties"), 16, TextDim));
@@ -412,7 +412,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartList = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 80),
+            CustomMinimumSize = new Vector2(0, 60),
             AutoHeight = false,
         };
         _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); };
@@ -420,7 +420,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
         // 预览进度条：显示并控制歌曲预览的播放进度
-        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
         previewRow.AddThemeConstantOverride("separation", 10);
         info.AddChild(previewRow);
 
@@ -462,13 +462,13 @@ public sealed partial class SongSelectScreen : Screen
         info.AddChild(_chartPanel);
 
         var panelBox = new VBoxContainer();
-        panelBox.AddThemeConstantOverride("separation", 6);
+        panelBox.AddThemeConstantOverride("separation", 4);
         _chartPanel.AddChild(panelBox);
 
-        panelBox.AddChild(Ui.MakeLabel(Ui.T("select.chartSettings"), 17, Accent));
+        panelBox.AddChild(Ui.MakeLabel(Ui.T("select.chartSettings"), 16, Accent));
 
         // 谱面偏移：拖条改，随时保存
-        var offsetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        var offsetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
         offsetRow.AddThemeConstantOverride("separation", 14);
         panelBox.AddChild(offsetRow);
 
@@ -498,7 +498,7 @@ public sealed partial class SongSelectScreen : Screen
             Settings.ClearChartOffset(CurrentChartPath());
             RefreshChartPanel();
         }, 15);
-        resetOffset.CustomMinimumSize = new Vector2(0, 40);
+        resetOffset.CustomMinimumSize = new Vector2(0, 34);
         offsetRow.AddChild(resetOffset);
 
         // ---- Mod 面板 ----
@@ -531,7 +531,7 @@ public sealed partial class SongSelectScreen : Screen
         rowActions.AddChild(back);
     }
 
-    /// <summary>Mod 面板：速率滑条 + 镜像/随机开关（紧凑一行，避免把右侧撑高）。</summary>
+    /// <summary>Mod 面板：速率/落速/Mod 菜单紧凑排布，尽量少占纵向空间。</summary>
     private Control BuildModsPanel()
     {
         // 步长可能被设置改过：先把当前速率吸附到新的步长网格上
@@ -540,8 +540,9 @@ public sealed partial class SongSelectScreen : Screen
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 4);
 
-        var head = new HBoxContainer();
-        head.AddThemeConstantOverride("separation", 10);
+        // 第一行：Mod 标题 + 当前 Mod 胶囊 + Mod 菜单按钮 + 重置
+        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
+        head.AddThemeConstantOverride("separation", 8);
         head.AddChild(Ui.MakeLabel(Ui.T("mods.title"), 16, Accent));
 
         _modsChip = Ui.MakeLabel("", 13, Ui.Pink);
@@ -549,6 +550,10 @@ public sealed partial class SongSelectScreen : Screen
         head.AddChild(_modsChip);
 
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var modBtn = Ui.MakeButton(Ui.T("mods.menuOpen"), OpenModsMenu, 13);
+        modBtn.CustomMinimumSize = new Vector2(0, 30);
+        head.AddChild(modBtn);
 
         var reset = Ui.MakeButton(Ui.T("mods.reset"), () =>
         {
@@ -560,9 +565,9 @@ public sealed partial class SongSelectScreen : Screen
         head.AddChild(reset);
         box.AddChild(head);
 
-        // 速率 + 镜像 + 随机 一行排开
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
-        row.AddThemeConstantOverride("separation", 10);
+        // 第二行：速率滑条 + 数值 ｜ 常用速率一键切换（同一行排开）
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
+        row.AddThemeConstantOverride("separation", 8);
 
         var rateLabel = Ui.MakeLabel(Ui.T("mods.rate"), 14, Ui.Text);
         rateLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -573,35 +578,23 @@ public sealed partial class SongSelectScreen : Screen
             MinValue = GameMods.MinRate,
             MaxValue = GameMods.MaxRate,
             Step = GameMods.RateStep,
-            CustomMinimumSize = new Vector2(150, 26),
+            CustomMinimumSize = new Vector2(140, 26),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.1f,
             NudgeStep = GameMods.RateStep,
         };
         _rateBar.ValueChanged += OnRateChanged;
         row.AddChild(_rateBar);
 
         _rateValue = Ui.MakeLabel("1.00x", 14, Accent);
-        _rateValue.CustomMinimumSize = new Vector2(56, 0);
+        _rateValue.CustomMinimumSize = new Vector2(52, 0);
         _rateValue.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(_rateValue);
-        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        box.AddChild(row);
 
-        // Mod 菜单（独立覆盖层；支持多选、参数与不兼容置灰）
-        var modRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
-        modRow.AddThemeConstantOverride("separation", 10);
-        var modBtn = Ui.MakeButton(Ui.T("mods.menuOpen"), OpenModsMenu, 14);
-        modBtn.CustomMinimumSize = new Vector2(0, 34);
-        modRow.AddChild(modBtn);
-        modRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        box.AddChild(modRow);
-
-        // 常用速率一键切换
-        var quick = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
-        quick.AddThemeConstantOverride("separation", 6);
         var quickLabel = Ui.MakeLabel(Ui.T("mods.quickRate"), 13, TextDim);
         quickLabel.VerticalAlignment = VerticalAlignment.Center;
-        quick.AddChild(quickLabel);
+        row.AddChild(quickLabel);
 
         foreach (double rate in new[] { 0.75, 0.9, 1.0, 1.1, 1.25, 1.5 })
         {
@@ -612,16 +605,14 @@ public sealed partial class SongSelectScreen : Screen
                 Settings.SetActiveMods(_mods);
                 RefreshModsPanel();
             }, 12);
-            b.CustomMinimumSize = new Vector2(0, 28);
-            quick.AddChild(b);
+            b.CustomMinimumSize = new Vector2(0, 26);
+            row.AddChild(b);
         }
+        box.AddChild(row);
 
-        quick.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        box.AddChild(quick);
-
-        // 落速快捷调整：选歌时就能调手感，不用进设置页
-        var scrollRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
-        scrollRow.AddThemeConstantOverride("separation", 10);
+        // 第三行：落速快捷调整（选歌时就能调手感，不用进设置页）
+        var scrollRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
+        scrollRow.AddThemeConstantOverride("separation", 8);
 
         var scrollLabel = Ui.MakeLabel(Ui.T("settings.scroll"), 14, Ui.Text);
         scrollLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -632,8 +623,9 @@ public sealed partial class SongSelectScreen : Screen
             MinValue = Settings.MinScrollMs,
             MaxValue = Settings.MaxScrollMs,
             Step = 1,
-            CustomMinimumSize = new Vector2(260, 26),
+            CustomMinimumSize = new Vector2(200, 26),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             NudgeStep = 5,
         };
         _scrollBar.ValueChanged += v =>
@@ -647,7 +639,6 @@ public sealed partial class SongSelectScreen : Screen
         _scrollValue.CustomMinimumSize = new Vector2(70, 0);
         _scrollValue.VerticalAlignment = VerticalAlignment.Center;
         scrollRow.AddChild(_scrollValue);
-        scrollRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(scrollRow);
 
         return box;
@@ -765,7 +756,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         var panel = Ui.MakePanel();
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 8);
+        box.AddThemeConstantOverride("separation", 6);
         panel.AddChild(box);
 
         var head = new HBoxContainer();
@@ -777,15 +768,15 @@ public sealed partial class SongSelectScreen : Screen
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         var edit = Ui.MakeButton(Ui.T("judge.edit"), OnEditJudgePressed, 14);
-        edit.CustomMinimumSize = new Vector2(0, 34);
+        edit.CustomMinimumSize = new Vector2(0, 30);
         head.AddChild(edit);
 
         var duplicate = Ui.MakeButton(Ui.T("judge.duplicate"), OnDuplicateJudgePressed, 14);
-        duplicate.CustomMinimumSize = new Vector2(0, 34);
+        duplicate.CustomMinimumSize = new Vector2(0, 30);
         head.AddChild(duplicate);
 
         _judgePicker = Ui.MakeOption(16);
-        _judgePicker.CustomMinimumSize = new Vector2(0, 40);
+        _judgePicker.CustomMinimumSize = new Vector2(0, 36);
         _judgePicker.ItemSelected += OnJudgeSelected;
         box.AddChild(_judgePicker);
 
@@ -839,9 +830,14 @@ public sealed partial class SongSelectScreen : Screen
             Ui.T("judge.summary", set.Windows.Count, $"{set.MaxWindow:0.#}"), 13, TextDim);
         _judgePreview.AddChild(summary);
 
-        // 档位多时只画前若干档，避免面板过高
+        // 档位多时只画前若干档，避免面板过高；两列网格让 6 档只占 3 行
         int shown = Math.Min(set.Windows.Count, 8);
         float maxSpan = (float)Math.Max(1, set.MaxWindow);
+
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 18);
+        grid.AddThemeConstantOverride("v_separation", 3);
+        _judgePreview.AddChild(grid);
 
         for (int i = 0; i < shown; i++)
         {
@@ -850,13 +846,13 @@ public sealed partial class SongSelectScreen : Screen
             row.AddThemeConstantOverride("separation", 8);
 
             var name = Ui.MakeLabel(set.NameOf(i), 13, set.ColorOf(i));
-            name.CustomMinimumSize = new Vector2(76, 0);
+            name.CustomMinimumSize = new Vector2(56, 0);
             row.AddChild(name);
 
             var bar = new ColorRect
             {
                 Color = set.ColorOf(i) with { A = 0.75f },
-                CustomMinimumSize = new Vector2(Math.Max(6, 120 * (float)(w.Span / maxSpan)), 12),
+                CustomMinimumSize = new Vector2(Math.Max(6, 80 * (float)(w.Span / maxSpan)), 12),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
             row.AddChild(bar);
@@ -865,7 +861,7 @@ public sealed partial class SongSelectScreen : Screen
                 $"{w.Early:0.#} / {w.Late:0.+#}", 12, TextDim);
             row.AddChild(range);
 
-            _judgePreview.AddChild(row);
+            grid.AddChild(row);
         }
 
         if (set.Windows.Count > shown)
