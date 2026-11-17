@@ -21,6 +21,8 @@ public sealed class TearMod : ModDef
         ModOption.Int("interval", "mods.tear.interval", 1, 30, 6, 1),
         ModOption.Int("duration", "mods.tear.duration", 30, 1000, 200, 10),
         ModOption.Int("refresh", "mods.tear.refresh", 20, 300, 100, 10),
+        ModOption.Toggle("chroma", "mods.tear.chroma", true),
+        ModOption.Int("chromaAmount", "mods.tear.chromaAmount", 0, 100, 45, 5),
         ModOption.Choice("scope", "mods.tear.scope", "all",
             new ModOptionChoice("all", "mods.tear.scopeAll"),
             new ModOptionChoice("tracks", "mods.tear.scopeTracks")),

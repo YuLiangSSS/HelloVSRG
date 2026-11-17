@@ -274,7 +274,10 @@ public sealed partial class Game : Control
         }
 
         var play = new PlayScreen();
-        play.Setup(chart, null, mods ?? Settings.CurrentMods(), practice);
+        var effectiveMods = mods ?? Settings.CurrentMods();
+        // 故障 Mod：进游玩前先截一张当前界面（通常是选歌），供游玩中打方块
+        if (effectiveMods.IsActive("glitch")) GlitchSnapshot.Capture(GetViewport());
+        play.Setup(chart, null, effectiveMods, practice);
         Swap(play);
     }
 
@@ -290,6 +293,7 @@ public sealed partial class Game : Control
 
         var effective = (mods ?? Settings.CurrentMods()).Clone();
         effective.Autoplay = true;
+        if (effective.IsActive("glitch")) GlitchSnapshot.Capture(GetViewport());
 
         // 先算一次转谱结果，让 Autoplay 与 PlayScreen 使用同一份音符（避免随机 Mod 两次结果不同）
         var previewNotes = effective.Apply(chart, chart.Notes, out int previewKeys);

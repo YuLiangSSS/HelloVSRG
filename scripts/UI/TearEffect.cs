@@ -23,6 +23,7 @@ uniform float u_bands = 14.0;    // 横向条带数量
 uniform float u_chance = 0.55;   // 每条带发生撕裂的概率
 uniform float u_time = 0.0;      // 撕裂期间图案的刷新时间
 uniform float u_active = 0.0;    // 1 = 正在撕裂，0 = 正常画面
+uniform float u_chroma = 0.0;    // RGB 色差强度 0..1
 uniform float u_all = 1.0;
 uniform vec4 u_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
@@ -54,6 +55,13 @@ void fragment() {
         }
 
         vec3 torn = texture(screen_texture, clamp(uv + vec2(off, 0.0), vec2(0.0), vec2(1.0))).rgb;
+
+        if (u_chroma > 0.0001) {
+            vec2 suv = clamp(uv + vec2(off, 0.0), vec2(0.0), vec2(1.0));
+            vec2 c = vec2(u_chroma * 0.005, 0.0);
+            torn.r = texture(screen_texture, clamp(suv + c, vec2(0.0), vec2(1.0))).r;
+            torn.b = texture(screen_texture, clamp(suv - c, vec2(0.0), vec2(1.0))).b;
+        }
 
         // 撕裂缝里混一点暗色，让断裂感更明显
         float fr = fract(uv.y * u_bands);
@@ -102,7 +110,7 @@ void fragment() {
     /// intervalSec 平均间隔秒、durationMs 撕裂时长毫秒、refresh01 撕裂图案刷新速度。
     /// </summary>
     public void Configure(float amount01, int bands, float chance01, float intervalSec,
-        int durationMs, float refresh01, bool allScreen)
+        int durationMs, float refresh01, bool allScreen, float chroma01 = 0f)
     {
         if (!_ready) return;
         _refresh = Mathf.Clamp(refresh01, 0.2f, 3f);
@@ -112,6 +120,7 @@ void fragment() {
         _mat.SetShaderParameter("u_amount", Mathf.Clamp(amount01, 0f, 1f) * 0.06f);
         _mat.SetShaderParameter("u_bands", Mathf.Clamp(bands, 2, 60));
         _mat.SetShaderParameter("u_chance", Mathf.Clamp(chance01, 0f, 1f));
+        _mat.SetShaderParameter("u_chroma", Mathf.Clamp(chroma01, 0f, 1f));
         _mat.SetShaderParameter("u_all", allScreen ? 1f : 0f);
         _mat.SetShaderParameter("u_active", 0f);
 

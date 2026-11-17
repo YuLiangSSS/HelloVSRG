@@ -201,7 +201,20 @@ public sealed partial class PlayScreen : Screen
     private float _tearInterval = 6f;
     private int _tearDurationMs = 200;
     private float _tearRefresh = 1f;
+    private float _tearChroma;
     private TearEffect? _tear;
+
+    // ---------- 故障 Mod ----------
+    private bool _glitchEnabled;
+    private float _glitchProb;
+    private int _glitchBlock = 48;
+    private float _glitchSpeed = 1f;
+    private float _glitchShift;
+    private float _glitchChromaChance;
+    private float _glitchChroma;
+    private bool _glitchUseSnapshot;
+    private float _glitchScreenChance;
+    private GlitchEffect? _glitch;
 
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
@@ -499,8 +512,25 @@ public sealed partial class PlayScreen : Screen
             _tearInterval = Mathf.Clamp(_mods.GetInt("tear", "interval", 6), 1, 30);
             _tearDurationMs = Mathf.Clamp(_mods.GetInt("tear", "duration", 200), 30, 1000);
             _tearRefresh = Mathf.Clamp(_mods.GetInt("tear", "refresh", 100) / 100f, 0.2f, 3f);
+            _tearChroma = _mods.GetBool("tear", "chroma", true)
+                ? Mathf.Clamp(_mods.GetInt("tear", "chromaAmount", 45) / 100f, 0f, 1f)
+                : 0f;
 
             if (!_tearAll) CreateTear();
+        }
+
+        // 故障 Mod：读参数，最上层创建（覆盖整屏）
+        if (_mods.IsActive("glitch"))
+        {
+            _glitchEnabled = true;
+            _glitchProb = Mathf.Clamp(_mods.GetInt("glitch", "probability", 30) / 100f, 0f, 1f);
+            _glitchBlock = Mathf.Clamp(_mods.GetInt("glitch", "block", 48), 4, 200);
+            _glitchSpeed = Mathf.Clamp(_mods.GetInt("glitch", "speed", 100) / 100f, 0.2f, 3f);
+            _glitchShift = Mathf.Clamp(_mods.GetInt("glitch", "shift", 60) / 100f, 0f, 1f);
+            _glitchChromaChance = Mathf.Clamp(_mods.GetInt("glitch", "chromaChance", 55) / 100f, 0f, 1f);
+            _glitchChroma = Mathf.Clamp(_mods.GetInt("glitch", "chromaStrength", 45) / 100f, 0f, 1f);
+            _glitchUseSnapshot = _mods.GetBool("glitch", "useSnapshot", true);
+            _glitchScreenChance = Mathf.Clamp(_mods.GetInt("glitch", "screenChance", 50) / 100f, 0f, 1f);
         }
 
         // 震动 Mod：按 KPS 驱动屏幕震动（在 UpdateVibration 里改 CanvasTransform）
@@ -556,6 +586,9 @@ public sealed partial class PlayScreen : Screen
 
         // 整屏画面撕裂放在最上层
         if (_tearEnabled && _tearAll) CreateTear();
+
+        // 故障 Mod 永远最上层（要能替换整屏方块）
+        if (_glitchEnabled) CreateGlitch();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1103,6 +1136,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateSWave(delta);
                 UpdateFire(delta);
                 UpdateTear(delta);
+                UpdateGlitch(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1132,6 +1166,7 @@ public sealed partial class PlayScreen : Screen
         UpdateSWave(delta);
         UpdateFire(delta);
         UpdateTear(delta);
+        UpdateGlitch(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2210,7 +2245,7 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(_tear);
         AddChild(_tear);
         _tear.Configure(_tearAmount, _tearBands, _tearChance, _tearInterval,
-            _tearDurationMs, _tearRefresh, _tearAll);
+            _tearDurationMs, _tearRefresh, _tearAll, _tearChroma);
     }
 
     /// <summary>推进画面撕裂（间歇触发）；仅轨道模式时更新遮罩范围。</summary>
@@ -2225,6 +2260,23 @@ public sealed partial class PlayScreen : Screen
             _tear.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
         }
         _tear.Tick(delta);
+    }
+
+    /// <summary>创建故障层（可带上一界面截图作为方块素材）。</summary>
+    private void CreateGlitch()
+    {
+        _glitch = new GlitchEffect();
+        Ui.Fill(_glitch);
+        AddChild(_glitch);
+        Texture2D? other = _glitchUseSnapshot ? GlitchSnapshot.PreviousScreen : null;
+        _glitch.Configure(_glitchProb, _glitchBlock, _glitchSpeed, _glitchShift,
+            _glitchChromaChance, _glitchChroma, _glitchScreenChance, other);
+    }
+
+    /// <summary>推进故障效果。</summary>
+    private void UpdateGlitch(double delta)
+    {
+        if (_glitchEnabled) _glitch?.Tick(delta);
     }
 
     /// <summary>
