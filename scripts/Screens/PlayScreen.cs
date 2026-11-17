@@ -171,6 +171,14 @@ public sealed partial class PlayScreen : Screen
     private bool _windSwing;              // 风向来回变
     private int _windCurveMode = 2;       // 0 直线 / 1 S形 / 2 树干弧线
 
+    // ---------- S 形扭曲 Mod ----------
+    private bool _swEnabled;
+    private bool _swAll;
+    private float _swAmp;
+    private float _swWaves = 3f;
+    private float _swSpeed;
+    private SWaveEffect? _swField;
+
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
     private float _vibStrength;           // 0..1 幅度
@@ -424,6 +432,19 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
+        // S 形扭曲 Mod：只轨道扭曲时插在 HUD 之前；整屏扭曲时等 HUD 建完再创建
+        if (_mods.IsActive("swave"))
+        {
+            _swEnabled = true;
+            _swAll = _mods.GetText("swave", "scope", "tracks")
+                .Equals("all", StringComparison.OrdinalIgnoreCase);
+            _swAmp = Mathf.Clamp(_mods.GetInt("swave", "amplitude", 40) / 100f, 0f, 1f);
+            _swWaves = Mathf.Clamp(_mods.GetInt("swave", "waves", 3), 1, 12);
+            _swSpeed = Mathf.Clamp(_mods.GetInt("swave", "speed", 0) / 100f, 0f, 5f);
+
+            if (!_swAll) CreateSWave();
+        }
+
         // 震动 Mod：按 KPS 驱动屏幕震动（在 UpdateVibration 里改 CanvasTransform）
         if (_mods.IsActive("vibration"))
         {
@@ -468,6 +489,9 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(_hudImage);
         AddChild(_hudImage);
         _hudImage.Configure(_hudConfig);
+
+        // 整屏 S 形扭曲要放在所有 HUD / 覆盖层之上，才能真正连 HUD 一起扭曲
+        if (_swEnabled && _swAll) CreateSWave();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1012,6 +1036,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateHeatWave(delta);
                 UpdatePlayfieldScale(delta);
                 UpdateWeather(delta);
+                UpdateSWave(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1038,6 +1063,7 @@ public sealed partial class PlayScreen : Screen
         UpdateHeatWave(delta);
         UpdatePlayfieldScale(delta);
         UpdateWeather(delta);
+        UpdateSWave(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2069,6 +2095,29 @@ public sealed partial class PlayScreen : Screen
 
         if (_windLines != null)
             _windLines.Tick(delta, dirSigned, _windStrength, _windSpeed, _windLinesAmount, _windGust);
+    }
+
+    /// <summary>创建 S 形扭曲后处理层。</summary>
+    private void CreateSWave()
+    {
+        _swField = new SWaveEffect();
+        Ui.Fill(_swField);
+        AddChild(_swField);
+        _swField.Configure(_swAmp, _swWaves, _swSpeed, _swAll);
+    }
+
+    /// <summary>推进 S 形扭曲；只轨道模式时每帧更新轨道遮罩范围。</summary>
+    private void UpdateSWave(double delta)
+    {
+        if (!_swEnabled || _swField == null) return;
+
+        if (!_swAll)
+        {
+            var r = _area.TracksRect();
+            float invW = 1f / Mathf.Max(1f, Size.X);
+            _swField.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
+        }
+        _swField.Tick(delta);
     }
 
     /// <summary>

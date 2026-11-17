@@ -166,6 +166,7 @@ public static class ModRegistry
         Register(new PlayfieldScaleMod());
         Register(new RainMod());
         Register(new WindMod());
+        Register(new SWaveMod());
         Register(new VibrationMod());
         Register(new AutoplayMod());
 
