@@ -171,6 +171,7 @@ public static class ModRegistry
         Register(new TearMod());
         Register(new GlitchMod());
         Register(new StutterMod());
+        Register(new UnderwaterMod());
         Register(new VibrationMod());
         Register(new AutoplayMod());
 

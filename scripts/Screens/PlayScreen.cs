@@ -226,6 +226,11 @@ public sealed partial class PlayScreen : Screen
     private double _visualSongTime;
     private double _visualHoldUntil;
 
+    // ---------- 水下 Mod ----------
+    private bool _uwEnabled;
+    private bool _uwAll = true;
+    private UnderwaterEffect? _underwater;
+
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
     private float _vibStrength;           // 0..1 幅度
@@ -566,6 +571,15 @@ public sealed partial class PlayScreen : Screen
             _stutterRng = new Random();
         }
 
+        // 水下 Mod：仅轨道模式放在 HUD 之前；整屏模式等 HUD 建完再放
+        if (_mods.IsActive("underwater"))
+        {
+            _uwEnabled = true;
+            _uwAll = _mods.GetText("underwater", "scope", "all")
+                .Equals("all", StringComparison.OrdinalIgnoreCase);
+            if (!_uwAll) CreateUnderwater();
+        }
+
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
         // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
         // - 开：加在 HUD 之后 → 整个屏幕（含 HUD）一起扭曲
@@ -611,6 +625,9 @@ public sealed partial class PlayScreen : Screen
 
         // 故障 Mod 永远最上层（要能替换整屏方块）
         if (_glitchEnabled) CreateGlitch();
+
+        // 水下整屏模式放在最后（含 HUD 一起变水下观感）
+        if (_uwEnabled && _uwAll) CreateUnderwater();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1168,6 +1185,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateFire(delta);
                 UpdateTear(delta);
                 UpdateGlitch(delta);
+                UpdateUnderwater(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1199,6 +1217,7 @@ public sealed partial class PlayScreen : Screen
         UpdateFire(delta);
         UpdateTear(delta);
         UpdateGlitch(delta);
+        UpdateUnderwater(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2348,6 +2367,40 @@ public sealed partial class PlayScreen : Screen
     private void UpdateGlitch(double delta)
     {
         if (_glitchEnabled) _glitch?.Tick(delta);
+    }
+
+    /// <summary>创建水下效果层。</summary>
+    private void CreateUnderwater()
+    {
+        _underwater = new UnderwaterEffect();
+        Ui.Fill(_underwater);
+        AddChild(_underwater);
+        _underwater.Configure(
+            _mods.GetInt("underwater", "strength", 60) / 100f,
+            _mods.GetInt("underwater", "caustics", 45) / 100f,
+            _mods.GetInt("underwater", "causticsScale", 100) / 100f,
+            _mods.GetInt("underwater", "blur", 25) / 100f,
+            ParseModColor(_mods.GetText("underwater", "tint", "#59B8EB")),
+            _mods.GetInt("underwater", "tintStrength", 35) / 100f,
+            _mods.GetInt("underwater", "depth", 40) / 100f,
+            _mods.GetInt("underwater", "bubbles", 35) / 100f,
+            _mods.GetInt("underwater", "wobble", 35) / 100f,
+            _mods.GetInt("underwater", "speed", 100) / 100f,
+            _uwAll);
+    }
+
+    /// <summary>推进水下效果；仅轨道模式时更新遮罩范围。</summary>
+    private void UpdateUnderwater(double delta)
+    {
+        if (!_uwEnabled || _underwater == null) return;
+
+        if (!_uwAll)
+        {
+            var r = _area.TracksRect();
+            float invW = 1f / Mathf.Max(1f, Size.X);
+            _underwater.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
+        }
+        _underwater.Tick(delta);
     }
 
     /// <summary>
