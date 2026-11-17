@@ -26,7 +26,24 @@
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
-    <!-- 读取 osu!lazer / ez2lazer 的 realm 数据库（动态 schema，只读） -->
+    <!-- 读取 osu!lazer / ez2lazer 的 realm 数据库（动态 schema，只读/只写谱面记录） -->
     <PackageReference Include="Realm" Version="20.1.0" />
   </ItemGroup>
+
+  <!--
+    Realm 的原生库（realm-wrappers）默认只在 NuGet 的 runtimes/ 子目录里，
+    Godot 导出后可能不在加载路径上。构建/发布后把它复制到程序集同级目录，
+    保证导出 exe 也能正常打开 realm。
+  -->
+  <PropertyGroup>
+    <RealmPackageRoot Condition="'$(RealmPackageRoot)' == '' and '$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</RealmPackageRoot>
+    <RealmPackageRoot Condition="'$(RealmPackageRoot)' == ''">$(UserProfile)\.nuget\packages\</RealmPackageRoot>
+  </PropertyGroup>
+  <Target Name="CopyRealmNative" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <RealmNativeFiles Include="$(RealmPackageRoot)realm/20.1.0/runtimes/win-x64/native/*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RealmNativeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="'@(RealmNativeFiles)' != ''" />
+  </Target>
 </Project>

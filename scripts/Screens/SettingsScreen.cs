@@ -30,6 +30,7 @@ public sealed partial class SettingsScreen : Screen
         Interface,
         Keys,
         Lanes,
+        Library,
     }
 
     /// <summary>点返回时执行的动作，由打开设置的界面提供。</summary>
@@ -76,6 +77,7 @@ public sealed partial class SettingsScreen : Screen
         AddNav(nav, Section.Interface, "settings.interface");
         AddNav(nav, Section.Keys, "settings.keys");
         AddNav(nav, Section.Lanes, "settings.lanes");
+        AddNav(nav, Section.Library, "settings.library");
 
         _content = new VBoxContainer
         {
@@ -150,6 +152,9 @@ public sealed partial class SettingsScreen : Screen
                 break;
             case Section.Lanes:
                 _content.AddChild(MakeLanesPanel());
+                break;
+            case Section.Library:
+                _content.AddChild(MakeLibraryPanel());
                 break;
         }
 
@@ -1116,6 +1121,135 @@ public sealed partial class SettingsScreen : Screen
         }
 
         return panel;
+    }
+
+    // ---------- 曲库设置 ----------
+
+    private FileDialog? _libraryFolderPicker;
+
+    private PanelContainer MakeLibraryPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.library"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.libraryNote"), 15, TextDim));
+        box.AddChild(Ui.Spacer(4));
+
+        var target = Ui.MakeOption();
+        Ui.FillOption(target,
+            Ui.T("settings.oszTargetMapset"),
+            Ui.T("settings.oszTargetOsu"),
+            Ui.T("settings.oszTargetLazer"));
+        target.Selected = (int)Settings.OszTarget;
+        target.ItemSelected += index =>
+        {
+            Settings.SetOszTarget((Settings.OszImportTarget)Mathf.Clamp((int)index, 0, 2));
+            ShowSection(_section);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.oszTarget"), target));
+
+        if (Settings.OszTarget == Settings.OszImportTarget.OsuSongs)
+        {
+            box.AddChild(MakePathRow(Ui.T("settings.osuSongsFolder"), Settings.OsuSongsFolder, path =>
+            {
+                Settings.SetOsuSongsFolder(path);
+                ShowSection(_section);
+            }));
+            box.AddChild(Ui.MakeLabel(Ui.T("settings.osuSongsHint"), 14, TextDim));
+        }
+        else if (Settings.OszTarget == Settings.OszImportTarget.LazerData)
+        {
+            box.AddChild(MakePathRow(Ui.T("settings.lazerRoot"), Settings.LazerDataRoot, path =>
+            {
+                Settings.SetLazerDataRoot(path);
+                ShowSection(_section);
+            }));
+
+            box.AddChild(Ui.Spacer(4));
+            box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.lazerRealms"), 17));
+            box.AddChild(Ui.MakeLabel(Ui.T("settings.lazerRealmsHint"), 14, TextDim));
+
+            var realms = LazerImporter.FindRealms(Settings.LazerDataRoot, 2);
+            if (realms.Count == 0)
+            {
+                box.AddChild(Ui.MakeLabel(Ui.T("settings.lazerNoRealms"), 15, TextDim));
+            }
+            else
+            {
+                foreach (var realm in realms)
+                {
+                    string rel;
+                    try { rel = System.IO.Path.GetRelativePath(Settings.LazerDataRoot, realm); }
+                    catch { rel = realm; }
+
+                    var check = new CheckBox
+                    {
+                        Text = rel,
+                        ButtonPressed = Settings.IsLazerRealmSelected(realm),
+                        CustomMinimumSize = new Vector2(0, 40),
+                    };
+                    check.Toggled += pressed => Settings.SetLazerRealmSelected(realm, pressed);
+                    box.AddChild(check);
+                }
+            }
+        }
+
+        return panel;
+    }
+
+    private HBoxContainer MakePathRow(string labelText, string path, Action<string> onPicked)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        row.AddThemeConstantOverride("separation", 16);
+
+        var label = Ui.MakeLabel(labelText, 19, Ui.Text);
+        label.CustomMinimumSize = new Vector2(200, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var value = Ui.MakeLabel(string.IsNullOrEmpty(path) ? "—" : path, 14, TextDim);
+        value.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        value.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
+        value.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(value);
+
+        var pick = Ui.MakeButton(Ui.T("settings.chooseFolder"), () =>
+        {
+            PickLibraryFolder(labelText, path, onPicked);
+        }, 15);
+        pick.CustomMinimumSize = new Vector2(0, 40);
+        pick.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(pick);
+
+        return row;
+    }
+
+    private void PickLibraryFolder(string title, string initial, Action<string> onPicked)
+    {
+        if (_libraryFolderPicker != null)
+        {
+            _libraryFolderPicker.QueueFree();
+            _libraryFolderPicker = null;
+        }
+
+        var dialog = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenDir,
+            Access = FileDialog.AccessEnum.Filesystem,
+            Title = title,
+            UseNativeDialog = true,
+        };
+        if (!string.IsNullOrWhiteSpace(initial) && System.IO.Directory.Exists(initial))
+            dialog.CurrentDir = initial;
+
+        dialog.DirSelected += path =>
+        {
+            dialog.QueueFree();
+            _libraryFolderPicker = null;
+            onPicked(path);
+        };
+        AddChild(dialog);
+        _libraryFolderPicker = dialog;
+        dialog.PopupCentered(new Vector2I(1000, 700));
     }
 
     // ---------- 通用 ----------

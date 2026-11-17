@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace HelloVSRG.Core;
 
@@ -319,6 +320,69 @@ public static class Settings
     /// <summary>上次播放的歌曲进度（毫秒，用于启动续播）。</summary>
     private static double _lastSongPosMs;
 
+    /// <summary>osz 导入的目标位置。</summary>
+    public enum OszImportTarget
+    {
+        /// <summary>游戏自己的 Mapset 文件夹（默认）。</summary>
+        Mapset = 0,
+        /// <summary>osu!stable 的 Songs 文件夹。</summary>
+        OsuSongs = 1,
+        /// <summary>osu!lazer / ez2lazer 的 lazerdata（写入 files 并更新 realm 记录）。</summary>
+        LazerData = 2,
+    }
+
+    private static OszImportTarget _oszTarget = OszImportTarget.Mapset;
+    private static string _osuSongsFolder = DefaultOsuSongsFolder();
+    private static string _lazerDataRoot = DefaultLazerDataRoot();
+    private static readonly List<string> _lazerRealms = new();
+
+    public static OszImportTarget OszTarget => _oszTarget;
+    public static string OsuSongsFolder => _osuSongsFolder;
+    public static string LazerDataRoot => _lazerDataRoot;
+    public static IReadOnlyList<string> LazerRealms => _lazerRealms;
+
+    public static void SetOszTarget(OszImportTarget target)
+    {
+        _oszTarget = target;
+        Save();
+    }
+
+    public static void SetOsuSongsFolder(string path)
+    {
+        _osuSongsFolder = path ?? "";
+        Save();
+    }
+
+    public static void SetLazerDataRoot(string path)
+    {
+        _lazerDataRoot = path ?? "";
+        Save();
+    }
+
+    public static bool IsLazerRealmSelected(string realmPath)
+        => _lazerRealms.Any(p => string.Equals(p, realmPath, StringComparison.OrdinalIgnoreCase));
+
+    public static void SetLazerRealmSelected(string realmPath, bool selected)
+    {
+        if (string.IsNullOrWhiteSpace(realmPath)) return;
+        bool changed = false;
+        if (selected)
+        {
+            if (!IsLazerRealmSelected(realmPath)) { _lazerRealms.Add(realmPath); changed = true; }
+        }
+        else
+        {
+            changed = _lazerRealms.RemoveAll(p => string.Equals(p, realmPath, StringComparison.OrdinalIgnoreCase)) > 0;
+        }
+        if (changed) Save();
+    }
+
+    private static string DefaultOsuSongsFolder()
+        => System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "osu!", "Songs");
+
+    private static string DefaultLazerDataRoot()
+        => System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData);
+
     /// <summary>每个谱面的偏移，key = 谱面绝对路径。</summary>
     private static readonly Dictionary<string, double> ChartOffsets = new(StringComparer.OrdinalIgnoreCase);
 
@@ -470,6 +534,15 @@ public static class Settings
         _globalPlayback = (bool)config.GetValue(Section, "global_playback", false);
         _lastSongFolder = (string)config.GetValue(Section, "last_song_folder", "");
         _lastSongPosMs = Math.Max(0, (double)config.GetValue(Section, "last_song_pos_ms", 0.0));
+
+        int oszTarget = (int)config.GetValue(Section, "osz_import_target", (int)OszImportTarget.Mapset);
+        _oszTarget = oszTarget is >= 0 and <= 2 ? (OszImportTarget)oszTarget : OszImportTarget.Mapset;
+        _osuSongsFolder = (string)config.GetValue(Section, "osu_songs_folder", DefaultOsuSongsFolder());
+        _lazerDataRoot = (string)config.GetValue(Section, "lazer_data_root", DefaultLazerDataRoot());
+        _lazerRealms.Clear();
+        string realms = (string)config.GetValue(Section, "lazer_realms", "");
+        foreach (var r in realms.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            if (!_lazerRealms.Any(x => string.Equals(x, r, StringComparison.OrdinalIgnoreCase))) _lazerRealms.Add(r);
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
@@ -577,6 +650,10 @@ public static class Settings
         _globalPlayback = false;
         _lastSongFolder = "";
         _lastSongPosMs = 0;
+        _oszTarget = OszImportTarget.Mapset;
+        _osuSongsFolder = DefaultOsuSongsFolder();
+        _lazerDataRoot = DefaultLazerDataRoot();
+        _lazerRealms.Clear();
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
@@ -626,6 +703,10 @@ public static class Settings
         config.SetValue(Section, "global_playback", _globalPlayback);
         config.SetValue(Section, "last_song_folder", _lastSongFolder);
         config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
+        config.SetValue(Section, "osz_import_target", (int)_oszTarget);
+        config.SetValue(Section, "osu_songs_folder", _osuSongsFolder);
+        config.SetValue(Section, "lazer_data_root", _lazerDataRoot);
+        config.SetValue(Section, "lazer_realms", string.Join('|', _lazerRealms));
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);

@@ -2,8 +2,10 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -43,9 +45,27 @@ public static class OszImporter
 
     /// <summary>进度回调：(总体比例 0~1，负值表示不确定进度, 明细文字)。</summary>
     public static Task<ImportSummary> ImportAsync(string oszPath, Action<float, string>? onProgress = null)
-        => Task.Run(() => Import(oszPath, onProgress));
+        => Task.Run(() => Import(oszPath, null, onProgress));
 
-    private static ImportSummary Import(string oszPath, Action<float, string>? onProgress)
+    /// <summary>导入到指定根目录（null = 游戏 Mapset）。用于 osu!stable Songs 等。</summary>
+    public static Task<ImportSummary> ImportAsync(string oszPath, string? targetRoot, Action<float, string>? onProgress = null)
+        => Task.Run(() => Import(oszPath, targetRoot, onProgress));
+
+    /// <summary>按「设置 → 曲库设置」里的导入位置执行导入。</summary>
+    public static Task<ImportSummary> ImportWithSettingsAsync(string oszPath, Action<float, string>? onProgress = null)
+    {
+        switch (Settings.OszTarget)
+        {
+            case Settings.OszImportTarget.OsuSongs:
+                return ImportAsync(oszPath, Settings.OsuSongsFolder, onProgress);
+            case Settings.OszImportTarget.LazerData:
+                return ImportToLazerAsync(oszPath, onProgress);
+            default:
+                return ImportAsync(oszPath, null, onProgress);
+        }
+    }
+
+    private static ImportSummary Import(string oszPath, string? targetRoot, Action<float, string>? onProgress)
     {
         var summary = new ImportSummary();
         onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(oszPath)));
@@ -136,7 +156,7 @@ public static class OszImporter
                 try
                 {
                     var files = CollectGroupFiles(entries, group);
-                    string folder = CreateSongFolder(group, titleCounts);
+                    string folder = CreateSongFolder(group, titleCounts, targetRoot);
                     ExtractFiles(files, folder, summary);
                     summary.Songs++;
                     summary.Charts += group.Count;
@@ -203,9 +223,10 @@ public static class OszImporter
         }
     }
 
-    private static string CreateSongFolder(List<ZipChart> group, IReadOnlyDictionary<string, int> titleCounts)
+    private static string CreateSongFolder(List<ZipChart> group, IReadOnlyDictionary<string, int> titleCounts,
+        string? targetRoot = null)
     {
-        string root = ChartLibrary.MapsetPath;
+        string root = string.IsNullOrWhiteSpace(targetRoot) ? ChartLibrary.MapsetPath : targetRoot!;
         Directory.CreateDirectory(root);
 
         string sanitized = Sanitize(SongFolderName(group, titleCounts));
@@ -291,4 +312,233 @@ public static class OszImporter
     }
 
     private readonly record struct ZipChart(string EntryName, ChartInfo Info);
+
+    // ---------- lazer 数据目标 ----------
+
+    public static Task<ImportSummary> ImportToLazerAsync(string oszPath, Action<float, string>? onProgress = null)
+        => Task.Run(() => ImportToLazer(oszPath, onProgress));
+
+    private static ImportSummary ImportToLazer(string oszPath, Action<float, string>? onProgress)
+    {
+        var summary = new ImportSummary();
+        onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(oszPath)));
+
+        var realms = Settings.LazerRealms.Where(File.Exists).ToList();
+        if (realms.Count == 0)
+        {
+            summary.Errors.Add(Loc.T("lazer.noRealmSelected"));
+            return summary;
+        }
+
+        ZipArchive zip;
+        try { zip = ZipFile.OpenRead(oszPath); }
+        catch (Exception e)
+        {
+            summary.Errors.Add(Loc.T("import.badZip", Path.GetFileName(oszPath), e.Message));
+            return summary;
+        }
+
+        using (zip)
+        {
+            var entries = new List<ZipArchiveEntry>();
+            foreach (var entry in zip.Entries)
+                if (!entry.FullName.EndsWith("/", StringComparison.Ordinal)) entries.Add(entry);
+
+            var groups = new Dictionary<string, List<ZipChart>>(StringComparer.OrdinalIgnoreCase);
+            var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            int osuCount = 0;
+
+            foreach (var entry in entries)
+            {
+                if (!Path.GetExtension(entry.FullName).Equals(".osu", StringComparison.OrdinalIgnoreCase)) continue;
+                osuCount++;
+
+                string text;
+                try
+                {
+                    using var reader = new StreamReader(entry.Open(), Encoding.UTF8, true);
+                    text = reader.ReadToEnd();
+                }
+                catch (Exception e) { summary.Errors.Add($"{entry.FullName}: {e.Message}"); continue; }
+
+                var info = OsuParser.ParseHeaderText(text);
+                if (info == null) { summary.SkippedNotMania++; continue; }
+
+                string key = NormalizeZipPath(info.AudioPath);
+                if (key.Length == 0) key = entry.FullName;
+
+                if (!groups.TryGetValue(key, out var list)) groups[key] = list = new List<ZipChart>();
+                list.Add(new ZipChart(entry.FullName, info));
+                texts[entry.FullName] = text;
+            }
+
+            if (groups.Count == 0)
+            {
+                if (osuCount == 0) summary.Errors.Add(Loc.T("import.noOsu", Path.GetFileName(oszPath)));
+                return summary;
+            }
+
+            int done = 0;
+            int count = groups.Count;
+            string packName = Path.GetFileName(oszPath);
+
+            foreach (var group in groups.Values)
+            {
+                onProgress?.Invoke(done / (float)count, Loc.T("import.groupProgress", packName, done + 1, count));
+                try
+                {
+                    var song = BuildLazerSong(entries, group, texts, summary);
+                    bool any = false;
+                    foreach (var realm in realms)
+                    {
+                        string? err = LazerRealmWriter.WriteSong(realm, song);
+                        if (err == null) any = true;
+                        else summary.Errors.Add(err);
+                    }
+                    if (any) { summary.Songs++; summary.Charts += group.Count; }
+                    else summary.Errors.Add(Loc.T("lazer.noRealmWritten", song.Title));
+                }
+                catch (Exception e) { summary.Errors.Add($"{group[0].Info.DisplayLine}: {e.Message}"); }
+
+                done++;
+                onProgress?.Invoke(done / (float)count, Loc.T("import.groupProgress", packName, done, count));
+            }
+        }
+
+        onProgress?.Invoke(1f, "");
+        return summary;
+    }
+
+    private static LazerSong BuildLazerSong(List<ZipArchiveEntry> entries, List<ZipChart> group,
+        Dictionary<string, string> texts, ImportSummary summary)
+    {
+        var song = new LazerSong { Title = group[0].Info.Title, Artist = group[0].Info.Artist };
+        var files = CollectGroupFiles(entries, group);
+        var byPath = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in files) byPath[e.FullName] = e;
+
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var chart in group)
+        {
+            if (!byPath.TryGetValue(chart.EntryName, out var osuEntry))
+            {
+                summary.Errors.Add(Loc.T("lazer.missingFile", chart.EntryName));
+                continue;
+            }
+
+            byte[] osuBytes = ReadEntry(osuEntry);
+            string osuHash = LazerRealmWriter.Sha256(osuBytes);
+            string osuName = Path.GetFileName(chart.EntryName);
+            song.Files.Add((osuName, osuBytes));
+
+            var info = chart.Info;
+            string audioName = NormalizeZipPath(info.AudioPath);
+            if (audioName.Length > 0)
+            {
+                var audioEntry = FindEntry(files, audioName);
+                if (audioEntry != null && added.Add("a:" + audioName))
+                    song.Files.Add((audioName, ReadEntry(audioEntry)));
+                else if (audioEntry == null)
+                    summary.Errors.Add(Loc.T("lazer.missingFile", audioName));
+            }
+
+            string bgName = NormalizeZipPath(info.BackgroundPath);
+            if (bgName.Length > 0)
+            {
+                var bgEntry = FindEntry(files, bgName);
+                if (bgEntry != null && added.Add("b:" + bgName))
+                    song.Files.Add((bgName, ReadEntry(bgEntry)));
+            }
+
+            texts.TryGetValue(chart.EntryName, out var text);
+            var (bpm, length, objects) = ParseTiming(text ?? "");
+
+            song.Charts.Add(new LazerSongChart
+            {
+                Version = info.Version,
+                KeyCount = info.KeyCount,
+                OverallDifficulty = info.OverallDifficulty,
+                HpDrain = info.HpDrain >= 0 ? info.HpDrain : 7,
+                Title = info.Title,
+                Artist = info.Artist,
+                Creator = info.Creator,
+                AudioName = audioName,
+                BackgroundName = bgName,
+                OsuFilename = osuName,
+                OsuHash = osuHash,
+                LengthMs = length,
+                Bpm = bpm,
+                PreviewTime = info.PreviewTime >= 0 ? (int)info.PreviewTime : -1,
+                TotalObjects = objects,
+            });
+        }
+
+        return song;
+    }
+
+    private static ZipArchiveEntry? FindEntry(List<ZipArchiveEntry> files, string path)
+    {
+        foreach (var e in files)
+            if (e.FullName.Equals(path, StringComparison.OrdinalIgnoreCase)) return e;
+        string baseName = Path.GetFileName(path);
+        foreach (var e in files)
+            if (Path.GetFileName(e.FullName).Equals(baseName, StringComparison.OrdinalIgnoreCase)) return e;
+        return null;
+    }
+
+    private static byte[] ReadEntry(ZipArchiveEntry entry)
+    {
+        using var s = entry.Open();
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    /// <summary>从 .osu 文本粗略取 BPM / 谱面长度 / 物件数（只用于 lazer 列表显示）。</summary>
+    private static (double Bpm, double LengthMs, int Objects) ParseTiming(string text)
+    {
+        double bpm = 0, length = 0;
+        int objects = 0;
+        bool inTiming = false, inObjects = false;
+
+        foreach (var raw in text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith("//")) continue;
+            if (line[0] == '[')
+            {
+                inTiming = line.StartsWith("[TimingPoints]");
+                inObjects = line.StartsWith("[HitObjects]");
+                continue;
+            }
+
+            if (inTiming)
+            {
+                var parts = line.Split(',');
+                if (bpm <= 0 && parts.Length >= 2 &&
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double beat) && beat > 0)
+                    bpm = 60000.0 / beat;
+            }
+            else if (inObjects)
+            {
+                objects++;
+                var parts = line.Split(',');
+                if (parts.Length >= 3 &&
+                    double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double time))
+                {
+                    if (time > length) length = time;
+                }
+                if (parts.Length >= 6)
+                {
+                    var head = parts[5].Split(':');
+                    if (head.Length > 0 &&
+                        double.TryParse(head[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double end) && end > length)
+                        length = end;
+                }
+            }
+        }
+
+        return (bpm, length, objects);
+    }
 }

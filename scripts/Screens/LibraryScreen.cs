@@ -407,7 +407,7 @@ public sealed partial class LibraryScreen : Screen
             }
             else
             {
-                var summary = await OszImporter.ImportAsync(target);
+                var summary = await OszImporter.ImportWithSettingsAsync(target);
 
                 songs += summary.Songs;
                 charts += summary.Charts;

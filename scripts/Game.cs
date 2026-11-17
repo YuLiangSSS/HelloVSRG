@@ -406,7 +406,7 @@ public sealed partial class Game : Control
                 }
                 else
                 {
-                    var summary = await OszImporter.ImportAsync(target, OnFileProgress);
+                    var summary = await OszImporter.ImportWithSettingsAsync(target, OnFileProgress);
                     songs += summary.Songs;
                     charts += summary.Charts;
                     if (summary.Songs == 0) failures.Add(name);
