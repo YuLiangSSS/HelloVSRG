@@ -58,6 +58,8 @@ void fragment() {
     private float _strength;
     private float _dir = 1f;
     private float _gust = 0.3f;
+    private float _baseY = 0.85f;
+    private int _curveMode = 2;
     private bool _ready;
 
     public override void _Ready()
@@ -69,7 +71,13 @@ void fragment() {
 
         _mat = new ShaderMaterial { Shader = new Shader { Code = ShaderCode } };
         Material = _mat;
-        Visible = false;
+        // 把 Configure 在进入场景树之前存下的参数补推一次
+        _mat.SetShaderParameter("u_strength", _strength);
+        _mat.SetShaderParameter("u_dir", _dir);
+        _mat.SetShaderParameter("u_gust", _gust);
+        _mat.SetShaderParameter("u_base_y", _baseY);
+        _mat.SetShaderParameter("u_curve_mode", _curveMode);
+        Visible = true;
         _ready = true;
     }
 
@@ -78,12 +86,14 @@ void fragment() {
         _strength = Mathf.Clamp(strength01, 0f, 1f);
         _dir = dir >= 0f ? 1f : -1f;
         _gust = Mathf.Clamp(gust01, 0f, 1f);
+        _baseY = Mathf.Clamp(baseY01, 0.05f, 0.99f);
+        _curveMode = Mathf.Clamp(curveMode, 0, 2);
         if (!_ready) return;
         _mat.SetShaderParameter("u_strength", _strength);
         _mat.SetShaderParameter("u_dir", _dir);
         _mat.SetShaderParameter("u_gust", _gust);
-        _mat.SetShaderParameter("u_base_y", Mathf.Clamp(baseY01, 0.05f, 0.99f));
-        _mat.SetShaderParameter("u_curve_mode", Mathf.Clamp(curveMode, 0, 2));
+        _mat.SetShaderParameter("u_base_y", _baseY);
+        _mat.SetShaderParameter("u_curve_mode", _curveMode);
         // 这个节点是轨道层唯一的显示出口：风力为 0 时也必须显示（恒等变换），
         // 否则把风力调到 0 会让整个游玩区域消失。
         Visible = true;
@@ -99,8 +109,9 @@ void fragment() {
     /// <summary>更新根部（判定线）归一化 Y。</summary>
     public void SetBaseY(float baseY01)
     {
+        _baseY = Mathf.Clamp(baseY01, 0.05f, 0.99f);
         if (!_ready) return;
-        _mat.SetShaderParameter("u_base_y", Mathf.Clamp(baseY01, 0.05f, 0.99f));
+        _mat.SetShaderParameter("u_base_y", _baseY);
     }
 
     public void Tick(double delta, float speed, float gust01)
