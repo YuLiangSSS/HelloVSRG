@@ -25,9 +25,11 @@ uniform vec4 u_rect = vec4(0.0, 0.0, 1.0, 1.0); // 轨道区域 x0,0,x1,1（UV�
 void fragment() {
     vec2 uv = SCREEN_UV;
 
-    // 只作用在轨道横向范围内，边缘柔化，避免生硬接缝
-    float mx = smoothstep(u_rect.x - 0.06, u_rect.x + 0.02, uv.x)
-             * (1.0 - smoothstep(u_rect.z - 0.02, u_rect.z + 0.06, uv.x));
+    // 只作用在轨道横向范围内。注意：这里对「采样坐标」做渐变，而不是混合两张画面——
+    // 若用 mix(orig, bent, mx) 会在边缘把原图和弯曲图叠加，留下半透明的原轨道残影。
+    // 用 uv + off*mx 只采样一次，边缘平滑弯曲且完全没有残影。
+    float mx = smoothstep(u_rect.x - 0.05, u_rect.x + 0.04, uv.x)
+             * (1.0 - smoothstep(u_rect.z - 0.04, u_rect.z + 0.05, uv.x));
 
     // 由根部往上逐渐增大；根部（判定线）几乎不动
     float h = clamp((u_base_y - uv.y) / max(0.05, u_base_y), 0.0, 1.0);
@@ -43,9 +45,9 @@ void fragment() {
     float sway = 1.0 + u_gust * (0.35 * sin(u_time * 2.1) + 0.15 * sin(u_time * 5.3 + 1.7));
     float off = u_dir * u_strength * 0.07 * curve * sway;
 
-    vec3 orig = texture(screen_texture, uv).rgb;
-    vec3 bent = texture(screen_texture, clamp(uv + vec2(off, 0.0), vec2(0.0), vec2(1.0))).rgb;
-    COLOR = vec4(mix(orig, bent, mx), 1.0);
+    // 一次采样：坐标按遮罩渐变，弯曲边缘不残留原画面
+    vec3 col = texture(screen_texture, clamp(uv + vec2(off * mx, 0.0), vec2(0.0), vec2(1.0))).rgb;
+    COLOR = vec4(col, 1.0);
 }
 ";
 
