@@ -191,6 +191,15 @@ public sealed partial class PlayScreen : Screen
     private bool _zigzagDiagonal;
     private float _zigzagCrest;
 
+    // ---------- 方波 Mod ----------
+    private bool _squareEnabled;
+    private float _squareAmp;
+    private float _squareWaves = 3f;
+    private float _squareDuty = 0.5f;
+    private float _squareSpeed;
+    private bool _squareDiagonal;
+    private float _squareCrest;
+
     // ---------- 火焰 Mod ----------
     private bool _fireEnabled;
     private bool _fireDistortHud = true;
@@ -483,6 +492,19 @@ public sealed partial class PlayScreen : Screen
             _zigzagCrest = Mathf.Clamp(_mods.GetInt("zigzag", "crest", 0) / 100f, -1f, 1f);
         }
 
+        // 方波：同一条轨道层偏移管线，波形换成方波（水平直条 + 竖直台阶）。
+        if (_mods.IsActive("squarewave"))
+        {
+            _squareEnabled = true;
+            _squareAmp = Mathf.Clamp(_mods.GetInt("squarewave", "amplitude", 40) / 100f, -1f, 1f);
+            _squareWaves = Mathf.Clamp(_mods.GetInt("squarewave", "waves", 3), 1, 12);
+            _squareDuty = Mathf.Clamp(_mods.GetInt("squarewave", "duty", 50) / 100f, 0.1f, 0.9f);
+            _squareSpeed = Mathf.Clamp(_mods.GetInt("squarewave", "speed", 0) / 100f, 0f, 5f);
+            _squareDiagonal = _mods.GetText("squarewave", "direction", "horizontal")
+                .Equals("diagonal", StringComparison.OrdinalIgnoreCase);
+            _squareCrest = Mathf.Clamp(_mods.GetInt("squarewave", "crest", 0) / 100f, -1f, 1f);
+        }
+
         _slantSlope = Settings.Slant / 100f * 0.35f;
         _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(_area);
@@ -491,7 +513,7 @@ public sealed partial class PlayScreen : Screen
         // 音符、判定线）画进一个透明背景的 SubViewport，再由 PlayfieldWarpEffect 用 shader 变形显示。
         // 只有轨道层在离屏纹理里，变形后腾出的区域是透明的，直接露出背景图，
         // 因此不会出现「原位置残影」，也不会改变轨道层自身的透明度。
-        bool warpPlayfield = windBend || _zigzagEnabled;
+        bool warpPlayfield = windBend || _zigzagEnabled || _squareEnabled;
         if (warpPlayfield)
         {
             var vpSize = Size.X > 1f ? Size : GetViewportRect().Size;
@@ -522,6 +544,11 @@ public sealed partial class PlayScreen : Screen
             {
                 _playfieldWarp.ConfigureZigzag(_zigzagAmp, _zigzagWaves, _zigzagSpeed,
                     _zigzagDiagonal, _zigzagCrest);
+            }
+            if (_squareEnabled)
+            {
+                _playfieldWarp.ConfigureSquare(_squareAmp, _squareWaves, _squareDuty,
+                    _squareSpeed, _squareDiagonal, _squareCrest);
             }
         }
         else
@@ -1252,6 +1279,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateWeather(delta);
                 UpdateSWave(delta);
                 UpdateZigzag(delta);
+                UpdateSquare(delta);
                 UpdateFire(delta);
                 UpdateTear(delta);
                 UpdateGlitch(delta);
@@ -1285,6 +1313,7 @@ public sealed partial class PlayScreen : Screen
         UpdateWeather(delta);
         UpdateSWave(delta);
         UpdateZigzag(delta);
+        UpdateSquare(delta);
         UpdateFire(delta);
         UpdateTear(delta);
         UpdateGlitch(delta);
@@ -2334,6 +2363,13 @@ public sealed partial class PlayScreen : Screen
     {
         if (!_zigzagEnabled || _playfieldWarp == null) return;
         _playfieldWarp.TickZigzag(delta);
+    }
+
+    /// <summary>推进方波（轨道层纹理由 PlayfieldWarpEffect 的方波偏移完成）。</summary>
+    private void UpdateSquare(double delta)
+    {
+        if (!_squareEnabled || _playfieldWarp == null) return;
+        _playfieldWarp.TickSquare(delta);
     }
 
     /// <summary>推进 S 形扭曲；只轨道模式时每帧更新轨道遮罩范围。</summary>
