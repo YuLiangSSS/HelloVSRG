@@ -3,21 +3,24 @@ using Godot;
 namespace HelloVSRG.UI;
 
 /// <summary>
-/// 「被风吹弯」后处理：铺满屏幕的 ColorRect + shader，读取屏幕画面后按高度做横向偏移
-/// （底部不动、越往上偏移越大，像树被风吹弯）。
+/// 游玩区域的「被风吹弯」显示层。
 ///
-/// 防残影/防渐隐的关键做法：
-/// 1) 横向遮罩随弯曲位移一起平移，始终贴合弯过去的轨道轮廓（硬边，不因边缘渐变而渐隐）；
-/// 2) 采样 x 夹在真实轨道范围内，弯出去的像素只从轨道自身取，绝不把轨道外的背景
-///    （路人、树等）拽进来，因此不会在轨道两侧留下原位置残影。
-/// 边缘过渡宽度可由 u_seam 调整（0 = 硬边）。
+/// 实现方式：PlayScreen 把整个轨道层（轨道背景、mania-stage 装饰条、音符、判定线）
+/// 渲染进一个透明背景的 <see cref="SubViewport"/>，这里用铺满屏幕的 TextureRect +
+/// shader 对这张「只有轨道层」的纹理按高度做横向偏移（底部不动、越往上偏移越大）。
+///
+/// 这样做的关键好处：
+/// 1) 纹理里只有轨道层，轨道外是透明 —— 弯曲后腾出的区域直接露出背景图，
+///    不会像整屏后处理那样把背景一起拷贝、在两侧留下原位置残影；
+/// 2) 轨道层按原样（含皮肤自带的 alpha）渲染，再原样贴回，不会改变透明度；
+/// 3) mania-stage 装饰条与轨道画在同一层，会一起被吹弯，不会出现「只有轨道背景动」。
 /// </summary>
-public sealed partial class WindEffect : Control
+public sealed partial class WindEffect : TextureRect
 {
     private const string ShaderCode = @"
 shader_type canvas_item;
-
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
+// SubViewport 的透明纹理是预乘 alpha 的，用预乘混合直接贴回，颜色/透明度才不会变形
+render_mode blend_premul_alpha;
 
 uniform float u_strength = 0.0;   // 0..1 风力
 uniform float u_dir = 1.0;        // +1 右 / -1 左（可为 -1..1 的连续值，用于来回变）
@@ -25,13 +28,10 @@ uniform float u_gust = 0.3;       // 阵风抖动 0..1
 uniform float u_base_y = 0.85;    // 根部（判定线）归一化 Y
 uniform float u_time = 0.0;
 uniform int u_curve_mode = 2;     // 0=直线倾斜 1=S形 2=树干弧线
-uniform vec4 u_rect = vec4(0.0, 0.0, 1.0, 1.0); // 遮罩区域 x0,0,x1,1（UV，含斜轨外扩）
-uniform vec4 u_clamp_rect = vec4(0.0, 0.0, 1.0, 1.0); // 采样夹取区域（真实轨道 x0,x1，不含外扩）
-uniform bool u_use_clamp_rect = false;  // true 时采样 x 夹到 u_clamp_rect，避免拽入背景
-uniform float u_seam = 0.0;       // 轨道左右边缘过渡带宽度（UV），0 = 硬边（不渐隐）
+uniform float u_amount = 0.07;    // 最大横向位移（屏宽比例）
 
 void fragment() {
-    vec2 uv = SCREEN_UV;
+    vec2 uv = UV;
 
     // 由根部往上逐渐增大；根部（判定线）几乎不动
     float h = clamp((u_base_y - uv.y) / max(0.05, u_base_y), 0.0, 1.0);
@@ -45,70 +45,48 @@ void fragment() {
     }
 
     float sway = 1.0 + u_gust * (0.35 * sin(u_time * 2.1) + 0.15 * sin(u_time * 5.3 + 1.7));
-    float off = u_dir * u_strength * 0.07 * curve * sway;
+    float off = u_dir * u_strength * u_amount * curve * sway;
 
-    // 遮罩随弯曲一起横向平移：遮罩边界与采样位移同步，遮罩始终贴合弯过去的轨道轮廓，
-    // 既不会把轨道外背景纳入（残影），也不会因为遮罩比轨道宽而在两侧露出多余像素。
-    float mx0 = u_rect.x + off;
-    float mx1 = u_rect.z + off;
-    float mx;
-    if (u_seam <= 0.0005) {
-        mx = step(mx0, uv.x) * step(uv.x, mx1);
-    } else {
-        mx = smoothstep(mx0 - u_seam, mx0, uv.x)
-           * (1.0 - smoothstep(mx1, mx1 + u_seam, uv.x));
-    }
-
-    // 采样 x 夹到轨道自身范围内：弯出去的像素只从轨道自身取，绝不把轨道外的背景
-    // （路人/树等）拽进来，因此不会在轨道两侧留下「原位置残影」。
-    float cx0 = u_use_clamp_rect ? u_clamp_rect.x : u_rect.x;
-    float cx1 = u_use_clamp_rect ? u_clamp_rect.z : u_rect.z;
-    // 向内缩一点再夹取，避免线性过滤在轨道边缘把紧邻的背景像素（bilinear）带进来。
-    float inset = min(0.0025, (cx1 - cx0) * 0.15);
-    float sx = clamp(uv.x + off, cx0 + inset, cx1 - inset);
-    vec3 bent = texture(screen_texture, vec2(sx, uv.y)).rgb;
-    // 轨道内直接输出弯曲采样（不做 orig↔bent 的透明度混合），轨道外输出透明。
-    COLOR = vec4(bent, mx);
+    // 内容向右移动 = 采样点向左取；夹在 0..1 防止采到纹理外。
+    vec2 suv = vec2(clamp(uv.x - off, 0.0, 1.0), uv.y);
+    COLOR = texture(TEXTURE, suv);
 }
 ";
 
-    private ColorRect _rect = null!;
     private ShaderMaterial _mat = null!;
     private float _time;
     private float _strength;
     private float _dir = 1f;
     private float _gust = 0.3f;
-    private float _seam;
     private bool _ready;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        ExpandMode = ExpandModeEnum.IgnoreSize;
+        StretchMode = StretchModeEnum.Scale;
 
-        var shader = new Shader { Code = ShaderCode };
-        _mat = new ShaderMaterial { Shader = shader };
-        _rect = new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore, Material = _mat };
-        _rect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(_rect);
+        _mat = new ShaderMaterial { Shader = new Shader { Code = ShaderCode } };
+        Material = _mat;
         Visible = false;
         _ready = true;
     }
 
-    public void Configure(float strength01, float dir, float gust01, float baseY01, int curveMode, float seam01 = 0f)
+    public void Configure(float strength01, float dir, float gust01, float baseY01, int curveMode)
     {
         _strength = Mathf.Clamp(strength01, 0f, 1f);
         _dir = dir >= 0f ? 1f : -1f;
         _gust = Mathf.Clamp(gust01, 0f, 1f);
-        _seam = Mathf.Clamp(seam01, 0f, 0.5f);
         if (!_ready) return;
         _mat.SetShaderParameter("u_strength", _strength);
         _mat.SetShaderParameter("u_dir", _dir);
         _mat.SetShaderParameter("u_gust", _gust);
-        _mat.SetShaderParameter("u_seam", _seam);
         _mat.SetShaderParameter("u_base_y", Mathf.Clamp(baseY01, 0.05f, 0.99f));
         _mat.SetShaderParameter("u_curve_mode", Mathf.Clamp(curveMode, 0, 2));
-        Visible = _strength > 0.001f;
+        // 这个节点是轨道层唯一的显示出口：风力为 0 时也必须显示（恒等变换），
+        // 否则把风力调到 0 会让整个游玩区域消失。
+        Visible = true;
     }
 
     /// <summary>每帧更新风向（-1..1；来回变模式下是连续值）。</summary>
@@ -118,25 +96,11 @@ void fragment() {
         _mat.SetShaderParameter("u_dir", Mathf.Clamp(dir, -1f, 1f));
     }
 
-    /// <summary>每帧更新轨道区域遮罩（归一化 x0/x1，已按斜轨错切外扩）、根部 Y 与边缘过渡宽度。</summary>
-    public void SetRect(float x0, float x1, float baseY01, float seam01 = -1f)
+    /// <summary>更新根部（判定线）归一化 Y。</summary>
+    public void SetBaseY(float baseY01)
     {
         if (!_ready) return;
-        _mat.SetShaderParameter("u_rect", new Vector4(x0, 0f, x1, 1f));
         _mat.SetShaderParameter("u_base_y", Mathf.Clamp(baseY01, 0.05f, 0.99f));
-        if (seam01 >= 0f)
-        {
-            _seam = Mathf.Clamp(seam01, 0f, 0.5f);
-            _mat.SetShaderParameter("u_seam", _seam);
-        }
-    }
-
-    /// <summary>设置采样夹取区域（真实轨道 x0/x1，不含斜轨外扩），防止弯出去的像素拽入背景。</summary>
-    public void SetSampleClamp(float x0, float x1, bool use)
-    {
-        if (!_ready) return;
-        _mat.SetShaderParameter("u_clamp_rect", new Vector4(x0, 0f, x1, 1f));
-        _mat.SetShaderParameter("u_use_clamp_rect", use);
     }
 
     public void Tick(double delta, float speed, float gust01)

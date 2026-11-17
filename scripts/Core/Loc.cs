@@ -851,7 +851,6 @@ public static class Loc
         ["mods.wind.curveS"] = ("S 形", "S-Curve"),
         ["mods.wind.curveArc"] = ("树干弧线", "Tree Arc"),
         ["mods.wind.strength"] = ("风力 (%)", "Wind Strength (%)"),
-        ["mods.wind.seam"] = ("边缘过渡 (0=硬边不渐隐)", "Edge Seam (0=hard, no fade)"),
         ["mods.wind.bendPlayfield"] = ("游玩区域弯曲", "Bend Playfield"),
         ["mods.wind.bendHud"] = ("HUD 弯曲", "Bend HUD"),
         ["mods.wind.gust"] = ("阵风 (%)", "Gust (%)"),

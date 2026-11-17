@@ -170,7 +170,8 @@ public sealed partial class PlayScreen : Screen
     private float _windTime;
     private bool _windSwing;              // 风向来回变
     private int _windCurveMode = 2;       // 0 直线 / 1 S形 / 2 树干弧线
-    private float _windSeam;              // 轨道左右边缘过渡带宽度 0..0.1（0 = 硬边，不渐隐）
+    /// <summary>刮风弯曲时承载整个轨道层的离屏画布（只有开「游玩区域弯曲」时创建）。</summary>
+    private SubViewport? _playfieldViewport;
 
     // ---------- S 形扭曲 Mod ----------
     private bool _swEnabled;
@@ -442,7 +443,37 @@ public sealed partial class PlayScreen : Screen
         _slantSlope = Settings.Slant / 100f * 0.35f;
         _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(_area);
-        AddChild(_area);
+
+        // 刮风「游玩区域弯曲」：把整个轨道层（含 mania-stage 装饰条、轨道背景、音符、判定线）
+        // 画进一个透明背景的 SubViewport，再由 WindEffect 用 shader 弯曲显示。
+        // 只有轨道层在离屏纹理里，弯曲后腾出的区域是透明的，直接露出背景图，
+        // 因此不会出现「原位置残影」，也不会改变轨道层自身的透明度。
+        bool windBend = _mods.IsActive("wind") && _mods.GetBool("wind", "bendPlayfield", true);
+        if (windBend)
+        {
+            var vpSize = Size.X > 1f ? Size : GetViewportRect().Size;
+            _playfieldViewport = new SubViewport
+            {
+                Size = new Vector2I(Mathf.Max(1, Mathf.RoundToInt(vpSize.X)),
+                    Mathf.Max(1, Mathf.RoundToInt(vpSize.Y))),
+                TransparentBg = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                RenderTargetClearMode = SubViewport.ClearMode.Always,
+                Disable3D = true,
+                GuiDisableInput = true,
+                HandleInputLocally = false,
+            };
+            AddChild(_playfieldViewport);
+
+            var host = new Control { MouseFilter = MouseFilterEnum.Ignore, Theme = Theme };
+            Ui.Fill(host);
+            _playfieldViewport.AddChild(host);
+            host.AddChild(_area);
+        }
+        else
+        {
+            AddChild(_area);
+        }
 
         // 轨宽缩放 Mod：读参数；实际横向缩放由 PlayArea.EnsureLayout 应用。
         if (_mods.IsActive("playfieldscale"))
@@ -454,7 +485,7 @@ public sealed partial class PlayScreen : Screen
             _pfFullCombo = Mathf.Max(1, _mods.GetInt("playfieldscale", "fullCombo", 300));
         }
 
-        // 刮风 Mod：读参数；游玩区域的「吹弯」用一个只作用于轨道区的后处理实现。
+        // 刮风 Mod：读参数；「吹弯」由离屏轨道层 + WindEffect 纹理弯曲实现。
         if (_mods.IsActive("wind"))
         {
             _windEnabled = true;
@@ -474,16 +505,14 @@ public sealed partial class PlayScreen : Screen
             _windBendHud = _mods.GetBool("wind", "bendHud", true);
             _windSound = _mods.GetBool("wind", "sound", true);
             _windVolume = Mathf.Clamp(_mods.GetInt("wind", "soundVolume", 45) / 100f, 0f, 1f);
-            // 边缘过渡带：0 = 硬边（默认，杜绝扭过去时边缘渐隐）；数值越大边缘越柔
-            _windSeam = Mathf.Clamp(_mods.GetInt("wind", "seam", 0) / 100f, 0f, 0.1f);
 
-            if (_mods.GetBool("wind", "bendPlayfield", true))
+            if (windBend && _playfieldViewport != null)
             {
-                _windField = new WindEffect();
+                _windField = new WindEffect { Texture = _playfieldViewport.GetTexture() };
                 Ui.Fill(_windField);
                 AddChild(_windField);
                 _windField.Configure(_windStrength, _windDir, _windGust,
-                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode, _windSeam);
+                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode);
             }
         }
 
@@ -751,7 +780,21 @@ public sealed partial class PlayScreen : Screen
 
     public override void _Notification(int what)
     {
-        if (what == NotificationResized) CallDeferred(nameof(RepositionHud));
+        if (what == NotificationResized)
+        {
+            SyncPlayfieldViewport();
+            CallDeferred(nameof(RepositionHud));
+        }
+    }
+
+    /// <summary>让离屏轨道画布跟随窗口尺寸（弯折不改变坐标，PlayArea 仍按整屏坐标绘制）。</summary>
+    private void SyncPlayfieldViewport()
+    {
+        if (_playfieldViewport == null) return;
+        var vp = Size.X > 1f ? Size : GetViewportRect().Size;
+        var size = new Vector2I(Mathf.Max(1, Mathf.RoundToInt(vp.X)),
+            Mathf.Max(1, Mathf.RoundToInt(vp.Y)));
+        if (_playfieldViewport.Size != size) _playfieldViewport.Size = size;
     }
 
     private void BuildHud()
@@ -2229,20 +2272,8 @@ public sealed partial class PlayScreen : Screen
 
         if (_windField != null)
         {
-            var rect = _area.TracksRect();
-            float invW = 1f / Mathf.Max(1f, Size.X);
-            // 斜轨用顶点错切把轨道按高度横向推开，顶部会超出原始轨道矩形；
-            // 遮罩只按「斜轨位移」外扩（风力位移由 shader 内部随 off 平移遮罩一并覆盖），
-            // 采样夹在真实轨道范围内，保证像素只从轨道自身取，不拽入背景产生残影。
-            float slant = Mathf.Abs(_slantSlope) * Size.Y * 0.5f;
-            float trueX0 = rect.Position.X * invW;
-            float trueX1 = (rect.Position.X + rect.Size.X) * invW;
-            float maskX0 = Mathf.Max(0f, (rect.Position.X - slant) * invW);
-            float maskX1 = Mathf.Min(1f, (rect.Position.X + rect.Size.X + slant) * invW);
             float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
-            _windField.SetRect(maskX0, maskX1, baseY, _windSeam);
-            bool padTop = Mathf.Abs(_slantSlope) > 0.001f;
-            _windField.SetSampleClamp(trueX0, trueX1, padTop);
+            _windField.SetBaseY(baseY);
             _windField.SetDirection(dirSigned);
             _windField.Tick(delta, _windSpeed, _windGust);
         }

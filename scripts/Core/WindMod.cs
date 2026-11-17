@@ -29,7 +29,6 @@ public sealed class WindMod : ModDef
             new ModOptionChoice("s", "mods.wind.curveS"),
             new ModOptionChoice("arc", "mods.wind.curveArc")),
         ModOption.Int("strength", "mods.wind.strength", 0, 100, 35, 5),
-        ModOption.Int("seam", "mods.wind.seam", 0, 10, 0, 1),
         ModOption.Toggle("bendPlayfield", "mods.wind.bendPlayfield", true),
         ModOption.Toggle("bendHud", "mods.wind.bendHud", true),
         ModOption.Int("gust", "mods.wind.gust", 0, 100, 35, 5),
