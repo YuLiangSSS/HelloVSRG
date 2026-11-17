@@ -167,6 +167,7 @@ public static class ModRegistry
         Register(new RainMod());
         Register(new WindMod());
         Register(new SWaveMod());
+        Register(new ZigzagMod());
         Register(new FireMod());
         Register(new TearMod());
         Register(new GlitchMod());

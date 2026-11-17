@@ -157,7 +157,7 @@ public sealed partial class PlayScreen : Screen
     private float _windVolume;
 
     // ---------- 刮风 Mod ----------
-    private WindEffect? _windField;
+    private PlayfieldWarpEffect? _playfieldWarp;
     private WindLinesOverlay? _windLines;
     private Control _hudRoot = null!;
     private bool _windEnabled;
@@ -182,6 +182,14 @@ public sealed partial class PlayScreen : Screen
     private bool _swDiagonal;
     private float _swCrest;
     private SWaveEffect? _swField;
+
+    // ---------- 折线波浪 Mod ----------
+    private bool _zigzagEnabled;
+    private float _zigzagAmp;
+    private float _zigzagWaves = 3f;
+    private float _zigzagSpeed;
+    private bool _zigzagDiagonal;
+    private float _zigzagCrest;
 
     // ---------- 火焰 Mod ----------
     private bool _fireEnabled;
@@ -440,52 +448,8 @@ public sealed partial class PlayScreen : Screen
             AddChild(bg);
         }
 
-        _slantSlope = Settings.Slant / 100f * 0.35f;
-        _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
-        Ui.Fill(_area);
-
-        // 刮风「游玩区域弯曲」：把整个轨道层（含 mania-stage 装饰条、轨道背景、音符、判定线）
-        // 画进一个透明背景的 SubViewport，再由 WindEffect 用 shader 弯曲显示。
-        // 只有轨道层在离屏纹理里，弯曲后腾出的区域是透明的，直接露出背景图，
-        // 因此不会出现「原位置残影」，也不会改变轨道层自身的透明度。
+        // ---------- 刮风 / 折线波浪参数（两者都作用于轨道层，先读参数再建显示层）----------
         bool windBend = _mods.IsActive("wind") && _mods.GetBool("wind", "bendPlayfield", true);
-        if (windBend)
-        {
-            var vpSize = Size.X > 1f ? Size : GetViewportRect().Size;
-            _playfieldViewport = new SubViewport
-            {
-                Size = new Vector2I(Mathf.Max(1, Mathf.RoundToInt(vpSize.X)),
-                    Mathf.Max(1, Mathf.RoundToInt(vpSize.Y))),
-                TransparentBg = true,
-                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
-                RenderTargetClearMode = SubViewport.ClearMode.Always,
-                Disable3D = true,
-                GuiDisableInput = true,
-                HandleInputLocally = false,
-            };
-            AddChild(_playfieldViewport);
-
-            var host = new Control { MouseFilter = MouseFilterEnum.Ignore, Theme = Theme };
-            Ui.Fill(host);
-            _playfieldViewport.AddChild(host);
-            host.AddChild(_area);
-        }
-        else
-        {
-            AddChild(_area);
-        }
-
-        // 轨宽缩放 Mod：读参数；实际横向缩放由 PlayArea.EnsureLayout 应用。
-        if (_mods.IsActive("playfieldscale"))
-        {
-            _pfEnabled = true;
-            _pfWiden = string.Equals(_mods.GetText("playfieldscale", "direction", "narrow"),
-                "wide", StringComparison.OrdinalIgnoreCase);
-            _pfStrength = Mathf.Clamp(_mods.GetInt("playfieldscale", "strength", 70) / 100f, 0f, 1f);
-            _pfFullCombo = Mathf.Max(1, _mods.GetInt("playfieldscale", "fullCombo", 300));
-        }
-
-        // 刮风 Mod：读参数；「吹弯」由离屏轨道层 + WindEffect 纹理弯曲实现。
         if (_mods.IsActive("wind"))
         {
             _windEnabled = true;
@@ -505,15 +469,74 @@ public sealed partial class PlayScreen : Screen
             _windBendHud = _mods.GetBool("wind", "bendHud", true);
             _windSound = _mods.GetBool("wind", "sound", true);
             _windVolume = Mathf.Clamp(_mods.GetInt("wind", "soundVolume", 45) / 100f, 0f, 1f);
+        }
 
-            if (windBend && _playfieldViewport != null)
+        // 折线波浪：与 S 形扭曲同样的横向偏移，但波形是三角波（直线段 + 尖角）。
+        if (_mods.IsActive("zigzag"))
+        {
+            _zigzagEnabled = true;
+            _zigzagAmp = Mathf.Clamp(_mods.GetInt("zigzag", "amplitude", 40) / 100f, -1f, 1f);
+            _zigzagWaves = Mathf.Clamp(_mods.GetInt("zigzag", "waves", 3), 1, 12);
+            _zigzagSpeed = Mathf.Clamp(_mods.GetInt("zigzag", "speed", 0) / 100f, 0f, 5f);
+            _zigzagDiagonal = _mods.GetText("zigzag", "direction", "horizontal")
+                .Equals("diagonal", StringComparison.OrdinalIgnoreCase);
+            _zigzagCrest = Mathf.Clamp(_mods.GetInt("zigzag", "crest", 0) / 100f, -1f, 1f);
+        }
+
+        _slantSlope = Settings.Slant / 100f * 0.35f;
+        _area = new PlayArea(this) { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(_area);
+
+        // 刮风「游玩区域弯曲」/ 折线波浪：把整个轨道层（含 mania-stage 装饰条、轨道背景、
+        // 音符、判定线）画进一个透明背景的 SubViewport，再由 PlayfieldWarpEffect 用 shader 变形显示。
+        // 只有轨道层在离屏纹理里，变形后腾出的区域是透明的，直接露出背景图，
+        // 因此不会出现「原位置残影」，也不会改变轨道层自身的透明度。
+        bool warpPlayfield = windBend || _zigzagEnabled;
+        if (warpPlayfield)
+        {
+            var vpSize = Size.X > 1f ? Size : GetViewportRect().Size;
+            _playfieldViewport = new SubViewport
             {
-                _windField = new WindEffect { Texture = _playfieldViewport.GetTexture() };
-                Ui.Fill(_windField);
-                AddChild(_windField);
-                _windField.Configure(_windStrength, _windDir, _windGust,
-                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode);
+                Size = new Vector2I(Mathf.Max(1, Mathf.RoundToInt(vpSize.X)),
+                    Mathf.Max(1, Mathf.RoundToInt(vpSize.Y))),
+                TransparentBg = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                RenderTargetClearMode = SubViewport.ClearMode.Always,
+                Disable3D = true,
+                GuiDisableInput = true,
+                HandleInputLocally = false,
+            };
+            AddChild(_playfieldViewport);
+
+            var host = new Control { MouseFilter = MouseFilterEnum.Ignore, Theme = Theme };
+            Ui.Fill(host);
+            _playfieldViewport.AddChild(host);
+            host.AddChild(_area);
+
+            _playfieldWarp = new PlayfieldWarpEffect { Texture = _playfieldViewport.GetTexture() };
+            Ui.Fill(_playfieldWarp);
+            AddChild(_playfieldWarp);
+            _playfieldWarp.Configure(windBend ? _windStrength : 0f, _windDir, _windGust,
+                _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode);
+            if (_zigzagEnabled)
+            {
+                _playfieldWarp.ConfigureZigzag(_zigzagAmp, _zigzagWaves, _zigzagSpeed,
+                    _zigzagDiagonal, _zigzagCrest);
             }
+        }
+        else
+        {
+            AddChild(_area);
+        }
+
+        // 轨宽缩放 Mod：读参数；实际横向缩放由 PlayArea.EnsureLayout 应用。
+        if (_mods.IsActive("playfieldscale"))
+        {
+            _pfEnabled = true;
+            _pfWiden = string.Equals(_mods.GetText("playfieldscale", "direction", "narrow"),
+                "wide", StringComparison.OrdinalIgnoreCase);
+            _pfStrength = Mathf.Clamp(_mods.GetInt("playfieldscale", "strength", 70) / 100f, 0f, 1f);
+            _pfFullCombo = Mathf.Max(1, _mods.GetInt("playfieldscale", "fullCombo", 300));
         }
 
         // S 形扭曲 Mod：只轨道扭曲时插在 HUD 之前；整屏扭曲时等 HUD 建完再创建
@@ -1228,6 +1251,7 @@ public sealed partial class PlayScreen : Screen
                 UpdatePlayfieldScale(delta);
                 UpdateWeather(delta);
                 UpdateSWave(delta);
+                UpdateZigzag(delta);
                 UpdateFire(delta);
                 UpdateTear(delta);
                 UpdateGlitch(delta);
@@ -1260,6 +1284,7 @@ public sealed partial class PlayScreen : Screen
         UpdatePlayfieldScale(delta);
         UpdateWeather(delta);
         UpdateSWave(delta);
+        UpdateZigzag(delta);
         UpdateFire(delta);
         UpdateTear(delta);
         UpdateGlitch(delta);
@@ -2270,12 +2295,12 @@ public sealed partial class PlayScreen : Screen
         // 来回变：方向用连续正弦（会平滑地从左到右再到左），其余模式是固定 ±1
         float dirSigned = _windSwing ? Mathf.Sin(_windTime * 1.6f) : _windDir;
 
-        if (_windField != null)
+        if (_playfieldWarp != null)
         {
             float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
-            _windField.SetBaseY(baseY);
-            _windField.SetDirection(dirSigned);
-            _windField.Tick(delta, _windSpeed, _windGust);
+            _playfieldWarp.SetBaseY(baseY);
+            _playfieldWarp.SetDirection(dirSigned);
+            _playfieldWarp.Tick(delta, _windSpeed, _windGust);
         }
 
         if (_windBendHud && _hudRoot != null)
@@ -2302,6 +2327,13 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(_swField);
         AddChild(_swField);
         _swField.Configure(_swAmp, _swWaves, _swSpeed, _swAll, _swDiagonal, _swCrest);
+    }
+
+    /// <summary>推进折线波浪（轨道层纹理由 PlayfieldWarpEffect 的三角波偏移完成）。</summary>
+    private void UpdateZigzag(double delta)
+    {
+        if (!_zigzagEnabled || _playfieldWarp == null) return;
+        _playfieldWarp.TickZigzag(delta);
     }
 
     /// <summary>推进 S 形扭曲；只轨道模式时每帧更新轨道遮罩范围。</summary>
