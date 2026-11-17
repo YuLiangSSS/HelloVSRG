@@ -177,7 +177,20 @@ public sealed partial class PlayScreen : Screen
     private float _swAmp;
     private float _swWaves = 3f;
     private float _swSpeed;
+    private bool _swDiagonal;
+    private float _swCrest;
     private SWaveEffect? _swField;
+
+    // ---------- 火焰 Mod ----------
+    private bool _fireEnabled;
+    private bool _fireDistortHud = true;
+    private float _fireStrength;
+    private float _fireHeight;
+    private float _fireShimmer;
+    private float _fireSpeed = 1f;
+    private float _fireEmbers;
+    private Color _fireColor = new(1f, 0.48f, 0.18f);
+    private FireEffect? _fire;
 
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
@@ -441,8 +454,26 @@ public sealed partial class PlayScreen : Screen
             _swAmp = Mathf.Clamp(_mods.GetInt("swave", "amplitude", 40) / 100f, 0f, 1f);
             _swWaves = Mathf.Clamp(_mods.GetInt("swave", "waves", 3), 1, 12);
             _swSpeed = Mathf.Clamp(_mods.GetInt("swave", "speed", 0) / 100f, 0f, 5f);
+            _swDiagonal = _mods.GetText("swave", "direction", "horizontal")
+                .Equals("diagonal", StringComparison.OrdinalIgnoreCase);
+            _swCrest = Mathf.Clamp(_mods.GetInt("swave", "crest", 0) / 100f, -1f, 1f);
 
             if (!_swAll) CreateSWave();
+        }
+
+        // 火焰 Mod：读参数；不扭曲 HUD 时放在 HUD 之前，否则等 HUD 建完再放
+        if (_mods.IsActive("fire"))
+        {
+            _fireEnabled = true;
+            _fireDistortHud = _mods.GetBool("fire", "distortHud", true);
+            _fireStrength = Mathf.Clamp(_mods.GetInt("fire", "strength", 55) / 100f, 0f, 1f);
+            _fireHeight = Mathf.Clamp(_mods.GetInt("fire", "height", 35) / 100f, 0f, 1f);
+            _fireShimmer = Mathf.Clamp(_mods.GetInt("fire", "shimmer", 45) / 100f, 0f, 1f);
+            _fireSpeed = Mathf.Clamp(_mods.GetInt("fire", "speed", 100) / 100f, 0.1f, 5f);
+            _fireEmbers = Mathf.Clamp(_mods.GetInt("fire", "embers", 40) / 100f, 0f, 1f);
+            _fireColor = ParseModColor(_mods.GetText("fire", "color", "#FF7A2F"));
+
+            if (!_fireDistortHud) CreateFire();
         }
 
         // 震动 Mod：按 KPS 驱动屏幕震动（在 UpdateVibration 里改 CanvasTransform）
@@ -492,6 +523,9 @@ public sealed partial class PlayScreen : Screen
 
         // 整屏 S 形扭曲要放在所有 HUD / 覆盖层之上，才能真正连 HUD 一起扭曲
         if (_swEnabled && _swAll) CreateSWave();
+
+        // 火焰若选择扭曲 HUD，同样放在最上层
+        if (_fireEnabled && _fireDistortHud) CreateFire();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1037,6 +1071,7 @@ public sealed partial class PlayScreen : Screen
                 UpdatePlayfieldScale(delta);
                 UpdateWeather(delta);
                 UpdateSWave(delta);
+                UpdateFire(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1064,6 +1099,7 @@ public sealed partial class PlayScreen : Screen
         UpdatePlayfieldScale(delta);
         UpdateWeather(delta);
         UpdateSWave(delta);
+        UpdateFire(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2103,7 +2139,7 @@ public sealed partial class PlayScreen : Screen
         _swField = new SWaveEffect();
         Ui.Fill(_swField);
         AddChild(_swField);
-        _swField.Configure(_swAmp, _swWaves, _swSpeed, _swAll);
+        _swField.Configure(_swAmp, _swWaves, _swSpeed, _swAll, _swDiagonal, _swCrest);
     }
 
     /// <summary>推进 S 形扭曲；只轨道模式时每帧更新轨道遮罩范围。</summary>
@@ -2118,6 +2154,21 @@ public sealed partial class PlayScreen : Screen
             _swField.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
         }
         _swField.Tick(delta);
+    }
+
+    /// <summary>创建火焰 / 烤火覆盖层。</summary>
+    private void CreateFire()
+    {
+        _fire = new FireEffect();
+        Ui.Fill(_fire);
+        AddChild(_fire);
+        _fire.Configure(_fireStrength, _fireHeight, _fireShimmer, _fireSpeed, _fireEmbers, _fireColor);
+    }
+
+    /// <summary>推进火焰动画与热扰动。</summary>
+    private void UpdateFire(double delta)
+    {
+        if (_fireEnabled) _fire?.Tick(delta);
     }
 
     /// <summary>

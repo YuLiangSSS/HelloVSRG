@@ -19,6 +19,12 @@ public sealed class SWaveMod : ModDef
         ModOption.Int("amplitude", "mods.swave.amplitude", 0, 100, 40, 5),
         // 波浪数量：越多越密，越少越平缓
         ModOption.Int("waves", "mods.swave.waves", 1, 12, 3, 1),
+        // 波形方向：横向 / 斜向
+        ModOption.Choice("direction", "mods.swave.direction", "horizontal",
+            new ModOptionChoice("horizontal", "mods.swave.dirHorizontal"),
+            new ModOptionChoice("diagonal", "mods.swave.dirDiagonal")),
+        // 波峰左右偏移（-100 ~ 100）
+        ModOption.Int("crest", "mods.swave.crest", -100, 100, 0, 5),
         // 流动速度，0 = 静止（保持固定 S 形）
         ModOption.Int("speed", "mods.swave.speed", 0, 300, 0, 10),
         // 只扭曲轨道 / 整屏（含 HUD）

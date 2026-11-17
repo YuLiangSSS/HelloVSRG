@@ -20,13 +20,19 @@ uniform float u_amp = 0.02;     // 横向偏移幅度（UV）
 uniform float u_waves = 3.0;    // 纵向完整波的数量
 uniform float u_time = 0.0;     // 相位（随时间流动）
 uniform float u_all = 0.0;      // 1 = 全屏扭曲，0 = 只轨道
+uniform float u_diag = 0.0;     // 1 = 斜向波形
+uniform float u_crest = 0.0;    // 波峰左右偏移（-1..1）
 uniform vec4 u_rect = vec4(0.0, 0.0, 1.0, 1.0); // 轨道范围 x0,_,x1,_
 
 void fragment() {
     vec2 uv = SCREEN_UV;
 
-    float phase = u_time + uv.y * 6.2831853 * u_waves;
-    float off = sin(phase) * u_amp;
+    // 横向：相位只随 y 变化；斜向：相位再叠加 x，使波峰整体倾斜
+    float phaseY = uv.y + (u_diag > 0.5 ? uv.x * 0.35 : 0.0);
+    float phase = u_time + phaseY * 6.2831853 * u_waves;
+    float wave = sin(phase) + u_crest;
+    float off = wave * u_amp;
+    vec2 offset = vec2(off, u_diag > 0.5 ? off * 0.30 : 0.0);
 
     float mask = 1.0;
     if (u_all < 0.5) {
@@ -35,7 +41,7 @@ void fragment() {
     }
 
     vec3 orig = texture(screen_texture, uv).rgb;
-    vec3 bent = texture(screen_texture, clamp(uv + vec2(off, 0.0), vec2(0.0), vec2(1.0))).rgb;
+    vec3 bent = texture(screen_texture, clamp(uv + offset, vec2(0.0), vec2(1.0))).rgb;
     COLOR = vec4(mix(orig, bent, mask), 1.0);
 }
 ";
@@ -61,13 +67,16 @@ void fragment() {
         _ready = true;
     }
 
-    public void Configure(float amplitude01, float waves, float speed01, bool allScreen)
+    public void Configure(float amplitude01, float waves, float speed01, bool allScreen,
+        bool diagonal = false, float crestOffset = 0f)
     {
         if (!_ready) return;
         _speed = Mathf.Clamp(speed01, 0f, 5f);
         _mat.SetShaderParameter("u_amp", Mathf.Clamp(amplitude01, 0f, 1f) * 0.055f);
         _mat.SetShaderParameter("u_waves", Mathf.Clamp(waves, 0.5f, 12f));
         _mat.SetShaderParameter("u_all", allScreen ? 1f : 0f);
+        _mat.SetShaderParameter("u_diag", diagonal ? 1f : 0f);
+        _mat.SetShaderParameter("u_crest", Mathf.Clamp(crestOffset, -1f, 1f));
         Visible = amplitude01 > 0.0005f;
     }
 
