@@ -192,6 +192,17 @@ public sealed partial class PlayScreen : Screen
     private Color _fireColor = new(1f, 0.48f, 0.18f);
     private FireEffect? _fire;
 
+    // ---------- 画面撕裂 Mod ----------
+    private bool _tearEnabled;
+    private bool _tearAll;
+    private float _tearAmount;
+    private int _tearBands = 14;
+    private float _tearChance;
+    private float _tearInterval = 6f;
+    private int _tearDurationMs = 200;
+    private float _tearRefresh = 1f;
+    private TearEffect? _tear;
+
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
     private float _vibStrength;           // 0..1 幅度
@@ -476,6 +487,22 @@ public sealed partial class PlayScreen : Screen
             if (!_fireDistortHud) CreateFire();
         }
 
+        // 画面撕裂 Mod：仅轨道模式放在 HUD 之前；整屏模式等 HUD 建完再放
+        if (_mods.IsActive("tear"))
+        {
+            _tearEnabled = true;
+            _tearAll = _mods.GetText("tear", "scope", "all")
+                .Equals("all", StringComparison.OrdinalIgnoreCase);
+            _tearAmount = Mathf.Clamp(_mods.GetInt("tear", "amount", 45) / 100f, 0f, 1f);
+            _tearBands = Mathf.Clamp(_mods.GetInt("tear", "bands", 14), 2, 60);
+            _tearChance = Mathf.Clamp(_mods.GetInt("tear", "chance", 55) / 100f, 0f, 1f);
+            _tearInterval = Mathf.Clamp(_mods.GetInt("tear", "interval", 6), 1, 30);
+            _tearDurationMs = Mathf.Clamp(_mods.GetInt("tear", "duration", 200), 30, 1000);
+            _tearRefresh = Mathf.Clamp(_mods.GetInt("tear", "refresh", 100) / 100f, 0.2f, 3f);
+
+            if (!_tearAll) CreateTear();
+        }
+
         // 震动 Mod：按 KPS 驱动屏幕震动（在 UpdateVibration 里改 CanvasTransform）
         if (_mods.IsActive("vibration"))
         {
@@ -526,6 +553,9 @@ public sealed partial class PlayScreen : Screen
 
         // 火焰若选择扭曲 HUD，同样放在最上层
         if (_fireEnabled && _fireDistortHud) CreateFire();
+
+        // 整屏画面撕裂放在最上层
+        if (_tearEnabled && _tearAll) CreateTear();
 
         _toast = new Toast();
         AddChild(_toast);
@@ -1072,6 +1102,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateWeather(delta);
                 UpdateSWave(delta);
                 UpdateFire(delta);
+                UpdateTear(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1100,6 +1131,7 @@ public sealed partial class PlayScreen : Screen
         UpdateWeather(delta);
         UpdateSWave(delta);
         UpdateFire(delta);
+        UpdateTear(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2169,6 +2201,30 @@ public sealed partial class PlayScreen : Screen
     private void UpdateFire(double delta)
     {
         if (_fireEnabled) _fire?.Tick(delta);
+    }
+
+    /// <summary>创建画面撕裂层。</summary>
+    private void CreateTear()
+    {
+        _tear = new TearEffect();
+        Ui.Fill(_tear);
+        AddChild(_tear);
+        _tear.Configure(_tearAmount, _tearBands, _tearChance, _tearInterval,
+            _tearDurationMs, _tearRefresh, _tearAll);
+    }
+
+    /// <summary>推进画面撕裂（间歇触发）；仅轨道模式时更新遮罩范围。</summary>
+    private void UpdateTear(double delta)
+    {
+        if (!_tearEnabled || _tear == null) return;
+
+        if (!_tearAll)
+        {
+            var r = _area.TracksRect();
+            float invW = 1f / Mathf.Max(1f, Size.X);
+            _tear.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
+        }
+        _tear.Tick(delta);
     }
 
     /// <summary>
