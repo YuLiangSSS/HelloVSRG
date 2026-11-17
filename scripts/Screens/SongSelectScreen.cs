@@ -211,13 +211,7 @@ public sealed partial class SongSelectScreen : Screen
 
         actions.AddChild(Ui.MakeButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), 17));
 
-        // 皮肤选择（紧跟在曲库按钮右侧）
-        actions.AddChild(MakeSkinPicker());
-
-        // HUD 预设选择（皮肤下拉框旁边）
-        actions.AddChild(MakeHudPresetPicker());
-
-        // 皮肤编辑（在皮肤下拉框右边）
+        // 皮肤编辑（按钮保留在标题栏，下拉框移到第二行工具栏，避免标题栏过宽）
         actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
 
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
@@ -226,9 +220,32 @@ public sealed partial class SongSelectScreen : Screen
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var hint = Ui.MakeLabel(Ui.T("select.hint"), 15, TextDim);
+        // 第二行工具栏：皮肤 / HUD 预设 + 操作提示
+        var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        toolRow.AddThemeConstantOverride("separation", 10);
+        column.AddChild(toolRow);
+
+        var skinLabel = Ui.MakeLabel(Ui.T("select.skin"), 15, TextDim);
+        skinLabel.VerticalAlignment = VerticalAlignment.Center;
+        toolRow.AddChild(skinLabel);
+
+        toolRow.AddChild(MakeSkinPicker());
+
+        var hudPresetLabel = Ui.MakeLabel(Ui.T("select.hudPreset"), 15, TextDim);
+        hudPresetLabel.VerticalAlignment = VerticalAlignment.Center;
+        toolRow.AddChild(hudPresetLabel);
+
+        toolRow.AddChild(MakeHudPresetPicker());
+
+        toolRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var hint = Ui.MakeLabel(Ui.T("select.hint"), 13, TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(hint);
+        hint.HorizontalAlignment = HorizontalAlignment.Right;
+        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        hint.ClipText = true;
+        hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        toolRow.AddChild(hint);
 
         // 主体
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -238,10 +255,10 @@ public sealed partial class SongSelectScreen : Screen
         // 左：搜索/筛选/排序工具条 + 曲目列表
         var leftColumn = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(470, 0),
+            CustomMinimumSize = new Vector2(420, 0),
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 0.85f,
+            SizeFlagsStretchRatio = 0.8f,
         };
         leftColumn.AddThemeConstantOverride("separation", 8);
         body.AddChild(leftColumn);
@@ -340,7 +357,7 @@ public sealed partial class SongSelectScreen : Screen
         _judgePanel = MakeJudgePanel();
         _judgePanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _judgePanel.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-        _judgePanel.CustomMinimumSize = new Vector2(480, 0);
+        _judgePanel.CustomMinimumSize = new Vector2(380, 0);
         jacketRow.AddChild(_judgePanel);
 
         // 标题卡片：标题 / 作者 / 难度数 / 最佳成绩，集中一栏
@@ -417,7 +434,7 @@ public sealed partial class SongSelectScreen : Screen
             MinValue = 0,
             MaxValue = 100,
             Step = 0.1,
-            CustomMinimumSize = new Vector2(200, 26),
+            CustomMinimumSize = new Vector2(160, 26),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         previewRow.AddChild(_previewBar);
@@ -1012,7 +1029,7 @@ public sealed partial class SongSelectScreen : Screen
     private Control MakeSkinPicker()
     {
         var option = Ui.MakeOption(17);
-        option.CustomMinimumSize = new Vector2(300, 48);
+        option.CustomMinimumSize = new Vector2(240, 48);
 
         var skins = SkinLibrary.Scan();
         option.Clear();
@@ -1036,7 +1053,7 @@ public sealed partial class SongSelectScreen : Screen
     private Control MakeHudPresetPicker()
     {
         var option = Ui.MakeOption(17);
-        option.CustomMinimumSize = new Vector2(260, 48);
+        option.CustomMinimumSize = new Vector2(220, 48);
 
         HudPresetStore.EnsureLoaded();
         option.Clear();
