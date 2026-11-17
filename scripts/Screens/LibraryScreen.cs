@@ -19,8 +19,14 @@ public sealed partial class LibraryScreen : Screen
     private Label _log = null!;
     private ProgressBar _progress = null!;
     private Button _pickButton = null!;
+    private Button _lazerButton = null!;
     private Button _backButton = null!;
     private FileDialog? _dialog;
+    private FileDialog? _lazerFolderPicker;
+    private ConfirmationDialog? _realmDialog;
+    private OptionButton? _realmOption;
+    private Label? _realmTip;
+    private List<string> _pendingRealms = new();
 
     private ItemList _folderList = null!;
     private Button _removeFolderButton = null!;
@@ -70,6 +76,10 @@ public sealed partial class LibraryScreen : Screen
         _pickButton = Ui.MakeButton(Ui.T("library.pick"), OnPickPressed, 18);
         _pickButton.SizeFlagsVertical = SizeFlags.ExpandFill;
         buttons.AddChild(_pickButton);
+
+        _lazerButton = Ui.MakeButton(Ui.T("library.importLazer"), OnImportLazerPressed, 17);
+        _lazerButton.SizeFlagsVertical = SizeFlags.ExpandFill;
+        buttons.AddChild(_lazerButton);
 
         _backButton = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
         _backButton.SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -168,6 +178,144 @@ public sealed partial class LibraryScreen : Screen
         _dialog.AddFilter("*.osz,*.osk,*.zip", "osu! (*.osz, *.osk, *.zip)");
         _dialog.FilesSelected += OnFilesSelected;
         AddChild(_dialog);
+
+        // lazer 数据文件夹选择框（选目录）
+        _lazerFolderPicker = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenDir,
+            Access = FileDialog.AccessEnum.Filesystem,
+            Title = Ui.T("library.lazerPickTitle"),
+            UseNativeDialog = true,
+        };
+        _lazerFolderPicker.DirSelected += OnLazerFolderSelected;
+        AddChild(_lazerFolderPicker);
+
+        _realmDialog = MakeRealmDialog();
+        AddChild(_realmDialog);
+    }
+
+    // ---------- lazer 数据导入 ----------
+
+    private ConfirmationDialog MakeRealmDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            Title = Ui.T("library.lazerRealmTitle"),
+            OkButtonText = Ui.T("library.lazerImport"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Size = new Vector2I(640, 220),
+            Exclusive = true,
+        };
+
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(600, 120) };
+        box.AddThemeConstantOverride("separation", 10);
+        dialog.AddChild(box);
+
+        var tip = Ui.MakeLabel("", 14, Ui.TextDim);
+        tip.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(tip);
+        _realmTip = tip;
+
+        var option = Ui.MakeOption(15);
+        box.AddChild(option);
+        _realmOption = option;
+
+        dialog.Confirmed += () =>
+        {
+            int idx = _realmOption?.Selected ?? -1;
+            if (idx >= 0 && idx < _pendingRealms.Count)
+                _ = RunLazerImportAsync(_pendingRealms[idx]);
+        };
+
+        return dialog;
+    }
+
+    private void OnImportLazerPressed()
+    {
+        if (_busy) return;
+        _lazerFolderPicker?.PopupCentered(new Vector2I(1100, 700));
+    }
+
+    private void OnLazerFolderSelected(string path)
+    {
+        if (_busy) return;
+        var realms = LazerImporter.FindRealms(path);
+        if (realms.Count == 0)
+        {
+            Game.Instance?.Notify(Ui.T("library.lazerNoRealm"), "error");
+            return;
+        }
+
+        if (realms.Count == 1)
+        {
+            _ = RunLazerImportAsync(realms[0]);
+            return;
+        }
+
+        _pendingRealms = realms;
+        if (_realmOption != null)
+        {
+            _realmOption.Clear();
+            foreach (var r in realms)
+            {
+                string rel;
+                try { rel = Path.GetRelativePath(path, r); }
+                catch { rel = r; }
+                _realmOption.AddItem(rel);
+            }
+            _realmOption.Selected = 0;
+        }
+        if (_realmTip != null) _realmTip.Text = Ui.T("library.lazerChooseRealm", realms.Count);
+        _realmDialog?.PopupCentered();
+    }
+
+    private async System.Threading.Tasks.Task RunLazerImportAsync(string realmPath)
+    {
+        if (_busy) return;
+        _busy = true;
+        _pickButton.Disabled = true;
+        _lazerButton.Disabled = true;
+        _backButton.Disabled = true;
+        _progress.Value = 0;
+        _log.Text = "";
+
+        string name = Path.GetFileName(realmPath);
+        AppendLog($"== lazer: {name}");
+        _status.Text = Ui.T("library.progress", 1, 1, name);
+
+        var summary = await LazerImporter.ImportAsync(realmPath, (ratio, detail) =>
+        {
+            CallDeferred(nameof(ApplyImportProgress), ratio, detail ?? "");
+        });
+
+        foreach (var line in summary.ToMessage().Split('\n')) AppendLog(line);
+
+        if (summary.Songs > 0)
+            Game.Instance?.Notify(Ui.T("notify.songImported", summary.Songs, summary.Charts), "success");
+        else
+            Game.Instance?.Notify(Ui.T("notify.songFailed", name), "error");
+
+        _busy = false;
+        _pickButton.Disabled = false;
+        _lazerButton.Disabled = false;
+        _backButton.Disabled = false;
+
+        _status.Text = summary.Errors.Count > 0
+            ? Ui.T("library.doneWithErrors", summary.Songs, summary.Charts, summary.Errors.Count)
+            : Ui.T("library.done", summary.Songs, summary.Charts);
+
+        if (summary.Songs > 0)
+        {
+            ChartLibrary.InvalidateCache();
+            AppendLog(Ui.T("library.goSelect"));
+        }
+    }
+
+    /// <summary>后台导入线程通过 CallDeferred 回到主线程更新进度。</summary>
+    public void ApplyImportProgress(double ratio, string detail)
+    {
+        if (ratio >= 0.0) _progress.Value = ratio;
+        if (!string.IsNullOrEmpty(detail)) _status.Text = detail;
     }
 
     public override void _Ready()

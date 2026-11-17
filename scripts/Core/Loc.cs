@@ -641,10 +641,10 @@ public static class Loc
         // 曲库（原导入页）
         ["library.title"] = ("曲库", "Library"),
         ["library.logTitle"] = ("导入日志", "Import Log"),
-        ["library.desc"] = ("把 .osz 谱面包 或 .osk 皮肤包 拖到窗口任意位置即可导入，也可以点下面的按钮选择。",
-            "Drag .osz chart packs or .osk skins anywhere onto the window to import, or pick them below."),
-        ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skin 下。",
-            ".osz packs are grouped by audio into song folders under Mapset; .osk skins unpack under Skin."),
+        ["library.desc"] = ("把 .osz 谱面包 或 .osk 皮肤包 拖到窗口任意位置即可导入，也可以点下面的按钮选择；点「导入 lazer 数据」可读取 osu!lazer / ez2lazer 的谱面。",
+            "Drag .osz chart packs or .osk skins anywhere onto the window to import, or pick them below; use \"Import lazer data\" to read charts from osu!lazer / ez2lazer."),
+        ["library.descFormats"] = ("osz 会按音频把谱面分组，解包到 Mapset 下的歌曲文件夹；osk 会解包到 Skin 下；lazer 只读取谱面（含音频/背景），不导入皮肤、设置或成绩。",
+            ".osz packs are grouped by audio into song folders under Mapset; .osk skins unpack under Skin; lazer import reads charts only (with audio/background), skipping skins, settings and scores."),
         ["library.mapset"] = ("谱面目录：{0}", "Charts: {0}"),
         ["library.skins"] = ("皮肤目录：{0}", "Skin folder: {0}"),
         ["library.hint"] = ("把 .osz / .osk 文件拖到窗口上，或点下面的按钮选择。",
@@ -668,6 +668,19 @@ public static class Loc
         ["import.reading"] = ("正在读取 {0} …", "Reading {0} …"),
         ["import.groupProgress"] = ("{0}：第 {1}/{2} 首", "{0}: song {1}/{2}"),
         ["import.unpacking"] = ("正在解包 {0} …", "Unpacking {0} …"),
+
+        // lazer 数据导入
+        ["library.importLazer"] = ("导入 lazer 数据", "Import lazer data"),
+        ["library.lazerPickTitle"] = ("选择 lazer 数据文件夹（含 client.realm 与 files 文件夹）", "Select lazer data folder (contains client.realm and files)"),
+        ["library.lazerNoRealm"] = ("这个文件夹里没有找到 .realm 文件。", "No .realm file found in this folder."),
+        ["library.lazerChooseRealm"] = ("发现 {0} 份 realm，请选择要读取哪一份：", "Found {0} realm files, choose one to read:"),
+        ["library.lazerRealmTitle"] = ("选择 realm 数据库", "Choose realm database"),
+        ["library.lazerImport"] = ("读取", "Read"),
+        ["lazer.noFilesDir"] = ("找不到 files 文件夹：{0}（谱面素材可能缺失）", "files folder not found: {0} (assets may be missing)"),
+        ["lazer.openFailed"] = ("打开 realm 失败：{0}", "Failed to open realm: {0}"),
+        ["lazer.missingOsu"] = ("缺少谱面文件：{0}", "Missing chart file: {0}"),
+        ["lazer.missingFile"] = ("缺少素材文件：{0}", "Missing asset file: {0}"),
+        ["lazer.setFailed"] = ("读取一个谱面集失败：{0}", "Failed to read a beatmap set: {0}"),
 
         // 皮肤
         ["skin.default"] = ("默认（纯代码）", "Default (code only)"),

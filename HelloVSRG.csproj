@@ -25,4 +25,8 @@
     <DebugType>none</DebugType>
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- 读取 osu!lazer / ez2lazer 的 realm 数据库（动态 schema，只读） -->
+    <PackageReference Include="Realm" Version="20.1.0" />
+  </ItemGroup>
 </Project>
