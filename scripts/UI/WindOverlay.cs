@@ -50,6 +50,7 @@ uniform float u_sq_duty = 0.5;    // 占空比 0..1
 uniform float u_sq_time = 0.0;
 uniform float u_sq_diag = 0.0;    // 1 = 斜向方波
 uniform float u_sq_crest = 0.0;   // 台阶左右偏移
+uniform float u_sq_gap = 0.0;     // 上下间隙/过渡高度（屏高比例）：越大，台阶连接段越高
 
 void fragment() {
     vec2 uv = UV;
@@ -88,7 +89,19 @@ void fragment() {
         float phaseY = uv.y + (u_sq_diag > 0.5 ? uv.x * 0.35 : 0.0);
         float ph = u_sq_time + phaseY * 6.2831853 * u_sq_waves;
         float t = fract(ph / 6.2831853);
-        float sq = t < u_sq_duty ? 1.0 : -1.0;   // 高/低两档，切换即竖直台阶
+        float sq;
+        // 把「上下间隙」换算成相位宽度：gap 是屏高比例，一个周期高 1/waves，
+        // 所以相位宽度 = gap * waves。间隙越大，台阶之间的连接段越高（不再是断开的竖线）。
+        float g = clamp(u_sq_gap * u_sq_waves, 0.0,
+            min(u_sq_duty, 1.0 - u_sq_duty) * 0.9);
+        if (g <= 0.0005) {
+            sq = t < u_sq_duty ? 1.0 : -1.0;   // 0 间隙：硬切换（两段完全断开）
+        } else {
+            // 线性过渡，连接段是直线，接近手画的折线拐角
+            float rise = clamp(t / g, 0.0, 1.0);
+            float fall = clamp((u_sq_duty - t) / g, 0.0, 1.0);
+            sq = (rise * fall) * 2.0 - 1.0;
+        }
         sq += u_sq_crest;
         off += sq * u_sq_amp;
     }
@@ -123,6 +136,7 @@ void fragment() {
     private float _sqSpeed;
     private bool _sqDiag;
     private float _sqCrest;
+    private float _sqGap;
     private float _sqTime;
 
     public override void _Ready()
@@ -186,9 +200,9 @@ void fragment() {
         _mat.SetShaderParameter("u_zig_time", _zigTime);
     }
 
-    /// <summary>配置方波。amplitude01 为 0 时关闭，负值反向。</summary>
+    /// <summary>配置方波。amplitude01 为 0 时关闭，负值反向；gap01 为台阶上下过渡高度（屏高比例）。</summary>
     public void ConfigureSquare(float amplitude01, float waves, float duty, float speed01,
-        bool diagonal, float crestOffset)
+        bool diagonal, float crestOffset, float gap01)
     {
         float amp = Mathf.Clamp(amplitude01, -1f, 1f);
         _sqEnabled = Mathf.Abs(amp) > 0.0005f;
@@ -198,6 +212,7 @@ void fragment() {
         _sqSpeed = Mathf.Clamp(speed01, 0f, 5f);
         _sqDiag = diagonal;
         _sqCrest = Mathf.Clamp(crestOffset, -1f, 1f);
+        _sqGap = Mathf.Clamp(gap01, 0f, 0.1f);
         if (_ready) PushSquare();
     }
 
@@ -209,6 +224,7 @@ void fragment() {
         _mat.SetShaderParameter("u_sq_duty", _sqDuty);
         _mat.SetShaderParameter("u_sq_diag", _sqDiag ? 1f : 0f);
         _mat.SetShaderParameter("u_sq_crest", _sqCrest);
+        _mat.SetShaderParameter("u_sq_gap", _sqGap);
         _mat.SetShaderParameter("u_sq_time", _sqTime);
     }
 

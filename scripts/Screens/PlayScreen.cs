@@ -196,6 +196,7 @@ public sealed partial class PlayScreen : Screen
     private float _squareAmp;
     private float _squareWaves = 3f;
     private float _squareDuty = 0.5f;
+    private float _squareGap;             // 台阶上下过渡高度（屏高比例）
     private float _squareSpeed;
     private bool _squareDiagonal;
     private float _squareCrest;
@@ -499,6 +500,7 @@ public sealed partial class PlayScreen : Screen
             _squareAmp = Mathf.Clamp(_mods.GetInt("squarewave", "amplitude", 40) / 100f, -1f, 1f);
             _squareWaves = Mathf.Clamp(_mods.GetInt("squarewave", "waves", 3), 1, 12);
             _squareDuty = Mathf.Clamp(_mods.GetInt("squarewave", "duty", 50) / 100f, 0.1f, 0.9f);
+            _squareGap = Mathf.Clamp(_mods.GetInt("squarewave", "gap", 2) / 100f, 0f, 0.1f);
             _squareSpeed = Mathf.Clamp(_mods.GetInt("squarewave", "speed", 0) / 100f, 0f, 5f);
             _squareDiagonal = _mods.GetText("squarewave", "direction", "horizontal")
                 .Equals("diagonal", StringComparison.OrdinalIgnoreCase);
@@ -548,7 +550,7 @@ public sealed partial class PlayScreen : Screen
             if (_squareEnabled)
             {
                 _playfieldWarp.ConfigureSquare(_squareAmp, _squareWaves, _squareDuty,
-                    _squareSpeed, _squareDiagonal, _squareCrest);
+                    _squareSpeed, _squareDiagonal, _squareCrest, _squareGap);
             }
         }
         else

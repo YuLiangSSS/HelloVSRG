@@ -6,7 +6,7 @@ namespace HelloVSRG.Core;
 /// 方波（Square Wave）：纯视觉 Mod。和 <see cref="SWaveMod"/> / <see cref="ZigzagMod"/>
 /// 一样按高度做横向偏移，但波形是方波：轨道被分成一段段水平错开的直条，
 /// 相邻两段之间是竖直的突变台阶（像方波波形）。
-/// 可调方波幅度、周期数、占空比、折峰偏移与流动速度。
+/// 可调方波幅度、周期数、占空比、台阶连接（上下缝隙）、台阶偏移与流动速度。
 /// </summary>
 public sealed class SquareWaveMod : ModDef
 {
@@ -23,6 +23,8 @@ public sealed class SquareWaveMod : ModDef
         ModOption.Int("waves", "mods.squarewave.waves", 1, 12, 3, 1),
         // 占空比：高电平段占一个周期的比例
         ModOption.Int("duty", "mods.squarewave.duty", 10, 90, 50, 5),
+        // 台阶连接：上下两段之间的连接/过渡高度（0 = 硬切完全断开，越大连接越明显）
+        ModOption.Int("gap", "mods.squarewave.gap", 0, 10, 2, 1),
         // 方波方向：横向 / 斜向
         ModOption.Choice("direction", "mods.squarewave.direction", "horizontal",
             new ModOptionChoice("horizontal", "mods.squarewave.dirHorizontal"),
