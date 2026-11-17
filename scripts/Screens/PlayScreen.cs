@@ -170,6 +170,7 @@ public sealed partial class PlayScreen : Screen
     private float _windTime;
     private bool _windSwing;              // 风向来回变
     private int _windCurveMode = 2;       // 0 直线 / 1 S形 / 2 树干弧线
+    private float _windSeam;              // 轨道左右边缘过渡带宽度 0..0.1（0 = 硬边，不渐隐）
 
     // ---------- S 形扭曲 Mod ----------
     private bool _swEnabled;
@@ -473,6 +474,8 @@ public sealed partial class PlayScreen : Screen
             _windBendHud = _mods.GetBool("wind", "bendHud", true);
             _windSound = _mods.GetBool("wind", "sound", true);
             _windVolume = Mathf.Clamp(_mods.GetInt("wind", "soundVolume", 45) / 100f, 0f, 1f);
+            // 边缘过渡带：0 = 硬边（默认，杜绝扭过去时边缘渐隐）；数值越大边缘越柔
+            _windSeam = Mathf.Clamp(_mods.GetInt("wind", "seam", 0) / 100f, 0f, 0.1f);
 
             if (_mods.GetBool("wind", "bendPlayfield", true))
             {
@@ -480,7 +483,7 @@ public sealed partial class PlayScreen : Screen
                 Ui.Fill(_windField);
                 AddChild(_windField);
                 _windField.Configure(_windStrength, _windDir, _windGust,
-                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode);
+                    _area.JudgeLineY() / Mathf.Max(1f, Size.Y), _windCurveMode, _windSeam);
             }
         }
 
@@ -2228,10 +2231,18 @@ public sealed partial class PlayScreen : Screen
         {
             var rect = _area.TracksRect();
             float invW = 1f / Mathf.Max(1f, Size.X);
-            float x0 = rect.Position.X * invW;
-            float x1 = (rect.Position.X + rect.Size.X) * invW;
+            // 斜轨用顶点错切把轨道按高度横向推开，顶部会超出原始轨道矩形；
+            // 遮罩只按「斜轨位移」外扩（风力位移由 shader 内部随 off 平移遮罩一并覆盖），
+            // 采样夹在真实轨道范围内，保证像素只从轨道自身取，不拽入背景产生残影。
+            float slant = Mathf.Abs(_slantSlope) * Size.Y * 0.5f;
+            float trueX0 = rect.Position.X * invW;
+            float trueX1 = (rect.Position.X + rect.Size.X) * invW;
+            float maskX0 = Mathf.Max(0f, (rect.Position.X - slant) * invW);
+            float maskX1 = Mathf.Min(1f, (rect.Position.X + rect.Size.X + slant) * invW);
             float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
-            _windField.SetRect(x0, x1, baseY);
+            _windField.SetRect(maskX0, maskX1, baseY, _windSeam);
+            bool padTop = Mathf.Abs(_slantSlope) > 0.001f;
+            _windField.SetSampleClamp(trueX0, trueX1, padTop);
             _windField.SetDirection(dirSigned);
             _windField.Tick(delta, _windSpeed, _windGust);
         }
