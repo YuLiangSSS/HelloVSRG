@@ -139,6 +139,31 @@ public static class Settings
         Save();
     }
 
+    // ---------- Mod 菜单右侧面板 ----------
+
+    /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
+    private static bool _modPanelShowAll;
+
+    /// <summary>是否隐藏右侧面板里 Mod 名称下方的详细说明文字。</summary>
+    private static bool _modPanelHideDesc;
+
+    public static bool ModPanelShowAll => _modPanelShowAll;
+    public static bool ModPanelHideDesc => _modPanelHideDesc;
+
+    public static void SetModPanelShowAll(bool on)
+    {
+        _modPanelShowAll = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetModPanelHideDesc(bool on)
+    {
+        _modPanelHideDesc = on;
+        MarkModified();
+        Save();
+    }
+
     // ---------- 斜轨 / KPS 显示 ----------
 
     /// <summary>斜轨倾斜度：-100 ~ 100，0 = 不倾斜。作用于游玩区域的伪 3D 斜轨。</summary>
@@ -550,6 +575,9 @@ public static class Settings
         _searchDelayEnabled = (bool)config.GetValue(Section, "search_delay_enabled", true);
         _searchDelaySeconds = Math.Clamp((double)config.GetValue(Section, "search_delay_seconds", 0.25), 0, 1);
 
+        _modPanelShowAll = (bool)config.GetValue(Section, "mod_panel_show_all", false);
+        _modPanelHideDesc = (bool)config.GetValue(Section, "mod_panel_hide_desc", false);
+
         _listShowArtist = (bool)config.GetValue(Section, "list_show_artist", true);
         _listShowDuration = (bool)config.GetValue(Section, "list_show_duration", true);
         _listShowKeys = (bool)config.GetValue(Section, "list_show_keys", true);
@@ -660,6 +688,8 @@ public static class Settings
         _escQuitsOnMainMenu = true;
         _searchDelayEnabled = true;
         _searchDelaySeconds = 0.25;
+        _modPanelShowAll = false;
+        _modPanelHideDesc = false;
         _listShowArtist = true;
         _listShowDuration = true;
         _listShowKeys = true;
@@ -713,6 +743,8 @@ public static class Settings
         config.SetValue(Section, "esc_quits_main_menu", _escQuitsOnMainMenu);
         config.SetValue(Section, "search_delay_enabled", _searchDelayEnabled);
         config.SetValue(Section, "search_delay_seconds", _searchDelaySeconds);
+        config.SetValue(Section, "mod_panel_show_all", _modPanelShowAll);
+        config.SetValue(Section, "mod_panel_hide_desc", _modPanelHideDesc);
         config.SetValue(Section, "list_show_artist", _listShowArtist);
         config.SetValue(Section, "list_show_duration", _listShowDuration);
         config.SetValue(Section, "list_show_keys", _listShowKeys);

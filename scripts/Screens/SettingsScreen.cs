@@ -919,6 +919,38 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.themeNote"), 13, TextDim));
 
+        box.AddChild(Ui.Spacer(10));
+
+        // ---- Mod 菜单右侧面板 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.modMenuSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+
+        var showAllToggle = new CheckBox
+        {
+            Text = Ui.T("settings.modPanelShowAll"),
+            ButtonPressed = Settings.ModPanelShowAll,
+        };
+        showAllToggle.Toggled += on => Settings.SetModPanelShowAll(on);
+        box.AddChild(showAllToggle);
+
+        var showAllNote = Ui.MakeLabel(Ui.T("settings.modPanelShowAllNote"), 13, TextDim);
+        showAllNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(showAllNote);
+
+        box.AddChild(Ui.Spacer(4));
+
+        var hideDescToggle = new CheckBox
+        {
+            Text = Ui.T("settings.modPanelHideDesc"),
+            ButtonPressed = Settings.ModPanelHideDesc,
+        };
+        hideDescToggle.Toggled += on => Settings.SetModPanelHideDesc(on);
+        box.AddChild(hideDescToggle);
+
+        var hideDescNote = Ui.MakeLabel(Ui.T("settings.modPanelHideDescNote"), 13, TextDim);
+        hideDescNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(hideDescNote);
+
         return panel;
     }
 

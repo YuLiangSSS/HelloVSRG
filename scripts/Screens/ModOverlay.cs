@@ -51,6 +51,16 @@ public sealed partial class ModOverlay : Control
     private readonly Dictionary<ModCategory, List<ModCardView>> _cardsByCategory = new();
     private readonly Dictionary<ModCategory, Label> _sectionCountLabels = new();
 
+    /// <summary>已启用 Mod 的启用顺序，用于「显示所有 Mod」时右侧的堆叠顺序。</summary>
+    private readonly List<string> _activeOrder = new();
+
+    // 悬停提示（自定义 tooltip：鼠标停一会儿后显示完整说明）
+    private PanelContainer _tooltip = null!;
+    private Label _tooltipTitle = null!;
+    private Label _tooltipDesc = null!;
+    private Timer _tooltipTimer = null!;
+    private ModDef? _hoverDef;
+
     // 预设
     private OptionButton _presetOption = null!;
     private LineEdit _presetName = null!;
@@ -116,6 +126,8 @@ public sealed partial class ModOverlay : Control
         body.AddChild(BuildSidebar());
         body.AddChild(BuildCardsArea());
         body.AddChild(BuildDetailPanel());
+
+        BuildTooltip();           // 最后添加，保证提示绘制在最上层
     }
 
     private void BuildHeader(VBoxContainer root)
@@ -137,6 +149,7 @@ public sealed partial class ModOverlay : Control
         var reset = Ui.MakeButton(Ui.T("mods.resetAll"), () =>
         {
             _mods = new GameMods();
+            _activeOrder.Clear();
             Persist();
             RefreshCards();
             RebuildDetail();
@@ -329,6 +342,92 @@ public sealed partial class ModOverlay : Control
     }
 
     // =====================================================================
+    // 悬停提示
+    // =====================================================================
+
+    private void BuildTooltip()
+    {
+        _tooltipTimer = new Timer { OneShot = true, WaitTime = 0.5, Autostart = false };
+        _tooltipTimer.Timeout += ShowTooltip;
+        AddChild(_tooltipTimer);
+
+        _tooltip = new PanelContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 200,
+        };
+        _tooltip.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color("0e1219"), Ui.Accent with { A = 0.7f }, 1, 10, 16, 13));
+
+        var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        v.AddThemeConstantOverride("separation", 4);
+        _tooltip.AddChild(v);
+
+        _tooltipTitle = Ui.MakeLabel("", 16, Ui.Accent);
+        _tooltipTitle.MouseFilter = MouseFilterEnum.Ignore;
+        v.AddChild(_tooltipTitle);
+
+        _tooltipDesc = Ui.MakeLabel("", 13, Ui.Text);
+        _tooltipDesc.MouseFilter = MouseFilterEnum.Ignore;
+        _tooltipDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _tooltipDesc.CustomMinimumSize = new Vector2(320, 0);
+        v.AddChild(_tooltipDesc);
+
+        AddChild(_tooltip);
+    }
+
+    private void OnCardHoverEnter(ModDef def)
+    {
+        _hoverDef = def;
+        _tooltipTimer?.Start();
+    }
+
+    private void OnCardHoverExit(ModDef def)
+    {
+        if (_hoverDef == def) HideTooltip();
+    }
+
+    private void ShowTooltip()
+    {
+        if (!Visible || _hoverDef == null || _tooltip == null || !IsInstanceValid(_tooltip)) return;
+
+        var def = _hoverDef;
+        if (ModRegistry.Find(def.Id) == null) return;
+
+        _tooltipTitle.Text = Ui.T(def.NameKey);
+        _tooltipTitle.AddThemeColorOverride("font_color", CategoryAccent(def.Category));
+        _tooltipDesc.Text = Ui.T(def.DescKey);
+
+        var need = _tooltip.GetCombinedMinimumSize();
+        _tooltip.Size = need;
+
+        // 默认放在鼠标右下角；靠近屏幕边缘时翻到另一侧，最后再夹到视口内。
+        float pad = 10f;
+        Vector2 m = GetLocalMousePosition();
+        float x = m.X + 18f;
+        float y = m.Y + 22f;
+        if (x + need.X > Size.X - pad) x = m.X - 18f - need.X;
+        if (y + need.Y > Size.Y - pad) y = m.Y - 22f - need.Y;
+
+        float maxX = Math.Max(pad, Size.X - need.X - pad);
+        float maxY = Math.Max(pad, Size.Y - need.Y - pad);
+        x = Mathf.Clamp(x, pad, maxX);
+        y = Mathf.Clamp(y, pad, maxY);
+
+        _tooltip.Position = new Vector2(x, y);
+        _tooltip.Visible = true;
+        _tooltip.MoveToFront();
+    }
+
+    private void HideTooltip()
+    {
+        _hoverDef = null;
+        _tooltipTimer?.Stop();
+        if (_tooltip != null && IsInstanceValid(_tooltip)) _tooltip.Visible = false;
+    }
+
+    // =====================================================================
     // 卡片
     // =====================================================================
 
@@ -393,7 +492,6 @@ public sealed partial class ModOverlay : Control
             gear = Ui.MakeLabel("⚙", 13, Ui.TextDim);
             gear.MouseFilter = MouseFilterEnum.Ignore;
             gear.VerticalAlignment = VerticalAlignment.Center;
-            gear.TooltipText = Ui.T("mods.hasOptions");
             top.AddChild(gear);
         }
 
@@ -402,8 +500,6 @@ public sealed partial class ModOverlay : Control
         desc.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         desc.ClipText = true;
         vbox.AddChild(desc);
-
-        root.TooltipText = Ui.T(def.DescKey);
 
         var view = new ModCardView
         {
@@ -428,11 +524,13 @@ public sealed partial class ModOverlay : Control
         {
             view.Hovered = true;
             ApplyCardVisual(view);
+            OnCardHoverEnter(def);
         };
         root.MouseExited += () =>
         {
             view.Hovered = false;
             ApplyCardVisual(view);
+            OnCardHoverExit(def);
         };
 
         return view;
@@ -463,6 +561,7 @@ public sealed partial class ModOverlay : Control
 
     private void OnCardClicked(ModDef def)
     {
+        HideTooltip();
         _selectedId = def.Id;
         SetModActive(def, !_mods.IsActive(def.Id));
     }
@@ -477,7 +576,15 @@ public sealed partial class ModOverlay : Control
         }
 
         _mods.SetActive(def.Id, on);
-        if (on) DisableIncompatible(def);
+        if (on)
+        {
+            if (!_activeOrder.Contains(def.Id)) _activeOrder.Add(def.Id);
+            DisableIncompatible(def);
+        }
+        else
+        {
+            _activeOrder.Remove(def.Id);
+        }
         Persist();
         RefreshCards();
         RebuildDetail();
@@ -551,6 +658,8 @@ public sealed partial class ModOverlay : Control
     /// <summary>把卡片从旧父节点摘下（保留实例），再清空分区容器，避免重建时释放卡片。</summary>
     private void DetachCardsAndClearSections()
     {
+        HideTooltip();
+
         foreach (var v in _cards)
         {
             if (v.Root.GetParent() is { } parent)
@@ -648,6 +757,8 @@ public sealed partial class ModOverlay : Control
         if (_searchEdit != null) _searchEdit.Text = "";
 
         Visible = true;
+        RebuildActiveOrderFromMods();
+        HideTooltip();
         RebuildPresetOption();
         RebuildSections();
         RefreshCards();
@@ -659,6 +770,7 @@ public sealed partial class ModOverlay : Control
 
     public void Close()
     {
+        HideTooltip();
         Visible = false;
         Changed?.Invoke(_mods.Clone());
     }
@@ -701,6 +813,7 @@ public sealed partial class ModOverlay : Control
         var loaded = GameMods.FromStorage(preset.Label);
         loaded.Autoplay = false;
         _mods = loaded;
+        RebuildActiveOrderFromMods();
 
         _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? _selectedId;
         Persist();
@@ -749,36 +862,129 @@ public sealed partial class ModOverlay : Control
         if (_detailBox == null) return;
         foreach (var child in _detailBox.GetChildren()) { _detailBox.RemoveChild(child); child.QueueFree(); }
 
-        var def = ModRegistry.Find(_selectedId);
-        if (def == null)
+        bool showAll = Settings.ModPanelShowAll;
+        bool hideDesc = Settings.ModPanelHideDesc;
+
+        // ---- 单 Mod 模式：只显示当前选中的 Mod ----
+        if (!showAll)
         {
-            _detailTitle.Text = Ui.T("mods.noSelection");
-            _detailDesc.Text = Ui.T("mods.selectHint");
+            var def = ModRegistry.Find(_selectedId);
+            if (def == null)
+            {
+                _detailTitle.Text = Ui.T("mods.noSelection");
+                _detailTitle.AddThemeColorOverride("font_color", Ui.Accent);
+                _detailDesc.Text = Ui.T("mods.selectHint");
+                _detailDesc.Visible = true;
+                return;
+            }
+
+            _detailTitle.Text = Ui.T(def.NameKey);
+            _detailTitle.AddThemeColorOverride("font_color", CategoryAccent(def.Category));
+            _detailDesc.Text = Ui.T(def.DescKey);
+            _detailDesc.Visible = !hideDesc;
+
+            _detailBox.AddChild(ToggleRow("mods.enable", _mods.IsActive(def.Id), on => SetModActive(def, on)));
+            AddIncompatibleNote(def);
+            foreach (var opt in def.Options)
+                _detailBox.AddChild(BuildOptionRow(def, opt));
+            if (def.Options.Count == 0)
+                _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.noOptions"), 13, Ui.TextDim));
             return;
         }
 
-        _detailTitle.Text = Ui.T(def.NameKey);
-        _detailDesc.Text = Ui.T(def.DescKey);
+        // ---- 显示所有 Mod 模式：按启用顺序堆叠每个 Mod 的一组参数 ----
+        _detailTitle.Text = Ui.T("mods.detailTitle");
+        _detailTitle.AddThemeColorOverride("font_color", Ui.Accent);
+        _detailDesc.Visible = false;
 
-        _detailBox.AddChild(ToggleRow("mods.enable", _mods.IsActive(def.Id), on => SetModActive(def, on)));
-
-        if (def.Incompatible.Length > 0)
+        var defs = BuildDetailDefs();
+        if (defs.Count == 0)
         {
-            var others = def.Incompatible.Where(x => !string.Equals(x, def.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (others.Length > 0)
-            {
-                var note = Ui.MakeLabel(Ui.T("mods.incompatibleWith",
-                    string.Join(" / ", others.Select(ModRegistry.NameOf))), 13, Ui.Danger);
-                note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                _detailBox.AddChild(note);
-            }
+            _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.selectHint"), 13, Ui.TextDim));
+            return;
         }
 
-        foreach (var opt in def.Options)
-            _detailBox.AddChild(BuildOptionRow(def, opt));
+        bool first = true;
+        foreach (var def in defs)
+        {
+            if (!first) _detailBox.AddChild(MakeDivider());
+            first = false;
 
-        if (def.Options.Count == 0)
-            _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.noOptions"), 13, Ui.TextDim));
+            var header = new HBoxContainer();
+            header.AddThemeConstantOverride("separation", 8);
+            var name = Ui.MakeLabel(Ui.T(def.NameKey), 17, CategoryAccent(def.Category));
+            name.VerticalAlignment = VerticalAlignment.Center;
+            header.AddChild(name);
+            header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            _detailBox.AddChild(header);
+
+            if (!hideDesc)
+            {
+                var d = Ui.MakeLabel(Ui.T(def.DescKey), 12, Ui.TextDim);
+                d.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _detailBox.AddChild(d);
+            }
+
+            _detailBox.AddChild(ToggleRow("mods.enable", _mods.IsActive(def.Id), on => SetModActive(def, on)));
+            AddIncompatibleNote(def);
+            foreach (var opt in def.Options)
+                _detailBox.AddChild(BuildOptionRow(def, opt));
+            if (def.Options.Count == 0)
+                _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.noOptions"), 12, Ui.TextDim));
+        }
+    }
+
+    /// <summary>「显示所有 Mod」模式下右侧渲染的 Mod：已启用的（按启用顺序）+ 当前选中但未启用的。</summary>
+    private List<ModDef> BuildDetailDefs()
+    {
+        var list = new List<ModDef>();
+
+        foreach (var id in _activeOrder)
+        {
+            var d = ModRegistry.Find(id);
+            if (d != null && _mods.IsActive(id) && !list.Contains(d)) list.Add(d);
+        }
+        foreach (var id in _mods.ActiveIds)
+        {
+            var d = ModRegistry.Find(id);
+            if (d != null && _mods.IsActive(id) && !list.Contains(d)) list.Add(d);
+        }
+
+        var sel = ModRegistry.Find(_selectedId);
+        if (sel != null && !list.Contains(sel)) list.Add(sel);
+        return list;
+    }
+
+    private void AddIncompatibleNote(ModDef def)
+    {
+        if (def.Incompatible.Length == 0) return;
+        var others = def.Incompatible.Where(x => !string.Equals(x, def.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (others.Length == 0) return;
+
+        var note = Ui.MakeLabel(Ui.T("mods.incompatibleWith",
+            string.Join(" / ", others.Select(ModRegistry.NameOf))), 13, Ui.Danger);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _detailBox.AddChild(note);
+    }
+
+    private static Control MakeDivider()
+    {
+        var wrap = new VBoxContainer();
+        wrap.AddThemeConstantOverride("separation", 2);
+        wrap.AddChild(new ColorRect
+        {
+            Color = new Color(1, 1, 1, 0.08f),
+            CustomMinimumSize = new Vector2(0, 1),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        });
+        return wrap;
+    }
+
+    private void RebuildActiveOrderFromMods()
+    {
+        _activeOrder.Clear();
+        foreach (var d in ModRegistry.All)
+            if (_mods.IsActive(d.Id)) _activeOrder.Add(d.Id);
     }
 
     private Control BuildOptionRow(ModDef def, ModOption opt)
@@ -952,7 +1158,10 @@ public sealed partial class ModOverlay : Control
             if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
             if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
                 def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
+            {
                 _mods.SetActive(other.Id, false);
+                _activeOrder.Remove(other.Id);
+            }
         }
     }
 
