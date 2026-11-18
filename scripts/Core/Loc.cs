@@ -1429,6 +1429,12 @@ public static class Loc
         ["listen.play"] = ("播放", "Play"),
         ["listen.pause"] = ("暂停", "Pause"),
         ["listen.shuffle"] = ("随机", "Shuffle"),
+        ["listen.mode"] = ("切歌：{0}", "Mode: {0}"),
+        ["listen.modeShuffle"] = ("随机", "Shuffle"),
+        ["listen.modeLoop"] = ("循环", "Loop"),
+        ["listen.modeOne"] = ("单曲循环", "Repeat One"),
+        ["listen.modeTip"] = ("点击切换切歌方式：随机 / 循环 / 单曲循环",
+            "Click to cycle play mode: Shuffle / Loop / Repeat One"),
         ["listen.volume"] = ("音量", "Volume"),
         ["listen.empty"] = ("曲库为空，请先导入谱面", "Library is empty — import charts first"),
     };

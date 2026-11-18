@@ -25,6 +25,7 @@ public sealed partial class ListeningScreen : Screen
     private ValueSlider _progress = null!;
     private Button _playBtn = null!;
     private Button _styleBtn = null!;
+    private Button _modeBtn = null!;
     private bool _dragging;
     private string _lastFolder = "";
 
@@ -135,9 +136,10 @@ public sealed partial class ListeningScreen : Screen
 
         ctrl.AddChild(Ui.HSpacer(16));
 
-        var shuffle = Ui.MakeButton(Ui.T("listen.shuffle"), () => { Music?.PlayRandom(fromStart: true); UpdateSongInfo(); }, 15);
-        shuffle.CustomMinimumSize = new Vector2(0, 46);
-        ctrl.AddChild(shuffle);
+        _modeBtn = Ui.MakeButton("", CyclePlayMode, 15);
+        _modeBtn.CustomMinimumSize = new Vector2(0, 46);
+        ctrl.AddChild(_modeBtn);
+        UpdateModeButton();
 
         _styleBtn = Ui.MakeButton(Ui.T("listen.style", StyleName(_visual.Style)), CycleStyle, 15);
         _styleBtn.CustomMinimumSize = new Vector2(0, 46);
@@ -203,6 +205,37 @@ public sealed partial class ListeningScreen : Screen
         _visual.Style = (VisualizerStyle)(((int)_visual.Style + 1) % 4);
         if (_styleBtn != null) _styleBtn.Text = Ui.T("listen.style", StyleName(_visual.Style));
     }
+
+    /// <summary>切歌方式的循环顺序：随机 → 循环 → 单曲循环 → 随机。</summary>
+    private static readonly Settings.PlayEndMode[] PlayModes =
+    {
+        Settings.PlayEndMode.Shuffle,
+        Settings.PlayEndMode.Sequential,
+        Settings.PlayEndMode.LoopOne,
+    };
+
+    /// <summary>点击切歌方式按钮：按「随机 → 循环 → 单曲循环」轮换，并记忆到设置。</summary>
+    private void CyclePlayMode()
+    {
+        int i = Array.IndexOf(PlayModes, Settings.PlayEnd);
+        var next = PlayModes[(i + 1 + PlayModes.Length) % PlayModes.Length];
+        Settings.SetPlayEnd(next);
+        UpdateModeButton();
+    }
+
+    private void UpdateModeButton()
+    {
+        if (_modeBtn == null) return;
+        _modeBtn.Text = Ui.T("listen.mode", PlayModeName(Settings.PlayEnd));
+        _modeBtn.TooltipText = Ui.T("listen.modeTip");
+    }
+
+    private static string PlayModeName(Settings.PlayEndMode mode) => mode switch
+    {
+        Settings.PlayEndMode.LoopOne => Ui.T("listen.modeOne"),
+        Settings.PlayEndMode.Sequential => Ui.T("listen.modeLoop"),
+        _ => Ui.T("listen.modeShuffle"),
+    };
 
     private static string StyleName(VisualizerStyle s) => s switch
     {
