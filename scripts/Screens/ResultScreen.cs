@@ -254,6 +254,9 @@ public sealed partial class ResultScreen : Screen
         // ---- 判定分布 ----
         root.AddChild(BuildJudgeBars());
 
+        // ---- 技巧分析雷达 ----
+        root.AddChild(BuildSkillsetRow());
+
         // ---- 按钮 ----
         var buttons = new HBoxContainer();
         buttons.AddThemeConstantOverride("separation", 12);
@@ -272,6 +275,55 @@ public sealed partial class ResultScreen : Screen
         var hint = Ui.MakeLabel(Ui.T("result.kbHint"), 13, Ui.TextDim);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(hint);
+    }
+
+    /// <summary>结算页的技巧分析：RC / LN 两个小雷达 + Rating。</summary>
+    private Control BuildSkillsetRow()
+    {
+        var mods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
+        var skills = ChartSkillset.Compute(_chart, mods);
+
+        var wrap = new VBoxContainer();
+        wrap.AddThemeConstantOverride("separation", 4);
+
+        var head = Ui.MakeLabel($"{Ui.T("analysis.title")}   ·   {Ui.T("analysis.rating")} {(skills.Valid ? skills.Rating : 0):0.00}", 16, Ui.Accent);
+        head.HorizontalAlignment = HorizontalAlignment.Center;
+        wrap.AddChild(head);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        wrap.AddChild(row);
+
+        row.AddChild(MakeMiniRadar(Ui.T("analysis.rc"), skills.Rc, ChartSkillset.RcAxisKeys, new Color("ff9f6b")));
+        row.AddChild(MakeMiniRadar(Ui.T("analysis.ln"), skills.Ln, ChartSkillset.LnAxisKeys, new Color("6fb2ff")));
+        return wrap;
+    }
+
+    private Control MakeMiniRadar(string title, double[] values, string[] axisKeys, Color color)
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 10, 10);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+
+        var vb = new VBoxContainer();
+        vb.AddThemeConstantOverride("separation", 0);
+        card.AddChild(vb);
+
+        var t = Ui.MakeLabel(title, 14, color);
+        t.HorizontalAlignment = HorizontalAlignment.Center;
+        vb.AddChild(t);
+
+        var radar = new RadarChart
+        {
+            Accent = color,
+            CustomMinimumSize = new Vector2(300, 220),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        var labels = new string[axisKeys.Length];
+        for (int i = 0; i < axisKeys.Length; i++) labels[i] = Ui.T(axisKeys[i]);
+        radar.SetData(labels, values, Math.Max(10.0, Settings.AnalysisRadarMax));
+        vb.AddChild(radar);
+        return card;
     }
 
     /// <summary>两种图表并排。</summary>
