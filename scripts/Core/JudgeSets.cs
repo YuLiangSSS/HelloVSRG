@@ -239,7 +239,7 @@ public static class JudgeSets
                     MaxScorePerNote = sm.MaxScorePerNote,
                     HoldMechanics = new HoldMechanics
                     {
-                        Kind = sm.HoldMechanic is 0 or 1
+                        Kind = sm.HoldMechanic is >= 0 and <= 4
                             ? (HoldMechanicKind)sm.HoldMechanic
                             : HoldMechanicKind.Combined,
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),

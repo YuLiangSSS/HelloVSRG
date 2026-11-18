@@ -53,10 +53,17 @@ public static class ScoreRecalc
         if (!v.Hold)
             return set.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
 
-        // 长条：头尾分开的尾巴判定 vs 头尾结合合成
+        // 长条：
         var mech = set.HoldMechanics;
-        if (mech != null && mech.Kind == HoldMechanicKind.Separate && v.SeparateTail)
-            return JudgeTailV2(set, mech, v.Tail);
+        var kind = mech?.Kind ?? HoldMechanicKind.Combined;
+
+        // 只判面头的机制：准确率只看面头（面尾/面身不参与准确率）
+        if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
+            return set.Judge(v.Head);
+
+        // 头尾分开的尾巴判定 vs 头尾结合合成
+        if (kind == HoldMechanicKind.Separate && v.SeparateTail)
+            return JudgeTailV2(set, mech!, v.Tail);
 
         return JudgeHold(set, v.Head, v.Tail, v.Dropped, v.Overheld);
     }
@@ -113,6 +120,44 @@ public static class ScoreRecalc
         return set.WorstIndex;
     }
 
+    public const int ComboBreak = -1;
+    public const int ComboNone = 0;
+    public const int ComboIncrement = 1;
+
+    /// <summary>
+    /// 一个音符对「连击」的贡献。与准确率解耦：
+    /// - 普通单击 / 大多数长条机制：命中档断连则清零，否则 +1；
+    /// - <see cref="HoldMechanicKind.HeadOnly"/>：面身面尾无判定，只按面头；
+    /// - <see cref="HoldMechanicKind.NoTailCombo"/>：完整按住 +1，中途松手断连；
+    /// - <see cref="HoldMechanicKind.BodyNoCombo"/>：面身不加连击（成功按住连击不变），中途松手断连。
+    /// </summary>
+    public static int ComboDelta(JudgeSet set, NoteVerdict v, int judge)
+    {
+        if (set == null) return ComboIncrement;
+
+        bool headBreak = set.BreaksCombo(judge);
+
+        if (!v.Hold)
+            return headBreak ? ComboBreak : ComboIncrement;
+
+        var kind = set.HoldMechanics?.Kind ?? HoldMechanicKind.Combined;
+        switch (kind)
+        {
+            case HoldMechanicKind.HeadOnly:
+                return headBreak ? ComboBreak : ComboIncrement;
+
+            case HoldMechanicKind.NoTailCombo:
+                return (headBreak || v.Dropped) ? ComboBreak : ComboIncrement;
+
+            case HoldMechanicKind.BodyNoCombo:
+                if (headBreak || v.Dropped) return ComboBreak;
+                return ComboNone;
+
+            default:
+                return headBreak ? ComboBreak : ComboIncrement;
+        }
+    }
+
     /// <summary>
     /// 把一组逐音符判定原料聚合成分数 / 准确率 / 最大连击 / 各档计数。
     /// <paramref name="sameSet"/> 为真时直接复用每条原料记录的原档位（保证原集换算无偏差）。
@@ -143,8 +188,11 @@ public static class ScoreRecalc
             counts[judge]++;
 
             var w = set.Windows[judge];
-            if (set.BreaksCombo(judge)) combo = 0;
-            else combo++;
+
+            int cd = ComboDelta(set, v, judge);
+            if (cd < 0) combo = 0;
+            else if (cd > 0) combo++;
+            // cd == 0：连击保持不变（面身不计连击的机制）
             if (combo > maxCombo) maxCombo = combo;
 
             score += (int)Math.Round(w.Weight * set.MaxScorePerNote);

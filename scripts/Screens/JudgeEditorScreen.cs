@@ -375,13 +375,18 @@ public sealed partial class JudgeEditorScreen : Screen
         kindRow.AddChild(kindLabel);
 
         var kindOption = Ui.MakeOption(15);
-        kindOption.CustomMinimumSize = new Vector2(280, 36);
-        Ui.FillOption(kindOption, Ui.T("hold.combined"), Ui.T("hold.separate"));
+        kindOption.CustomMinimumSize = new Vector2(340, 36);
+        Ui.FillOption(kindOption,
+            Ui.T("hold.combined"),
+            Ui.T("hold.separate"),
+            Ui.T("hold.noTailCombo"),
+            Ui.T("hold.bodyNoCombo"),
+            Ui.T("hold.headOnly"));
         kindOption.Selected = (int)mech.Kind;
         kindOption.Disabled = !editable;
         kindOption.ItemSelected += index =>
         {
-            mech.Kind = index == 1 ? HoldMechanicKind.Separate : HoldMechanicKind.Combined;
+            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 4);
             JudgeSets.Save();
             RebuildDetail();   // 切换机制后说明文字要变
         };
@@ -389,15 +394,18 @@ public sealed partial class JudgeEditorScreen : Screen
         kindRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(kindRow);
 
-        // 面尾乘数（两种机制都用得上）
-        box.AddChild(MakeMechanicSlider(Ui.T("hold.tailMultiplier"), 0.5, 4.0, 0.05,
-            mech.TailWindowMultiplier, editable,
-            v =>
-            {
-                mech.TailWindowMultiplier = v;
-                JudgeSets.Save();
-                UpdateExplain(set, v, null);
-            }));
+        // 面尾乘数（头尾结合 / 头尾分开用得上；只判面头类机制与它无关）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate)
+        {
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.tailMultiplier"), 0.5, 4.0, 0.05,
+                mech.TailWindowMultiplier, editable,
+                v =>
+                {
+                    mech.TailWindowMultiplier = v;
+                    JudgeSets.Save();
+                    UpdateExplain(set, v, null);
+                }));
+        }
 
         // 头尾分开专属：不松阈值 / 补按档位 / 补按窗口
         if (mech.Kind == HoldMechanicKind.Separate)
@@ -458,6 +466,15 @@ public sealed partial class JudgeEditorScreen : Screen
                 tierName,
                 $"{bestWindow:0.#}");
         }
+
+        if (m.Kind == HoldMechanicKind.NoTailCombo)
+            return Ui.T("hold.explainNoTailCombo", $"{bestWindow:0.#}");
+
+        if (m.Kind == HoldMechanicKind.BodyNoCombo)
+            return Ui.T("hold.explainBodyNoCombo", $"{bestWindow:0.#}");
+
+        if (m.Kind == HoldMechanicKind.HeadOnly)
+            return Ui.T("hold.explainHeadOnly", $"{bestWindow:0.#}");
 
         return Ui.T("hold.explainSeparate",
             $"{m.TailWindowMultiplier:0.00}",

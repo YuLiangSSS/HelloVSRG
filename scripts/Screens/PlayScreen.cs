@@ -1781,6 +1781,14 @@ public sealed partial class PlayScreen : Screen
         return _judgeSet.WorstIndex;
     }
 
+    /// <summary>是否属于「只判面头」一类的机制（面身 / 面尾不参与准确率）。</summary>
+    private static bool IsHeadOnlyFamily(HoldMechanicKind kind)
+        => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
+
+    /// <summary>判定「中途松手」的容差：松手点距长条末端在此范围内视为按完。</summary>
+    private double HoldReleaseTolerance()
+        => _judgeSet.Windows.Count > 0 ? Math.Max(20.0, _judgeSet.Windows[0].Late) : 30.0;
+
     /// <summary>按住超过长条末端仍在按住时，标记为按过头。</summary>
     private void UpdateNotes(double delta)
     {
@@ -1800,6 +1808,42 @@ public sealed partial class PlayScreen : Screen
             // 已按住的长条
             if (note.Hit && note.Holding && !note.HoldDone)
             {
+                // ---- 只判面头类机制：面身 / 面尾不参与准确率，只有「中途松手」才断连 ----
+                if (IsHeadOnlyFamily(_mechanics.Kind))
+                {
+                    double tol = HoldReleaseTolerance();
+                    bool resolved = false;
+
+                    if (_songTime > note.Data.EndTime)
+                    {
+                        // 已到 / 过尾部：视为按完（松手更晚也无所谓）
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        resolved = true;
+                    }
+                    else if (!held && _songTime < note.Data.EndTime - tol)
+                    {
+                        // 明显提前松手：中途断开
+                        note.Dropped = true;
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        resolved = true;
+                    }
+                    else if (!held)
+                    {
+                        // 在末端容差内松手：视为按完
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        resolved = true;
+                    }
+
+                    if (resolved)
+                    {
+                        note.HoldDone = true;
+                        // 准确率只取面头档位（PendingJudge）；连击按机制在 AddJudgement 里处理
+                        AddJudgement(note.PendingJudge, note);
+                        _visual.RemoveAt(i);
+                        continue;
+                    }
+                }
+
                 // ---- V2 机制：按住不松 -> 超过阈值判 Miss ----
                 if (_mechanics.Kind == HoldMechanicKind.Separate && _mechanics.OverholdMissMs > 0
                     && _songTime > note.Data.EndTime + _mechanics.OverholdMissMs)
@@ -1912,7 +1956,13 @@ public sealed partial class PlayScreen : Screen
                 }
                 else
                 {
-                    if (_songTime > note.Data.EndTime + 300) _visual.RemoveAt(i);
+                    if (_songTime > note.Data.EndTime + 300)
+                    {
+                        // 兜底：只判面头机制的漏网音符补一条面头判定，避免漏判
+                        if (IsHeadOnlyFamily(_mechanics.Kind) && note.Hit && !note.HoldDone)
+                            AddJudgement(note.PendingJudge, note);
+                        _visual.RemoveAt(i);
+                    }
                 }
             }
             else if (note.Hit || note.Missed)
@@ -2022,8 +2072,14 @@ public sealed partial class PlayScreen : Screen
 
         var window = _judgeSet.Windows[judge];
 
-        if (_judgeSet.BreaksCombo(judge)) _combo = 0;
-        else _combo++;
+        // 连击与准确率解耦：不同长条机制对连击的贡献不同（如面身不计连击 / 只断连）
+        var verdict = source != null ? MakeVerdict(source, judge) : null;
+        int comboDelta = verdict != null
+            ? ScoreRecalc.ComboDelta(_judgeSet, verdict, judge)
+            : (_judgeSet.BreaksCombo(judge) ? ScoreRecalc.ComboBreak : ScoreRecalc.ComboIncrement);
+        if (comboDelta < 0) _combo = 0;
+        else if (comboDelta > 0) _combo++;
+        // comboDelta == 0：连击保持不变（面身不计连击）
 
         _score += (int)Math.Round(window.Weight * _judgeSet.MaxScorePerNote);
         _accuracySum += window.Weight;
@@ -2050,25 +2106,22 @@ public sealed partial class PlayScreen : Screen
             RecordHitError(off, judge);
         }
 
-        if (source != null) CaptureVerdict(source, judge);
+        if (verdict != null) _verdicts.Add(verdict);
     }
 
-    /// <summary>采集一条逐音符判定原料，供结算界面 / 全局判定切换重新换算成绩。</summary>
-    private void CaptureVerdict(RuntimeNote note, int judge)
+    /// <summary>由运行时音符 + 最终档位构造一条逐音符判定原料。</summary>
+    private NoteVerdict MakeVerdict(RuntimeNote note, int judge) => new()
     {
-        _verdicts.Add(new NoteVerdict
-        {
-            Hold = note.Data.IsHold,
-            Hit = note.Hit,
-            Head = note.HeadDelta,
-            Tail = note.ReleaseDelta,
-            Dropped = note.Dropped,
-            Overheld = note.Overheld,
-            SeparateTail = note.Data.IsHold
-                && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
-            Judge = judge,
-        });
-    }
+        Hold = note.Data.IsHold,
+        Hit = note.Hit,
+        Head = note.HeadDelta,
+        Tail = note.ReleaseDelta,
+        Dropped = note.Dropped,
+        Overheld = note.Overheld,
+        SeparateTail = note.Data.IsHold
+            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
+        Judge = judge,
+    };
 
     /// <summary>记录一次命中的时间误差，供覆盖层的散点条使用。</summary>
     private void RecordHitError(double offset, int judge)
