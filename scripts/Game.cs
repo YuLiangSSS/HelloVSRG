@@ -258,6 +258,9 @@ public sealed partial class Game : Control
     public void ShowSettings(Action? onBack = null)
         => Swap(new SettingsScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
+    /// <summary>重建设置主题（字体/配色变化后应用到整棵树）。</summary>
+    public void ApplyTheme() => Theme = Ui.BuildTheme();
+
     /// <summary>弹出右上角通知。</summary>
     public void Notify(string message, string kind = "info", double life = 4.0)
         => _notifications?.Notify(message, kind, life);

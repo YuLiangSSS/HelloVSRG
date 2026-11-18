@@ -436,6 +436,25 @@ public static class Settings
         Save();
     }
 
+    // ---------- 界面字体 ----------
+
+    public enum UiFontKind
+    {
+        Default = 0,
+        Inter = 1,
+    }
+
+    private static UiFontKind _uiFont = UiFontKind.Default;
+
+    public static UiFontKind UiFont => _uiFont;
+
+    public static void SetUiFont(UiFontKind kind)
+    {
+        _uiFont = kind is UiFontKind.Default or UiFontKind.Inter ? kind : UiFontKind.Default;
+        MarkModified();
+        Save();
+    }
+
     // ---------- 跳段（前奏 / 休息段） ----------
 
     /// <summary>休息段判定阈值（秒）：相邻音符间隔超过它就算一段休息。</summary>
@@ -734,6 +753,8 @@ public static class Settings
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
+        int uiFont = (int)config.GetValue(Section, "ui_font", 0);
+        _uiFont = uiFont is >= 0 and <= 1 ? (UiFontKind)uiFont : UiFontKind.Default;
         _themeAccent = (string)config.GetValue(Section, "theme_accent", "4fd6ff");
         if (_themeAccent.Length != 6) _themeAccent = "4fd6ff";
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
@@ -860,6 +881,7 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
+        _uiFont = UiFontKind.Default;
         _themeAccent = "4fd6ff";
         _pacemaker = true;
         _diffOdSource = DiffOdSource.Chart;
@@ -927,6 +949,7 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
+        config.SetValue(Section, "ui_font", (int)_uiFont);
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "diff_od_source", (int)_diffOdSource);

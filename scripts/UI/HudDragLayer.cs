@@ -340,6 +340,13 @@ public sealed partial class HudDragLayer : Control
                 cfg.ImageY = start.ImageY + (float)(delta.Y / scale);
                 break;
             }
+
+            case HudLayout.Element.FastSlow:
+            {
+                cfg.FastSlowX = start.FastSlowX + (float)(delta.X / scaleX);
+                cfg.FastSlowY = start.FastSlowY + (float)(delta.Y / scale);
+                break;
+            }
         }
 
         // 吸附
@@ -350,7 +357,7 @@ public sealed partial class HudDragLayer : Control
     private void ApplySnap(HudConfig cfg, float scale, float scaleX)
     {
         // KPS / 文本 / 图片支持自由摆放，不参与吸附
-        if (_selected is HudLayout.Element.Kps or HudLayout.Element.Text or HudLayout.Element.Image) return;
+        if (_selected is HudLayout.Element.Kps or HudLayout.Element.Text or HudLayout.Element.Image or HudLayout.Element.FastSlow) return;
 
         var rect = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
 
@@ -446,6 +453,9 @@ public sealed partial class HudDragLayer : Control
             case HudLayout.Element.ProgressBar:
                 // 进度条水平居中，不响应水平位移
                 break;
+            case HudLayout.Element.FastSlow:
+                cfg.FastSlowX += deltaX / scaleX;
+                break;
         }
     }
 
@@ -471,6 +481,9 @@ public sealed partial class HudDragLayer : Control
             case HudLayout.Element.Score:
             case HudLayout.Element.Accuracy:
                 cfg.ScorePos += deltaY / scale;
+                break;
+            case HudLayout.Element.FastSlow:
+                cfg.FastSlowY += deltaY / scale;
                 break;
         }
     }

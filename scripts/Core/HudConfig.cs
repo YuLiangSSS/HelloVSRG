@@ -49,6 +49,47 @@ public sealed class HudConfig
     /// <summary>进度条样式：0=密度波形 1=霓虹渐变 2=分段 3=密度柱状。</summary>
     public int ProgressBarStyle { get; set; } = 0;
 
+    // ---------- 快/慢显示（YuHUDFastSlowDisplay） ----------
+
+    public bool ShowFastSlow { get; set; } = true;
+
+    /// <summary>中心 X 相对轨道中心的偏移（基准 1600 宽）。</summary>
+    public float FastSlowX { get; set; } = 0;
+
+    /// <summary>纵向位置（基准 900 高，距顶部）。</summary>
+    public float FastSlowY { get; set; } = 360;
+
+    public float FastSlowFontSize { get; set; } = 25;
+
+    /// <summary>Fast / Slow 相对中心的间隙（像素）。</summary>
+    public float FastSlowGap { get; set; } = 50;
+
+    /// <summary>淡出时长（毫秒）。</summary>
+    public float FastSlowFade { get; set; } = 430;
+
+    /// <summary>true=垂直布局，false=水平布局。</summary>
+    public bool FastSlowVertical { get; set; } = false;
+
+    public string FastSlowFastText { get; set; } = "Fast";
+    public string FastSlowSlowText { get; set; } = "Slow";
+    public string FastSlowFastColor { get; set; } = "#97A5FF";
+    public string FastSlowSlowColor { get; set; } = "#D1FF74";
+
+    /// <summary>一次只显示一个文本。</summary>
+    public bool FastSlowOnlyOne { get; set; } = false;
+
+    /// <summary>未击打的 Miss 也显示快/慢（按偏晚处理）。</summary>
+    public bool FastSlowShowMiss { get; set; } = false;
+
+    /// <summary>列选择：0=按上下界 1=左半 2=右半 3=中间。</summary>
+    public int FastSlowColumnMode { get; set; } = 0;
+
+    public int FastSlowLower { get; set; } = 1;
+    public int FastSlowUpper { get; set; } = 18;
+
+    /// <summary>字体：0=默认 1=Inter。</summary>
+    public int FastSlowFont { get; set; } = 0;
+
     // ---------- 计数条 ----------
 
     /// <summary>计数条宽度（像素，基准 900p，会随分辨率缩放）。</summary>

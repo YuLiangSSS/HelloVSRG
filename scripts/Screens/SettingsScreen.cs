@@ -1130,6 +1130,19 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.uiScaleNote"), 13, TextDim));
 
+        // 界面字体（默认 / Inter）
+        var fontOption = Ui.MakeOption();
+        Ui.FillOption(fontOption, Ui.T("settings.fontDefault"), Ui.T("settings.fontInter"));
+        fontOption.Selected = Settings.UiFont == Settings.UiFontKind.Inter ? 1 : 0;
+        fontOption.ItemSelected += index =>
+        {
+            Settings.SetUiFont(index == 1 ? Settings.UiFontKind.Inter : Settings.UiFontKind.Default);
+            Game.Instance?.ApplyTheme();
+            Game.Instance?.ShowSettings(OnBack);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.font"), fontOption));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.fontNote"), 13, TextDim, true));
+
         box.AddChild(Ui.Spacer(10));
 
         // ---- 主题色 ----

@@ -64,6 +64,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Score,
         HudLayout.Element.Accuracy,
         HudLayout.Element.ProgressBar,
+        HudLayout.Element.FastSlow,
         HudLayout.Element.Kps,
         HudLayout.Element.Text,
         HudLayout.Element.Image,
@@ -198,6 +199,7 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.Score => Ui.T("hud.elScore"),
         HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
         HudLayout.Element.ProgressBar => Ui.T("hud.elProgress"),
+        HudLayout.Element.FastSlow => Ui.T("hud.elFastSlow"),
         HudLayout.Element.Kps => Ui.T("hud.elKps"),
         HudLayout.Element.Text => Ui.T("hud.elText"),
         HudLayout.Element.Image => Ui.T("hud.elImage"),
@@ -347,6 +349,43 @@ public sealed partial class HudEditorScreen : Screen
                 _propBox.AddChild(styleRow);
                 break;
 
+            case HudLayout.Element.FastSlow:
+            {
+                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowFastSlow,
+                    v => { _config.ShowFastSlow = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fontSize"), 8, 100,
+                    _config.FastSlowFontSize, v => { _config.FastSlowFontSize = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fastSlowGap"), 0, 200,
+                    _config.FastSlowGap, v => { _config.FastSlowGap = (float)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fastSlowFade"), 0, 2000,
+                    _config.FastSlowFade, v => { _config.FastSlowFade = (float)v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowVertical"), _config.FastSlowVertical,
+                    v => { _config.FastSlowVertical = v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowOnlyOne"), _config.FastSlowOnlyOne,
+                    v => { _config.FastSlowOnlyOne = v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowShowMiss"), _config.FastSlowShowMiss,
+                    v => { _config.FastSlowShowMiss = v; Apply(); }));
+                _propBox.AddChild(TextRow(Ui.T("hud.fastSlowFastText"), _config.FastSlowFastText,
+                    v => { _config.FastSlowFastText = v; Apply(); }));
+                _propBox.AddChild(TextRow(Ui.T("hud.fastSlowSlowText"), _config.FastSlowSlowText,
+                    v => { _config.FastSlowSlowText = v; Apply(); }));
+                _propBox.AddChild(ColorRow(Ui.T("hud.fastSlowFastColor"), _config.FastSlowFastColor,
+                    v => { _config.FastSlowFastColor = v; Apply(); }));
+                _propBox.AddChild(ColorRow(Ui.T("hud.fastSlowSlowColor"), _config.FastSlowSlowColor,
+                    v => { _config.FastSlowSlowColor = v; Apply(); }));
+                _propBox.AddChild(OptionRow(Ui.T("hud.fastSlowColumn"),
+                    new[] { Ui.T("hud.colNone"), Ui.T("hud.colLeft"), Ui.T("hud.colRight"), Ui.T("hud.colMiddle") },
+                    _config.FastSlowColumnMode, i => { _config.FastSlowColumnMode = i; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.colLower"), 1, 18,
+                    _config.FastSlowLower, v => { _config.FastSlowLower = (int)v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.colUpper"), 1, 18,
+                    _config.FastSlowUpper, v => { _config.FastSlowUpper = (int)v; Apply(); }));
+                _propBox.AddChild(OptionRow(Ui.T("hud.font"),
+                    new[] { Ui.T("hud.fontDefault"), Ui.T("hud.fontInter") },
+                    _config.FastSlowFont, i => { _config.FastSlowFont = i; Apply(); }));
+                break;
+            }
+
             case HudLayout.Element.Kps:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowKps,
                     v => { _config.ShowKps = v; Apply(); }));
@@ -453,6 +492,51 @@ public sealed partial class HudEditorScreen : Screen
         var box = new CheckBox { Text = title, ButtonPressed = value };
         box.Toggled += on => onChange(on);
         return box;
+    }
+
+    private Control TextRow(string title, string value, Action<string> onChange)
+    {
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(0, 0) };
+        box.AddChild(Ui.MakeLabel(title, 14, Ui.Text));
+        var edit = new LineEdit { Text = value, CustomMinimumSize = new Vector2(0, 36) };
+        edit.TextChanged += t => onChange(t);
+        box.AddChild(edit);
+        return box;
+    }
+
+    private Control ColorRow(string title, string hex, Action<string> onChange)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", 10);
+        var label = Ui.MakeLabel(title, 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(120, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        var picker = new ColorPickerButton
+        {
+            Color = ParseHexColor(hex),
+            CustomMinimumSize = new Vector2(160, 36),
+        };
+        picker.ColorChanged += c => onChange("#" + c.ToHtml(false));
+        row.AddChild(picker);
+        return row;
+    }
+
+    private Control OptionRow(string title, string[] items, int selected, Action<int> onChange)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", 10);
+        var label = Ui.MakeLabel(title, 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(120, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        var opt = Ui.MakeOption(14);
+        opt.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        Ui.FillOption(opt, items);
+        opt.Selected = Mathf.Clamp(selected, 0, Math.Max(0, items.Length - 1));
+        opt.ItemSelected += i => onChange(Mathf.Clamp((int)i, 0, Math.Max(0, items.Length - 1)));
+        row.AddChild(opt);
+        return row;
     }
 
     private Control SliderRow(string title, double min, double max, float value, Action<double> onChange)
@@ -588,6 +672,11 @@ public sealed partial class HudEditorScreen : Screen
                 break;
             case HudLayout.Element.Combo:
                 _config.ComboY += dy;
+                changed = true;
+                break;
+            case HudLayout.Element.FastSlow:
+                _config.FastSlowX += dx;
+                _config.FastSlowY += dy;
                 changed = true;
                 break;
             case HudLayout.Element.Kps:

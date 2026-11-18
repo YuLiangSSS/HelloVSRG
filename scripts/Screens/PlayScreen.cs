@@ -273,6 +273,7 @@ public sealed partial class PlayScreen : Screen
     private KpsOverlay? _kps;
     private HudTextOverlay? _hudText;
     private HudImageOverlay? _hudImage;
+    private FastSlowOverlay? _fastSlow;
     private readonly List<double>?[] _lanePressTimes = new List<double>?[18];
     private int _songPressCount;
 
@@ -707,6 +708,11 @@ public sealed partial class PlayScreen : Screen
         AddChild(_hudImage);
         _hudImage.Configure(_hudConfig);
 
+        // 快/慢显示（Fast/Slow）
+        _fastSlow = new FastSlowOverlay();
+        AddChild(_fastSlow);
+        ApplyFastSlowLayout(_hudConfig);
+
         // 整屏 S 形扭曲要放在所有 HUD / 覆盖层之上，才能真正连 HUD 一起扭曲
         if (_swEnabled && _swAll) CreateSWave();
 
@@ -835,8 +841,20 @@ public sealed partial class PlayScreen : Screen
 
         _hudText?.Configure(config);
         _hudImage?.Configure(config);
+        ApplyFastSlowLayout(config);
 
         _hud?.QueueRedraw();
+    }
+
+    /// <summary>摆放快/慢显示（位置/尺寸/字体/颜色等由 HUD 配置驱动）。</summary>
+    private void ApplyFastSlowLayout(HudConfig config)
+    {
+        if (_fastSlow == null) return;
+        var rect = HudLayout.GetRect(config, HudLayout.Element.FastSlow, Size, JudgeLineY(), TrackCenterX(), _keyCount);
+        _fastSlow.Position = rect.Position;
+        _fastSlow.Size = rect.Size;
+        _fastSlow.Configure(config, _keyCount);
+        _fastSlow.Visible = config.ShowFastSlow;
     }
 
     public override void _Notification(int what)
@@ -2104,6 +2122,12 @@ public sealed partial class PlayScreen : Screen
             double off = source?.HeadDelta ?? _lastOffset;
             _hud?.Push(off, judge);
             RecordHitError(off, judge);
+            if (source != null)
+                _fastSlow?.Report(off < 0, off, source.Data.Column, _keyCount, source.Hit);
+        }
+        else if (_fastSlow != null && _hudConfig.FastSlowShowMiss)
+        {
+            _fastSlow.Report(false, 0, source?.Data.Column ?? -1, _keyCount, false);
         }
 
         if (verdict != null) _verdicts.Add(verdict);

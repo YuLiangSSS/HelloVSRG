@@ -21,6 +21,7 @@ public static class HudLayout
         Score,
         Accuracy,
         ProgressBar,
+        FastSlow,
         Kps,
         Text,
         Image,
@@ -35,6 +36,7 @@ public static class HudLayout
         Element.Score,
         Element.Accuracy,
         Element.ProgressBar,
+        Element.FastSlow,
         Element.Kps,
         Element.Text,
         Element.Image,
@@ -107,6 +109,15 @@ public static class HudLayout
 
             case Element.Kps:
                 return KpsLayout.Bounds(cfg, viewport, keyCount);
+
+            case Element.FastSlow:
+            {
+                float fontSize = Math.Max(8f, cfg.FastSlowFontSize * scale);
+                float width = 360 * scaleX;
+                float cx = trackCenterX + cfg.FastSlowX * scaleX;
+                float top = cfg.FastSlowY * scale - fontSize;
+                return new Rect2(cx - width * 0.5f, top, width, fontSize * 2.6f);
+            }
 
             case Element.Text:
             {

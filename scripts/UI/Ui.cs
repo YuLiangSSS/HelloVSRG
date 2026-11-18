@@ -70,15 +70,24 @@ namespace HelloVSRG.UI;
 
     public static Theme BuildTheme()
     {
-        var font = new SystemFont
+        var sysFont = new SystemFont
         {
             FontNames = new[] { "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC", "sans-serif" },
             AllowSystemFallback = true,
         };
 
+        // 若选择 Inter，则用 Inter 作默认字体，并把系统字体设为 fallback（保证中文仍能显示）
+        Font defaultFont = sysFont;
+        if (Settings.UiFont == Settings.UiFontKind.Inter && AppFonts.Inter != null)
+        {
+            var inter = AppFonts.Inter;
+            inter.Fallbacks = new Godot.Collections.Array<Font> { sysFont };
+            defaultFont = inter;
+        }
+
         var theme = new Theme
         {
-            DefaultFont = font,
+            DefaultFont = defaultFont,
             DefaultFontSize = 18,
         };
 
