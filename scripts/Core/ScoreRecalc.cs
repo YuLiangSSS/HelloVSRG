@@ -40,18 +40,21 @@ public readonly struct RecalcResult
 /// </summary>
 public static class ScoreRecalc
 {
-    /// <summary>按某个判定集重新判定一个音符，返回档位索引。</summary>
+    /// <summary>按某个判定集重新判定一个音符，返回档位索引。（BPM 关联集会按该音符 BPM 解析窗口）</summary>
     public static int Rejudge(JudgeSet set, NoteVerdict v)
     {
         if (set == null || set.Windows.Count == 0) return 0;
 
-        int worst = set.WorstIndex;
+        // BPM 关联判定：用该音符所在红线的 BPM 解析出实际 ms 窗口
+        var js = set.BpmLinked ? set.ResolveForBpm(v.Bpm) : set;
+
+        int worst = js.WorstIndex;
 
         // 没打到 -> 最差档
         if (!v.Hit) return worst;
 
         if (!v.Hold)
-            return set.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
+            return js.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
 
         // 长条：
         var mech = set.HoldMechanics;
@@ -59,13 +62,13 @@ public static class ScoreRecalc
 
         // 只判面头的机制：准确率只看面头（面尾/面身不参与准确率）
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
-            return set.Judge(v.Head);
+            return js.Judge(v.Head);
 
         // 头尾分开的尾巴判定 vs 头尾结合合成
         if (kind == HoldMechanicKind.Separate && v.SeparateTail)
-            return JudgeTailV2(set, mech!, v.Tail);
+            return JudgeTailV2(js, mech!, v.Tail);
 
-        return JudgeHold(set, v.Head, v.Tail, v.Dropped, v.Overheld);
+        return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
     }
 
     /// <summary>

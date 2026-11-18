@@ -67,6 +67,9 @@ public sealed partial class PlayScreen : Screen
     /// </summary>
     private readonly List<NoteVerdict> _verdicts = new();
 
+    /// <summary>BPM 关联判定的解析缓存：同一 BPM（同一红线区间）只解析一次，避免每帧每音符克隆。</summary>
+    private readonly Dictionary<double, JudgeSet> _bpmResolveCache = new();
+
     /// <summary>准确率 / 连击随时间采样（用于结算曲线）。</summary>
     private readonly List<double> _accSamples = new();
     private readonly List<double> _comboSamples = new();
@@ -280,6 +283,9 @@ public sealed partial class PlayScreen : Screen
     private double _cfxSat = 0.85;
     private double _cfxVal = 1.0;
     private float _cfxScreenAlpha = 0.22f;
+    private bool _cfxColumnWave;
+    private double _cfxColumnSpread = 0.15;
+    private bool _cfxHoldGradient;
     private ColorRect? _cfxOverlay;
 
     // ---------- 斜轨 / KPS ----------
@@ -704,6 +710,9 @@ public sealed partial class PlayScreen : Screen
             _cfxSat = Math.Clamp(_mods.GetInt("colorfx", "saturation", 85) / 100.0, 0, 1);
             _cfxVal = Math.Clamp(_mods.GetInt("colorfx", "value", 100) / 100.0, 0, 1);
             _cfxScreenAlpha = Mathf.Clamp(_mods.GetInt("colorfx", "screenAlpha", 22) / 100f, 0f, 1f);
+            _cfxColumnWave = _mods.GetBool("colorfx", "columnWave", false);
+            _cfxColumnSpread = Math.Max(0, _mods.GetFloat("colorfx", "columnSpread", 0.15));
+            _cfxHoldGradient = _mods.GetBool("colorfx", "holdGradient", false);
 
             if (_cfxScreen)
             {
@@ -1778,10 +1787,10 @@ public sealed partial class PlayScreen : Screen
     /// <param name="releaseDelta">尾的偏移（ms，正 = 晚松）</param>
     /// <param name="dropped">是否中途松手</param>
     /// <param name="overheld">是否按过头</param>
-    private int JudgeHold(double headDelta, double releaseDelta, bool dropped, bool overheld)
+    private int JudgeHold(JudgeSet js, double headDelta, double releaseDelta, bool dropped, bool overheld)
     {
-        var windows = _judgeSet.Windows;
-        int worst = _judgeSet.WorstIndex;
+        var windows = js.Windows;
+        int worst = js.WorstIndex;
 
         if (windows.Count == 0) return worst;
 
@@ -1832,28 +1841,27 @@ public sealed partial class PlayScreen : Screen
     /// V2 面尾窗口：普通音符窗口 × 乘数。
     /// osu score v2 默认乘数 1.5，例如普通档 20ms 则面尾 ±30ms。
     /// </summary>
-    private double TailWindow(int column)
+    private double TailWindow(JudgeSet js, int column)
     {
-        double baseWindow = _judgeSet.Windows.Count > 0
-            ? _judgeSet.Windows[0].Late
+        double baseWindow = js.Windows.Count > 0
+            ? js.Windows[0].Late
             : 30.0;
         return baseWindow * _mechanics.TailWindowMultiplier;
     }
 
     /// <summary>V2 面尾判定：按乘数扩窗后的窗口判档（不含 Miss）。</summary>
-    private int JudgeTailV2(double releaseDelta)
+    private int JudgeTailV2(JudgeSet js, double releaseDelta)
     {
-        double tailWindow = TailWindow(0);
         double abs = Math.Abs(releaseDelta);
 
         // 从最好档往差档找第一个「窗口×乘数」能覆盖的
-        for (int i = 0; i < _judgeSet.Windows.Count - 1; i++)
+        for (int i = 0; i < js.Windows.Count - 1; i++)
         {
-            double scaled = _judgeSet.Windows[i].Late * _mechanics.TailWindowMultiplier;
+            double scaled = js.Windows[i].Late * _mechanics.TailWindowMultiplier;
             if (abs <= scaled) return i;
         }
 
-        return _judgeSet.WorstIndex;
+        return js.WorstIndex;
     }
 
     /// <summary>是否属于「只判面头」一类的机制（面身 / 面尾不参与准确率）。</summary>
@@ -1861,8 +1869,26 @@ public sealed partial class PlayScreen : Screen
         => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
 
     /// <summary>判定「中途松手」的容差：松手点距长条末端在此范围内视为按完。</summary>
-    private double HoldReleaseTolerance()
-        => _judgeSet.Windows.Count > 0 ? Math.Max(20.0, _judgeSet.Windows[0].Late) : 30.0;
+    private double HoldReleaseTolerance(JudgeSet js)
+        => js.Windows.Count > 0 ? Math.Max(20.0, js.Windows[0].Late) : 30.0;
+
+    /// <summary>某时间点所在红线区间的 BPM（无红线时 120）。</summary>
+    private double BpmAt(double timeMs)
+    {
+        double bl = _chart.Timing.BeatLengthAt(timeMs);
+        return bl > 0 ? 60000.0 / bl : 120.0;
+    }
+
+    /// <summary>取某音符实际使用的判定集：BPM 关联时按该音符所在红线的 BPM 解析（带缓存），绝对判定直接返回。</summary>
+    private JudgeSet ResolveForNote(double timeMs)
+    {
+        if (!_judgeSet.BpmLinked) return _judgeSet;
+        double bpm = _judgeSet.ClampBpm(BpmAt(timeMs));
+        if (_bpmResolveCache.TryGetValue(bpm, out var cached)) return cached;
+        var js = _judgeSet.ResolveForBpm(bpm);
+        _bpmResolveCache[bpm] = js;
+        return js;
+    }
 
     /// <summary>按住超过长条末端仍在按住时，标记为按过头。</summary>
     private void UpdateNotes(double delta)
@@ -1879,6 +1905,7 @@ public sealed partial class PlayScreen : Screen
         {
             var note = _visual[i];
             bool held = IsColumnHeld(note.Data.Column);
+            var js = ResolveForNote(note.Data.Time); // BPM 关联判定：按该音符红线 BPM 解析窗口
 
             // 已按住的长条
             if (note.Hit && note.Holding && !note.HoldDone)
@@ -1886,7 +1913,7 @@ public sealed partial class PlayScreen : Screen
                 // ---- 只判面头类机制：面身 / 面尾不参与准确率，只有「中途松手」才断连 ----
                 if (IsHeadOnlyFamily(_mechanics.Kind))
                 {
-                    double tol = HoldReleaseTolerance();
+                    double tol = HoldReleaseTolerance(js);
                     bool resolved = false;
 
                     if (_songTime > note.Data.EndTime)
@@ -1925,11 +1952,11 @@ public sealed partial class PlayScreen : Screen
                 {
                     // 尾巴按「乘数扩窗后的窗口」先判一次（迟松也是一次判定），
                     // 然后 because 一直不松，osu v2 会把整体判为 Miss
-                    double tailWindow = TailWindow(note.Data.Column);
+                    double tailWindow = TailWindow(js, note.Data.Column);
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
                     AddJudgement(note.ReleaseDelta > tailWindow
-                        ? _judgeSet.WorstIndex
-                        : JudgeTailV2(note.ReleaseDelta), note);
+                        ? js.WorstIndex
+                        : JudgeTailV2(js, note.ReleaseDelta), note);
                     note.HoldDone = true;
                     _visual.RemoveAt(i);
                     continue;
@@ -1941,7 +1968,7 @@ public sealed partial class PlayScreen : Screen
                     note.Overheld = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
                     note.HoldDone = true;
-                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, false, true), note);
+                    AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -1960,7 +1987,7 @@ public sealed partial class PlayScreen : Screen
                     note.HoldDone = true;
                     note.Dropped = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
-                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, true, false), note);
+                    AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, true, false), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -1978,7 +2005,7 @@ public sealed partial class PlayScreen : Screen
                     double releaseDelta = _songTime - note.Data.EndTime;
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
-                    AddJudgement(JudgeTailV2(releaseDelta), note);
+                    AddJudgement(JudgeTailV2(js, releaseDelta), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -2009,10 +2036,10 @@ public sealed partial class PlayScreen : Screen
             }
 
             // 漏掉的头判 Miss
-            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + _judgeSet.MaxWindow)
+            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + js.MaxWindow)
             {
                 note.Missed = true;
-                AddJudgement(_judgeSet.WorstIndex, note);
+                AddJudgement(js.WorstIndex, note);
             }
 
             // 结束的清理
@@ -2021,11 +2048,11 @@ public sealed partial class PlayScreen : Screen
                 if (_mechanics.Kind == HoldMechanicKind.Separate)
                 {
                     // V2：头没按到的长条等尾巴窗口过完再清
-                    if (_songTime > note.Data.EndTime + TailWindow(note.Data.Column))
+                    if (_songTime > note.Data.EndTime + TailWindow(js, note.Data.Column))
                     {
                         // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条最差判定，
                         // 保证每根长条产出一条记录，不会漏判
-                        if (note.Hit && !note.ReleaseJudged) AddJudgement(_judgeSet.WorstIndex, note);
+                        if (note.Hit && !note.ReleaseJudged) AddJudgement(js.WorstIndex, note);
                         _visual.RemoveAt(i);
                     }
                 }
@@ -2064,7 +2091,7 @@ public sealed partial class PlayScreen : Screen
                 {
                     double delta = note.Data.EndTime - _songTime;
                     int capped = Math.Min(
-                        JudgeOf(delta),
+                        JudgeOf(ResolveForNote(note.Data.Time), delta),
                         _mechanics.ReboundMaxTier);
 
                     note.ReleaseJudged = true;
@@ -2083,7 +2110,7 @@ public sealed partial class PlayScreen : Screen
             if (note.Data.Column != column) continue;
 
             double dt = Math.Abs(note.Data.Time - _songTime);
-            if (dt > _judgeSet.MaxWindow) continue;
+            if (dt > ResolveForNote(note.Data.Time).MaxWindow) continue;
 
             if (target == null || note.Data.Time < target.Data.Time) target = note;
         }
@@ -2093,7 +2120,7 @@ public sealed partial class PlayScreen : Screen
         double rawOffset = target.Data.Time - _songTime;
         double offset = Math.Abs(rawOffset);
         _lastOffset = rawOffset;
-        var judge = JudgeOf(rawOffset);
+        var judge = JudgeOf(ResolveForNote(target.Data.Time), rawOffset);
         target.Hit = true;
         target.HeadDelta = rawOffset;
 
@@ -2125,8 +2152,8 @@ public sealed partial class PlayScreen : Screen
         _judgeLabel.Visible = true;
     }
 
-    /// <summary>按当前判定集把时间偏移折算成档位索引。</summary>
-    private int JudgeOf(double offset) => _judgeSet.Judge(offset);
+    /// <summary>按（可能已按 BPM 解析的）判定集把时间偏移折算成档位索引。</summary>
+    private int JudgeOf(JudgeSet js, double offset) => js.Judge(offset);
 
     private void AddJudgement(int judge) => AddJudgement(judge, null);
 
@@ -2202,6 +2229,7 @@ public sealed partial class PlayScreen : Screen
         SeparateTail = note.Data.IsHold
             && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
         Judge = judge,
+        Bpm = BpmAt(note.Data.Time),
     };
 
     /// <summary>记录一次命中的时间误差，供覆盖层的散点条使用。</summary>
@@ -2339,10 +2367,18 @@ public sealed partial class PlayScreen : Screen
     /// <summary>变色 Mod 是否正在给「音符/长条」上色（scope = notes）。</summary>
     public bool ColorFxNotesActive => _cfxEnabled && !_cfxScreen;
 
-    /// <summary>变色 Mod 当前应使用的颜色（按歌曲时间计算）。</summary>
-    public Color ColorFxColor()
+    /// <summary>长条是否头尾不同色（高级选项）。</summary>
+    public bool ColorFxHoldGradient => _cfxEnabled && _cfxHoldGradient;
+
+    /// <summary>变色 Mod 在当前歌曲时间、指定列应使用的颜色（含每列相位）。</summary>
+    public Color ColorFxColor() => ColorFxColorAt(_songTime, 0);
+
+    /// <summary>指定时间（毫秒）与列的颜色：columnWave 开启时每列加一点相位差，形成沿轨道波浪。</summary>
+    public Color ColorFxColorAt(double timeMs, int column)
     {
-        double t = _songTime / 1000.0;
+        double t = timeMs / 1000.0;
+        if (_cfxColumnWave && column > 0 && _cfxColumnSpread > 0)
+            t += column * _cfxColumnSpread;
         return ColorFx.Compute(t, _cfxRainbow, _cfxColorA, _cfxColorB,
             _cfxFade, _cfxHold, _cfxSpeed, _cfxSat, _cfxVal);
     }
@@ -3699,19 +3735,44 @@ public sealed partial class PlayScreen : Screen
                         CoverAlphaAt(drawTop, laneJudge, hideTop, hideBottom, up),
                         CoverAlphaAt(drawBottom, laneJudge, hideTop, hideBottom, up));
 
+                    // 高级：长条头尾不同色（面头=头时刻颜色，面尾=尾时刻颜色，面身渐变）
+                    bool holdGrad = _game.ColorFxHoldGradient && !NoteBlack;
+                    Color headTint = default, tailTint = default;
+                    if (holdGrad)
+                    {
+                        headTint = _game.ColorFxColorAt(note.Data.Time, c);
+                        tailTint = _game.ColorFxColorAt(note.Data.EndTime, c);
+                    }
+
                     if (drawBottom > drawTop && bodyAlpha > 0.01f)
                     {
-                        var body = skin?.NoteBody[c] ?? skin?.Note[c];
-                        if (body != null)
+                        if (holdGrad)
                         {
-                            // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
-                            bool shrink = skin?.BodyShouldRepeat ?? false;
-                            DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
+                            const int bands = 24;
+                            float span = tailY - y;
+                            float bandH = (drawBottom - drawTop) / bands;
+                            for (int bi = 0; bi < bands; bi++)
+                            {
+                                float y0 = drawTop + bi * bandH;
+                                float tp = Math.Abs(span) < 0.001f ? 0f : Mathf.Clamp((y0 - y) / span, 0f, 1f);
+                                var col = headTint.Lerp(tailTint, tp) with { A = bodyAlpha };
+                                DrawRect(new Rect2(x + w * 0.18f, y0, w * 0.64f, bandH + 0.6f), col);
+                            }
                         }
                         else
                         {
-                            DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
-                                NoteColor(c, bodyAlpha));
+                            var body = skin?.NoteBody[c] ?? skin?.Note[c];
+                            if (body != null)
+                            {
+                                // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
+                                bool shrink = skin?.BodyShouldRepeat ?? false;
+                                DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
+                            }
+                            else
+                            {
+                                DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
+                                    NoteColor(c, bodyAlpha));
+                            }
                         }
                     }
 
@@ -3722,17 +3783,18 @@ public sealed partial class PlayScreen : Screen
                         {
                             var tail = skin?.NoteTail[c];
                             if (tail != null)
-                                DrawSkinTail(tail, c, x, w, tailY, tailAlpha);
+                                DrawSkinTail(tail, c, x, w, tailY, tailAlpha, holdGrad ? tailTint : (Color?)null);
                             else
-                                DrawRect(new Rect2(x, tailY - 4, w, 8), NoteColor(c, tailAlpha));
+                                DrawRect(new Rect2(x, tailY - 4, w, 8),
+                                    holdGrad ? tailTint with { A = tailAlpha } : NoteColor(c, tailAlpha));
                         }
                     }
 
                     if (!note.Hit && !note.Missed && y >= clipTop && y <= clipBottom && headAlpha > 0.01f)
                     {
                         var head = skin?.NoteHead[c] ?? skin?.Note[c];
-                        if (head != null) DrawSkinNote(head, c, x, w, y, headAlpha);
-                        else DrawFallbackNote(c, x, w, y, headAlpha);
+                        if (head != null) DrawSkinNote(head, c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
+                        else DrawFallbackNote(c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
                     }
                 }
                 else if (!note.Missed && y >= clipTop && y <= clipBottom && coverAlpha > 0.01f)
@@ -3898,7 +3960,7 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>音符基础颜色：变色 Mod（仅 note 范围）启用时用当前变色，否则用列色。</summary>
         private Color BaseNoteColor(int column)
-            => _game.ColorFxNotesActive ? _game.ColorFxColor() : ColumnColor(column);
+            => _game.ColorFxNotesActive ? _game.ColorFxColorAt(_game._songTime, column) : ColumnColor(column);
 
         /// <summary>音符填充色：平时是列色/变色，白闪时可切换成纯黑。</summary>
         private Color NoteColor(int column, float alpha)
@@ -3914,10 +3976,10 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
-        private void DrawFallbackNote(int column, float x, float w, float y, float alpha = 1f)
+        private void DrawFallbackNote(int column, float x, float w, float y, float alpha = 1f, Color? tint = null)
         {
             alpha = Mathf.Clamp(alpha, 0f, 1f);
-            var color = NoteColor(column, alpha);
+            var color = tint.HasValue ? tint.Value with { A = alpha } : NoteColor(column, alpha);
             DrawRect(new Rect2(x, y - 8, w, 16), color);
             if (!NoteBlack)
             {
@@ -3954,7 +4016,7 @@ public sealed partial class PlayScreen : Screen
         /// 画一张皮肤音符：横向铺满列宽，高度 = 纹理高 × (WidthForNoteHeightScale / 纹理宽) × 皮肤缩放。
         /// 与 osu 一致：改列宽只改宽度，改 WidthForNoteHeightScale 才改高度。
         /// </summary>
-        private void DrawSkinNote(SkinTexture texture, int column, float x, float w, float centerY, float alpha = 1f)
+        private void DrawSkinNote(SkinTexture texture, int column, float x, float w, float centerY, float alpha = 1f, Color? tint = null)
         {
             var skin = _game._skin!;
             // NoteHeightReference() 与 SkinScale() 每帧都会用到，缓存成字段避免重复计算
@@ -3966,7 +4028,10 @@ public sealed partial class PlayScreen : Screen
             if (height <= 0.5f) height = 8f;
 
             var rect = new Rect2(x, centerY - height * 0.5f, w, height);
-            DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
+            var mod = tint.HasValue
+                ? tint.Value with { A = Mathf.Clamp(alpha, 0f, 1f) }
+                : NoteTint(alpha);
+            DrawTextureRect(texture.Texture, rect, false, mod);
         }
 
         /// <summary>皮肤音符高度参考值，进入界面时算一次。</summary>
@@ -3980,7 +4045,7 @@ public sealed partial class PlayScreen : Screen
         /// 手动加透明容易算不准；这里改成按实际内容对齐。
         /// </summary>
         private void DrawSkinTail(SkinTexture texture, int column, float x, float w,
-            float tailY, float alpha)
+            float tailY, float alpha, Color? tint = null)
         {
             float reference = _noteHeightRef;
             float height = texture.DisplayWidth <= 0.001f
@@ -4015,7 +4080,10 @@ public sealed partial class PlayScreen : Screen
             }
 
             var rect = new Rect2(x, drawTop, w, drawHeight);
-            DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
+            var mod = tint.HasValue
+                ? tint.Value with { A = Mathf.Clamp(alpha, 0f, 1f) }
+                : NoteTint(alpha);
+            DrawTextureRect(texture.Texture, rect, false, mod);
         }
 
         /// <summary>由 PlayScreen 在皮肤/布局变化后刷新。</summary>

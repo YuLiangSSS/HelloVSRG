@@ -47,6 +47,13 @@ public sealed class ColorFxMod : ModDef
 
         // 整屏染色强度（%），仅 scope=screen 时有效
         ModOption.Int("screenAlpha", "mods.colorfx.screenAlpha", 0, 100, 22, 1),
+
+        // 高级：每列不同相位（彩虹/双色沿轨道波浪）
+        ModOption.Toggle("columnWave", "mods.colorfx.columnWave", false),
+        ModOption.Float("columnSpread", "mods.colorfx.columnSpread", 0.0, 2.0, 0.15, 0.01),
+
+        // 高级：长条头尾不同色（面头 = 头时刻颜色，面尾 = 尾时刻颜色，面身渐变过渡）
+        ModOption.Toggle("holdGradient", "mods.colorfx.holdGradient", false),
     };
 
     public override string Label(GameMods mods) => "CFX";

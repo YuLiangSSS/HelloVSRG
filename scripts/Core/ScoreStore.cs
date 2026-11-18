@@ -38,6 +38,9 @@ public sealed class NoteVerdict
     /// <summary>头尾分开机制下，这条判定来自「面尾单独判定」。</summary>
     public bool SeparateTail { get; set; }
 
+    /// <summary>该音符所在红线区间的 BPM（BPM 关联判定换算用；绝对判定忽略）。</summary>
+    public double Bpm { get; set; } = 120;
+
     /// <summary>当时实际判成的档位索引（换回原判定集时直接复用，保证与原始成绩一致）。</summary>
     public int Judge { get; set; }
 }

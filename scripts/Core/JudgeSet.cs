@@ -42,6 +42,15 @@ public sealed class JudgeWindow
     /// <summary>是否是最后一档（最差档 / Miss）。</summary>
     public bool IsWorst;
 
+    /// <summary>
+    /// BPM 关联判定时的「早系数」（大数）：实际早窗口(ms) = -EarlyCoef / BPM。
+    /// 仅在该判定集为 BPM 关联时使用；绝对判定时忽略。
+    /// </summary>
+    public double EarlyCoef;
+
+    /// <summary>BPM 关联判定时的「晚系数」（大数）：实际晚窗口(ms) = LateCoef / BPM。</summary>
+    public double LateCoef;
+
     /// <summary>窗口总宽度（用于绘制色带与误差条归一化）。</summary>
     public double Span => Math.Max(Math.Abs(Early), Math.Abs(Late));
 
@@ -55,6 +64,8 @@ public sealed class JudgeWindow
         BreaksCombo = BreaksCombo,
         ColorHex = ColorHex,
         IsWorst = IsWorst,
+        EarlyCoef = EarlyCoef,
+        LateCoef = LateCoef,
     };
 
     /// <summary>偏移是否落在这个档位内。</summary>
@@ -103,6 +114,21 @@ public sealed class JudgeSet
     /// <summary>长条判定机制与参数（V1 头尾结合 / V2 头尾分开）。</summary>
     public HoldMechanics HoldMechanics = new();
 
+    /// <summary>
+    /// 是否「BPM 关联判定」（在创建判定集时确定，不能与绝对判定混用）。
+    /// 为真时每个档位的实际窗口(ms) = 系数 / 该音符所在红线区间的 BPM。
+    /// </summary>
+    public bool BpmLinked;
+
+    /// <summary>BPM 关联判定时用于换算的 BPM 下限（防止 BPM 过小导致窗口爆炸）。</summary>
+    public double MinBpm = 60;
+
+    /// <summary>BPM 关联判定时用于换算的 BPM 上限（防止 BPM 过大导致窗口趋近 0）。</summary>
+    public double MaxBpm = 600;
+
+    /// <summary>显示/编辑时把系数换算成 ms 所用的参考 BPM（默认 120）。</summary>
+    public double ReferenceBpm = 120;
+
     /// <summary>最差档的索引（通常是最后一位）。</summary>
     public int WorstIndex => Math.Max(0, Windows.Count - 1);
 
@@ -143,21 +169,75 @@ public sealed class JudgeSet
            ? Windows[index].BreaksCombo || index == WorstIndex
            : true;
 
+    /// <summary>把 BPM 限制在判定的上下限内（防止 BPM 过小/过大让窗口失真）。</summary>
+    public double ClampBpm(double bpm)
+    {
+        double refBpm = ReferenceBpm > 0 ? ReferenceBpm : 120.0;
+        if (bpm <= 0 || double.IsNaN(bpm) || double.IsInfinity(bpm)) bpm = refBpm;
+
+        double lo = Math.Max(1.0, Math.Min(MinBpm, MaxBpm));
+        double hi = Math.Max(lo, Math.Max(MinBpm, MaxBpm));
+        return Math.Clamp(bpm, lo, hi);
+    }
+
+    /// <summary>
+    /// 按某个 BPM 把 BPM 关联判定「解析」成一份固定 ms 的判定集（BpmLinked=false）。
+    /// 非 BPM 关联时直接返回自身。用于逐音符判定（每个音符用它所在红线的 BPM）。
+    /// </summary>
+    public JudgeSet ResolveForBpm(double bpm)
+    {
+        if (!BpmLinked) return this;
+
+        double b = ClampBpm(bpm);
+        var copy = Clone();
+        copy.BpmLinked = false;
+        foreach (var w in copy.Windows)
+        {
+            w.Early = -w.EarlyCoef / b;
+            w.Late = w.LateCoef / b;
+        }
+        return copy;
+    }
+
+    /// <summary>某 BPM 下的最大窗口（ms）。</summary>
+    public double MaxWindowAt(double bpm) => BpmLinked ? ResolveForBpm(bpm).MaxWindow : MaxWindow;
+
     /// <summary>把档位数组规整：排序窗口单调、标记最差档、补默认颜色。</summary>
     public void Normalize()
     {
         if (Windows.Count == 0) Windows.Add(JudgeDefaults.MakeMiss());
 
-        // 窗口必须从「最窄」到「最宽」单调递增，否则判定扫描会错乱
-        for (int i = 1; i < Windows.Count; i++)
+        if (BpmLinked)
         {
-            var prev = Windows[i - 1];
-            var cur = Windows[i];
+            // 系数（大数）必须从「最窄」到「最宽」单调递增；再把系数按参考 BPM 折算成 ms 供显示
+            for (int i = 1; i < Windows.Count; i++)
+            {
+                var prev = Windows[i - 1];
+                var cur = Windows[i];
+                if (cur.LateCoef < prev.LateCoef) cur.LateCoef = prev.LateCoef;
+                if (cur.EarlyCoef < prev.EarlyCoef) cur.EarlyCoef = prev.EarlyCoef;
+            }
 
-            // 晚窗口不能比上一档更窄
-            if (cur.Late < prev.Late) cur.Late = prev.Late;
-            // 早窗口要比上一档更早（更负）
-            if (cur.Early > prev.Early) cur.Early = prev.Early;
+            double refBpm = ReferenceBpm > 0 ? ReferenceBpm : 120.0;
+            foreach (var w in Windows)
+            {
+                w.Early = -w.EarlyCoef / refBpm;
+                w.Late = w.LateCoef / refBpm;
+            }
+        }
+        else
+        {
+            // 窗口必须从「最窄」到「最宽」单调递增，否则判定扫描会错乱
+            for (int i = 1; i < Windows.Count; i++)
+            {
+                var prev = Windows[i - 1];
+                var cur = Windows[i];
+
+                // 晚窗口不能比上一档更窄
+                if (cur.Late < prev.Late) cur.Late = prev.Late;
+                // 早窗口要比上一档更早（更负）
+                if (cur.Early > prev.Early) cur.Early = prev.Early;
+            }
         }
 
         for (int i = 0; i < Windows.Count; i++)
@@ -183,6 +263,10 @@ public sealed class JudgeSet
             SourceOd = SourceOd,
             MaxScorePerNote = MaxScorePerNote,
             ScoreMode = ScoreMode,
+            BpmLinked = BpmLinked,
+            MinBpm = MinBpm,
+            MaxBpm = MaxBpm,
+            ReferenceBpm = ReferenceBpm,
             HoldMechanics = HoldMechanics.Clone(),
         };
         foreach (var w in Windows) copy.Windows.Add(w.Clone());

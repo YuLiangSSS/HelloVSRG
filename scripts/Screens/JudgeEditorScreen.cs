@@ -31,6 +31,9 @@ public sealed partial class JudgeEditorScreen : Screen
 
     private JudgeSet? _editing;
 
+    /// <summary>新建判定集时选择的类型（0 = 绝对，1 = BPM 关联）。</summary>
+    private OptionButton _newType = null!;
+
     private Label _statusLabel = null!;
     private double _statusTimer;
 
@@ -74,14 +77,25 @@ public sealed partial class JudgeEditorScreen : Screen
         leftButtons.AddThemeConstantOverride("separation", 8);
         left.AddChild(leftButtons);
 
+        // 新建：先选类型（绝对 / BPM 关联）再创建，避免两种判定混用
+        var newRow = new HBoxContainer();
+        newRow.AddThemeConstantOverride("separation", 8);
+        left.AddChild(newRow);
+
+        _newType = Ui.MakeOption(14);
+        _newType.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Ui.FillOption(_newType, Ui.T("judge.typeAbsolute"), Ui.T("judge.typeBpm"));
+        _newType.Selected = 0;
+        newRow.AddChild(_newType);
+
         var create = Ui.MakeButton(Ui.T("judge.new"), () =>
         {
-            var set = JudgeSets.CreateEmpty();
+            var set = JudgeSets.CreateEmpty(_newType.Selected == 1);
             ReloadSets(set.Id);
             SetStatus(Ui.T("judge.created", set.Name));
         }, 15);
         create.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        leftButtons.AddChild(create);
+        newRow.AddChild(create);
 
         var dup = Ui.MakeButton(Ui.T("judge.duplicate"), () =>
         {
@@ -243,13 +257,55 @@ public sealed partial class JudgeEditorScreen : Screen
 
         _detail.AddChild(Ui.Spacer(6));
 
+        // 判定类型（创建时确定，绝对 / BPM 关联不可混用）
+        _detail.AddChild(Ui.MakeLabel(
+            _editing.BpmLinked ? Ui.T("judge.typeBpmDesc") : Ui.T("judge.typeAbsoluteDesc"),
+            14, _editing.BpmLinked ? Accent : TextDim));
+
+        if (_editing.BpmLinked)
+        {
+            var minRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            minRow.AddThemeConstantOverride("separation", 10);
+            var minLabel = Ui.MakeLabel(Ui.T("judge.minBpm"), 16, Ui.Text);
+            minLabel.CustomMinimumSize = new Vector2(160, 0);
+            minLabel.VerticalAlignment = VerticalAlignment.Center;
+            minRow.AddChild(minLabel);
+            minRow.AddChild(NumberField(_editing.MinBpm, !_editing.IsBuiltin, v =>
+            {
+                _editing.MinBpm = Math.Clamp(v, 1, 100000);
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
+            _detail.AddChild(minRow);
+
+            var maxRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            maxRow.AddThemeConstantOverride("separation", 10);
+            var maxLabel = Ui.MakeLabel(Ui.T("judge.maxBpm"), 16, Ui.Text);
+            maxLabel.CustomMinimumSize = new Vector2(160, 0);
+            maxLabel.VerticalAlignment = VerticalAlignment.Center;
+            maxRow.AddChild(maxLabel);
+            maxRow.AddChild(NumberField(_editing.MaxBpm, !_editing.IsBuiltin, v =>
+            {
+                _editing.MaxBpm = Math.Clamp(v, 1, 100000);
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
+            _detail.AddChild(maxRow);
+
+            var bpmHint = Ui.MakeLabel(Ui.T("judge.bpmHint", $"{_editing.ReferenceBpm:0}"), 13, TextDim);
+            bpmHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _detail.AddChild(bpmHint);
+        }
+
+        _detail.AddChild(Ui.Spacer(6));
+
         // 表头
         var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
         head.AddThemeConstantOverride("separation", 8);
         _detail.AddChild(head);
         head.AddChild(HeaderCell(Ui.T("judge.colName"), 120));
-        head.AddChild(HeaderCell(Ui.T("judge.colEarly"), 96));
-        head.AddChild(HeaderCell(Ui.T("judge.colLate"), 96));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 96));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 96));
         head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 96));
         head.AddChild(HeaderCell(Ui.T("judge.colCombo"), 76));
         head.AddChild(HeaderCell("", 60));
@@ -341,21 +397,43 @@ public sealed partial class JudgeEditorScreen : Screen
         nameEdit.TextChanged += text => { w.Name = text; JudgeSets.Save(); RefreshListLabels(); };
         row.AddChild(nameEdit);
 
-        row.AddChild(NumberField(w.Early, editable, v =>
+        if (set.BpmLinked)
         {
-            w.Early = Math.Min(v, 0);
-            set.Normalize();
-            JudgeSets.Save();
-            RebuildDetail();
-        }));
+            // BPM 关联：编辑「系数」（大数），实际窗口(ms) = 系数 / BPM
+            row.AddChild(NumberField(w.EarlyCoef, editable, v =>
+            {
+                w.EarlyCoef = Math.Max(v, 0);
+                set.Normalize();
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
 
-        row.AddChild(NumberField(w.Late, editable, v =>
+            row.AddChild(NumberField(w.LateCoef, editable, v =>
+            {
+                w.LateCoef = Math.Max(v, 0);
+                set.Normalize();
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
+        }
+        else
         {
-            w.Late = Math.Max(v, 0);
-            set.Normalize();
-            JudgeSets.Save();
-            RebuildDetail();
-        }));
+            row.AddChild(NumberField(w.Early, editable, v =>
+            {
+                w.Early = Math.Min(v, 0);
+                set.Normalize();
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
+
+            row.AddChild(NumberField(w.Late, editable, v =>
+            {
+                w.Late = Math.Max(v, 0);
+                set.Normalize();
+                JudgeSets.Save();
+                RebuildDetail();
+            }));
+        }
 
         row.AddChild(NumberField(w.Weight, editable, v =>
         {

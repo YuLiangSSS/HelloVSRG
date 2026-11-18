@@ -109,17 +109,31 @@ public static class JudgeSets
         return copy;
     }
 
-    public static JudgeSet CreateEmpty()
+    /// <summary>新建一个空判定集。bpmLinked = true 时创建「BPM 关联判定」（窗口=系数/BPM）。</summary>
+    public static JudgeSet CreateEmpty(bool bpmLinked = false)
     {
         var set = new JudgeSet
         {
             Id = "custom_" + Guid.NewGuid().ToString("N")[..8],
-            Name = Loc.T("judge.newSet"),
+            Name = Loc.T(bpmLinked ? "judge.newSetBpm" : "judge.newSet"),
             IsBuiltin = false,
+            BpmLinked = bpmLinked,
         };
 
-        set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Early = -30, Late = 30, Weight = 1.0 });
-        set.Windows.Add(JudgeDefaults.MakeMiss());
+        if (bpmLinked)
+        {
+            set.MinBpm = 60;
+            set.MaxBpm = 600;
+            set.ReferenceBpm = 120;
+            // 参考 BPM 120：系数/120 = 窗口(ms)。3600 -> ±30ms；19200 -> ±160ms
+            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Weight = 1.0, EarlyCoef = 3600, LateCoef = 3600 });
+            set.Windows.Add(new JudgeWindow { Id = "miss", Name = "MISS", ColorHex = "#ff6b6b", Weight = 0, BreaksCombo = true, EarlyCoef = 19200, LateCoef = 19200 });
+        }
+        else
+        {
+            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Early = -30, Late = 30, Weight = 1.0 });
+            set.Windows.Add(JudgeDefaults.MakeMiss());
+        }
         set.Normalize();
 
         Custom.Add(set);
@@ -151,7 +165,21 @@ public static class JudgeSets
             var prev = at > 0 ? set.Windows[at - 1] : null;
             var next = at < set.Windows.Count ? set.Windows[at] : null;
 
-            if (prev != null && next != null)
+            if (set.BpmLinked)
+            {
+                if (prev != null && next != null)
+                {
+                    w.EarlyCoef = (prev.EarlyCoef + next.EarlyCoef) * 0.5;
+                    w.LateCoef = (prev.LateCoef + next.LateCoef) * 0.5;
+                    w.Weight = (prev.Weight + next.Weight) * 0.5;
+                }
+                else if (next != null)
+                {
+                    w.EarlyCoef = next.EarlyCoef * 1.3;
+                    w.LateCoef = next.LateCoef * 1.3;
+                }
+            }
+            else if (prev != null && next != null)
             {
                 w.Early = (prev.Early + next.Early) * 0.5;
                 w.Late = (prev.Late + next.Late) * 0.5;
@@ -191,6 +219,13 @@ public static class JudgeSets
         public string Name { get; set; } = "";
         public double MaxScorePerNote { get; set; } = 300;
         public int ScoreMode { get; set; }
+
+        // ---- BPM 关联判定 ----
+        public bool BpmLinked { get; set; }
+        public double MinBpm { get; set; } = 60;
+        public double MaxBpm { get; set; } = 600;
+        public double ReferenceBpm { get; set; } = 120;
+
         public List<WindowModel> Windows { get; set; } = new();
 
         // ---- 每个判定集自带的长条判定机制 ----
@@ -207,6 +242,8 @@ public static class JudgeSets
         public string Name { get; set; } = "";
         public double Early { get; set; }
         public double Late { get; set; }
+        public double EarlyCoef { get; set; }
+        public double LateCoef { get; set; }
         public double Weight { get; set; }
         public bool BreaksCombo { get; set; }
         public string ColorHex { get; set; } = "#ffffff";
@@ -239,6 +276,10 @@ public static class JudgeSets
                     IsBuiltin = false,
                     MaxScorePerNote = sm.MaxScorePerNote,
                     ScoreMode = sm.ScoreMode is 0 or 1 ? (ScoreModeKind)sm.ScoreMode : ScoreModeKind.OsuLazer,
+                    BpmLinked = sm.BpmLinked,
+                    MinBpm = Math.Clamp(sm.MinBpm <= 0 ? 60 : sm.MinBpm, 1, 100000),
+                    MaxBpm = Math.Clamp(sm.MaxBpm <= 0 ? 600 : sm.MaxBpm, 1, 100000),
+                    ReferenceBpm = sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120,
                     HoldMechanics = new HoldMechanics
                     {
                         Kind = sm.HoldMechanic is >= 0 and <= 4
@@ -259,6 +300,8 @@ public static class JudgeSets
                         Name = wm.Name,
                         Early = wm.Early,
                         Late = wm.Late,
+                        EarlyCoef = wm.EarlyCoef > 0 ? wm.EarlyCoef : Math.Abs(wm.Early) * (sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120),
+                        LateCoef = wm.LateCoef > 0 ? wm.LateCoef : Math.Abs(wm.Late) * (sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120),
                         Weight = wm.Weight,
                         BreaksCombo = wm.BreaksCombo,
                         ColorHex = wm.ColorHex,
@@ -289,6 +332,10 @@ public static class JudgeSets
                     Name = set.Name,
                     MaxScorePerNote = set.MaxScorePerNote,
                     ScoreMode = (int)set.ScoreMode,
+                    BpmLinked = set.BpmLinked,
+                    MinBpm = set.MinBpm,
+                    MaxBpm = set.MaxBpm,
+                    ReferenceBpm = set.ReferenceBpm,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
@@ -303,6 +350,8 @@ public static class JudgeSets
                         Name = w.Name,
                         Early = w.Early,
                         Late = w.Late,
+                        EarlyCoef = w.EarlyCoef,
+                        LateCoef = w.LateCoef,
                         Weight = w.Weight,
                         BreaksCombo = w.BreaksCombo,
                         ColorHex = w.ColorHex,
