@@ -348,6 +348,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.volumeMusic"] = new[] { "volume", "music", "audio", "sound", "音量", "音乐" },
         ["settings.volumeSfx"] = new[] { "volume", "sfx", "effect", "audio", "音量", "音效" },
         ["settings.volumeHit"] = new[] { "volume", "hitsound", "hit", "audio", "打击音", "音量" },
+        ["settings.musicFocusDuck"] = new[] { "volume", "music", "focus", "unfocused", "background", "duck", "audio", "音量", "音乐", "失焦", "后台", "切出", "衰减" },
         ["settings.language"] = new[] { "language", "locale", "english", "chinese", "语言", "中文", "英文" },
         ["settings.themeColor"] = new[] { "theme", "color", "accent", "colour", "主题", "颜色", "配色" },
         ["settings.uiScale"] = new[] { "scale", "ui", "zoom", "缩放", "界面" },
@@ -547,6 +548,13 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(MakeVolumeRow("settings.volumeHit",
             Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.8, UiSounds.Switch));
+
+        box.AddChild(MakeVolumeRow("settings.musicFocusDuck",
+            Settings.MusicFocusDuck, Settings.SetMusicFocusDuck, 0.5, null));
+
+        var focusNote = Ui.MakeLabel(Ui.T("settings.musicFocusDuckNote"), 15, TextDim);
+        focusNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(focusNote);
 
         return panel;
     }

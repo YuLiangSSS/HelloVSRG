@@ -19,6 +19,18 @@ public sealed partial class MusicManager : Node
 
     private AudioStreamPlayer _player = null!;
 
+    /// <summary>失焦音量渐变的时长（秒）。降低与恢复共用同一速度。</summary>
+    public const float FocusFadeSeconds = 0.35f;
+
+    /// <summary>当前窗口是否处于焦点状态。</summary>
+    private bool _applicationFocused = true;
+
+    /// <summary>当前音乐增益：聚焦为 1，失焦时逐渐降到 1 - 设定的降低比例。</summary>
+    private float _focusGain = 1f;
+
+    /// <summary>已经写到音频总线上的增益，避免每帧重复设置。</summary>
+    private float _appliedFocusGain = -1f;
+
     /// <summary>曲库（由选歌界面扫描后灌入，供随机/顺序播放用）。</summary>
     private readonly List<SongSet> _library = new();
 
@@ -54,9 +66,38 @@ public sealed partial class MusicManager : Node
     public void Init()
     {
         Instance = this;
-        _player = new AudioStreamPlayer { Bus = AudioBuses.Music, VolumeDb = -10f };
+
+        // 不再给界面音乐单独压 -10 dB：菜单 / 选歌 / 游玩共用 Music 总线的同一音量。
+        _player = new AudioStreamPlayer { Bus = AudioBuses.Music };
         AddChild(_player);
         _player.Finished += OnFinished;
+
+        _focusGain = _applicationFocused ? 1f : 1f - Settings.MusicFocusDuck;
+        AudioBuses.SetGain(AudioBuses.Music, _focusGain);
+        _appliedFocusGain = _focusGain;
+    }
+
+    /// <summary>由 Game 在窗口焦点变化时通知；实际渐变在 _Process 中推进。</summary>
+    public void SetApplicationFocused(bool focused) => _applicationFocused = focused;
+
+    /// <summary>推进失焦音乐渐变，并把结果作为 Music 总线附加增益。</summary>
+    private void UpdateFocusGain(double delta)
+    {
+        float target = _applicationFocused ? 1f : 1f - Settings.MusicFocusDuck;
+
+        if (!Mathf.IsEqualApprox(_focusGain, target))
+        {
+            // 限幅单帧时长：即使掉帧/窗口刚恢复，也不会一帧内跳完整个渐变。
+            float frameDelta = Mathf.Clamp((float)delta, 0f, 0.1f);
+            float step = FocusFadeSeconds <= 0f ? 1f : frameDelta / FocusFadeSeconds;
+            _focusGain = Mathf.MoveToward(_focusGain, target, step);
+        }
+
+        if (Mathf.Abs(_focusGain - _appliedFocusGain) > 0.0001f)
+        {
+            AudioBuses.SetGain(AudioBuses.Music, _focusGain);
+            _appliedFocusGain = _focusGain;
+        }
     }
 
     /// <summary>由选歌界面把扫描到的曲库交给音乐管理器（供随机/顺序播放）。</summary>
@@ -300,6 +341,9 @@ public sealed partial class MusicManager : Node
 
     public override void _Process(double delta)
     {
+        // 即使当前没有播放，也要推进渐变：可能刚好切歌/暂停，增益仍需保持正确。
+        UpdateFocusGain(delta);
+
         if (_player == null || !_player.Playing) return;
 
         // 每 2 秒把当前进度落盘一次，供下次启动续播

@@ -29,6 +29,9 @@ public sealed partial class Game : Control
     /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
     public MusicManager Music { get; private set; } = null!;
 
+    /// <summary>当前游戏窗口是否获得焦点，用于决定音乐是否进入失焦衰减。</summary>
+    private bool _applicationFocused = true;
+
     /// <summary>Alt+滚轮调音量时弹出的覆盖层。</summary>
     private VolumeOverlay _volumeOverlay = null!;
 
@@ -80,6 +83,9 @@ public sealed partial class Game : Control
         Music = new MusicManager();
         AddChild(Music);
         Music.Init();
+        _applicationFocused = DisplayServer.GetName() == "headless"
+            || DisplayServer.WindowIsFocused(GetWindow().GetWindowId());
+        Music.SetApplicationFocused(_applicationFocused);
 
         GetWindow().FilesDropped += OnFilesDropped;
 
@@ -118,6 +124,23 @@ public sealed partial class Game : Control
 
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;
+    }
+
+    /// <summary>窗口焦点变化：交给音乐管理器做平滑的失焦衰减/恢复。</summary>
+    public override void _Notification(int what)
+    {
+        switch (what)
+        {
+            case (int)NotificationApplicationFocusIn:
+                _applicationFocused = true;
+                Music?.SetApplicationFocused(true);
+                break;
+
+            case (int)NotificationApplicationFocusOut:
+                _applicationFocused = false;
+                Music?.SetApplicationFocused(false);
+                break;
+        }
     }
 
     // ---------- 导航 ----------

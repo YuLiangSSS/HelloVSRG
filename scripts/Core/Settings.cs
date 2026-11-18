@@ -761,8 +761,14 @@ public static class Settings
     private static float _volumeSfx = 0.8f;
     private static float _volumeHitSound = 0.8f;
 
+    /// <summary>窗口失焦时音乐降低的比例（0 = 不降低，1 = 完全静音）。</summary>
+    private static float _musicFocusDuck = 0.5f;
+
     /// <summary>主音量（全局）。</summary>
     public static float VolumeMaster => _volumeMaster;
+
+    /// <summary>失焦时音乐降低的比例（0~1）。</summary>
+    public static float MusicFocusDuck => _musicFocusDuck;
 
     public static float VolumeMusic => _volumeMusic;
 
@@ -913,6 +919,7 @@ public static class Settings
         _volumeMusic = ReadVolume(config, "volume_music", 0.8f);
         _volumeSfx = ReadVolume(config, "volume_sfx", 0.8f);
         _volumeHitSound = ReadVolume(config, "volume_hit", 0.8f);
+        _musicFocusDuck = ReadVolume(config, "music_focus_duck", 0.5f);
 
         string locale = (string)config.GetValue(Section, "language", Loc.ZhCn);
         _language = locale == Loc.En ? Loc.En : Loc.ZhCn;
@@ -1018,6 +1025,7 @@ public static class Settings
         _volumeMusic = 0.8f;
         _volumeSfx = 0.8f;
         _volumeHitSound = 0.8f;
+        _musicFocusDuck = 0.5f;
         ChartOffsets.Clear();
     }
 
@@ -1098,6 +1106,7 @@ public static class Settings
         config.SetValue(Section, "volume_music", _volumeMusic);
         config.SetValue(Section, "volume_sfx", _volumeSfx);
         config.SetValue(Section, "volume_hit", _volumeHitSound);
+        config.SetValue(Section, "music_focus_duck", _musicFocusDuck);
 
         foreach (var pair in ChartOffsets)
             config.SetValue(PerChartSection, pair.Key, pair.Value);
@@ -1326,6 +1335,14 @@ public static class Settings
     public static void SetVolumeSfx(float value) => SetVolumeInternal(ref _volumeSfx, value, AudioBuses.Sfx);
 
     public static void SetVolumeHitSound(float value) => SetVolumeInternal(ref _volumeHitSound, value, AudioBuses.HitSound);
+
+    /// <summary>设置失焦时音乐降低的比例（0~1）。渐变由 MusicManager 负责。</summary>
+    public static void SetMusicFocusDuck(float value)
+    {
+        _musicFocusDuck = Math.Clamp(value, 0f, 1f);
+        MarkModified();
+        Save();
+    }
 
     private static void SetVolumeInternal(ref float field, float value, string bus)
     {

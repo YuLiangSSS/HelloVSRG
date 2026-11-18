@@ -22,6 +22,12 @@ public static class AudioBuses
 
     private static bool _initialized;
 
+    /// <summary>各总线由设置决定的基准音量（0~1）。</summary>
+    private static readonly Dictionary<string, float> BaseVolumes = new(StringComparer.Ordinal);
+
+    /// <summary>附加增益（例如失焦渐变），最终音量 = 基准音量 × 增益。</summary>
+    private static readonly Dictionary<string, float> Gains = new(StringComparer.Ordinal);
+
     /// <summary>创建总线（幂等）。必须在任何播放器创建之前调用一次。</summary>
     public static void EnsureCreated()
     {
@@ -39,7 +45,7 @@ public static class AudioBuses
         }
     }
 
-    /// <summary>把某条总线的音量设成 0~1 的线性值（内部转 dB）。</summary>
+    /// <summary>把某条总线的基准音量设成 0~1 的线性值（内部转 dB）。</summary>
     public static void SetVolume(string bus, float linear)
     {
         EnsureCreated();
@@ -47,7 +53,33 @@ public static class AudioBuses
         int index = AudioServer.GetBusIndex(bus);
         if (index < 0) return;
 
-        linear = Math.Clamp(linear, 0f, 1f);
+        BaseVolumes[bus] = Math.Clamp(linear, 0f, 1f);
+        ApplyVolume(bus);
+    }
+
+    /// <summary>
+    /// 给某条总线叠加一个 0~1 的增益，和 <see cref="SetVolume"/> 的基准值相乘后生效。
+    /// 用于失焦音乐渐变等临时衰减，不会覆盖用户在设置里调的音量。
+    /// </summary>
+    public static void SetGain(string bus, float gain)
+    {
+        EnsureCreated();
+
+        int index = AudioServer.GetBusIndex(bus);
+        if (index < 0) return;
+
+        Gains[bus] = Math.Clamp(gain, 0f, 1f);
+        ApplyVolume(bus);
+    }
+
+    private static void ApplyVolume(string bus)
+    {
+        int index = AudioServer.GetBusIndex(bus);
+        if (index < 0) return;
+
+        float baseVolume = BaseVolumes.TryGetValue(bus, out float stored) ? stored : 1f;
+        float gain = Gains.TryGetValue(bus, out float storedGain) ? storedGain : 1f;
+        float linear = Math.Clamp(baseVolume * gain, 0f, 1f);
 
         // 0 直接静音，避免 log(0)
         AudioServer.SetBusMute(index, linear <= 0.0001f);
