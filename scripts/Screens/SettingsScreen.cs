@@ -1312,6 +1312,12 @@ public sealed partial class SettingsScreen : Screen
             box.AddChild(Ui.MakeSettingRow(Ui.T("settings.danTableFor", key), opt));
         }
 
+        box.AddChild(MakeSettingSlider(
+            "settings.danLnThreshold", 0, 100, 1,
+            Settings.DanLnThresholdPercent, 30.0,
+            v => $"{v:0}%",
+            v => Settings.SetDanLnThresholdPercent(v)));
+
         return panel;
     }
 

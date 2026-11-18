@@ -377,6 +377,18 @@ public static class Settings
         Save();
     }
 
+    /// <summary>LN 计算阈值（%）：谱面长条占比低于此值时不算 LN 段位（直接空着）。</summary>
+    private static double _danLnThreshold = 30.0;
+
+    public static double DanLnThresholdPercent => _danLnThreshold;
+
+    public static void SetDanLnThresholdPercent(double value)
+    {
+        _danLnThreshold = Math.Clamp(value, 0, 100);
+        MarkModified();
+        Save();
+    }
+
     // ---------- Mod 菜单右侧面板 ----------
 
     /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
@@ -875,6 +887,7 @@ public static class Settings
 
         for (int k = 4; k <= 10; k++)
             _danTable[k] = ClampTable((int)config.GetValue(Section, "dan_table_" + k, _danTable[k]));
+        _danLnThreshold = Math.Clamp((double)config.GetValue(Section, "dan_ln_threshold", 30.0), 0, 100);
         _showScore = (bool)config.GetValue(Section, "show_score", true);
         _comboAffectsScore = (bool)config.GetValue(Section, "combo_affects_score", true);
         int ratingDiff = (int)config.GetValue(Section, "rating_difficulty", (int)RatingDifficultySource.Sun);
@@ -1008,6 +1021,7 @@ public static class Settings
         _vizShowRadar = true;
         _vizShowDan = true;
         ResetDanTableDefaults();
+        _danLnThreshold = 30.0;
         _showScore = true;
         _comboAffectsScore = true;
         _ratingDifficulty = RatingDifficultySource.Sun;
@@ -1086,6 +1100,7 @@ public static class Settings
         config.SetValue(Section, "viz_dan", _vizShowDan);
         for (int k = 4; k <= 10; k++)
             config.SetValue(Section, "dan_table_" + k, DanTableFor(k));
+        config.SetValue(Section, "dan_ln_threshold", _danLnThreshold);
         config.SetValue(Section, "show_score", _showScore);
         config.SetValue(Section, "combo_affects_score", _comboAffectsScore);
         config.SetValue(Section, "rating_difficulty", (int)_ratingDifficulty);

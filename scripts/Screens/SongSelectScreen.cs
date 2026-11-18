@@ -2495,7 +2495,7 @@ public sealed partial class SongSelectScreen : Screen
             SetRadar(_radarLn, ChartSkillset.LnAxisKeys, sk.Ln);
         }
         if (showDan)
-            RebuildDanRow(chart, sk);
+            RebuildDanRow(chart);
     }
 
     private Control MakeRadarBox(string titleKey, RadarChart radar, Color color)
@@ -2516,7 +2516,7 @@ public sealed partial class SongSelectScreen : Screen
         radar.SetData(labels, values, Math.Max(10.0, Settings.AnalysisRadarMax));
     }
 
-    private void RebuildDanRow(ChartInfo chart, ChartSkillset.Result? sk)
+    private void RebuildDanRow(ChartInfo chart)
     {
         foreach (var child in _danRow.GetChildren())
         {
@@ -2527,61 +2527,118 @@ public sealed partial class SongSelectScreen : Screen
         var star = ChartDifficulty.For(chart, _mods);
         double sunnySR = star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
         int keys = Math.Max(1, chart.KeyCount);
+        int tableKey = Settings.DanTableFor(keys);
 
-        _danRow.AddChild(MakeDanPanel("analysis.rc", false, keys, sunnySR, sk?.Rc, ChartSkillset.RcAxisKeys, new Color("ff9f6b")));
-        _danRow.AddChild(MakeDanPanel("analysis.ln", true, keys, sunnySR, sk?.Ln, ChartSkillset.LnAxisKeys, new Color("6fb2ff")));
+        _danRow.AddChild(MakeDanPanel("analysis.rc", false, tableKey, sunnySR, new Color("4fa3ff")));
+
+        // LN 占比低于阈值 → 不算 LN，直接空着
+        var (rice, noodle, _) = ChartDensity.RiceNoodle(chart, _mods);
+        int total = 0, noodleTotal = 0;
+        foreach (var v in rice) total += v;
+        foreach (var v in noodle) { total += v; noodleTotal += v; }
+        double lnPct = total > 0 ? noodleTotal * 100.0 / total : 0;
+
+        if (lnPct >= Settings.DanLnThresholdPercent)
+            _danRow.AddChild(MakeDanPanel("analysis.ln", true, tableKey, sunnySR, new Color("ffa51f")));
+        else
+            _danRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
     }
 
-    private Control MakeDanPanel(string titleKey, bool ln, int keys, double sunnySR,
-        double[]? axisValues, string[]? axisKeys, Color color)
+    private Control MakeDanPanel(string titleKey, bool ln, int tableKey, double sunnySR, Color color)
     {
-        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 10, 10);
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 8, 10);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 2);
+        box.AddThemeConstantOverride("separation", 4);
         card.AddChild(box);
 
-        var head = Ui.MakeLabel($"{Ui.T(titleKey)} {Ui.T("viz.dan")}", 13, color);
+        var head = Ui.MakeLabel(Ui.T(titleKey), 14, color);
         box.AddChild(head);
 
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
-        box.AddChild(row);
+        var content = new HBoxContainer();
+        content.AddThemeConstantOverride("separation", 10);
+        box.AddChild(content);
 
-        int tableKey = Settings.DanTableFor(keys);
-        bool hasDan = ChartDan.TryLookup(tableKey, ln, sunnySR, out var dan);
-        if (hasDan)
+        var tagCol = MakeDanTags(ln);
+        var badge = MakeDanBadge(tableKey, ln, sunnySR, color);
+
+        // 图1：RC 标签在左、段位在右；LN 段位在左、标签在右（镜像）
+        if (ln)
         {
-            var tex = ChartDan.Texture(tableKey, ln, dan.Bare);
-            if (tex != null)
-            {
-                row.AddChild(new TextureRect
-                {
-                    Texture = tex,
-                    CustomMinimumSize = new Vector2(54, 40),
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                    SizeFlagsVertical = SizeFlags.ShrinkCenter,
-                });
-            }
-            var lbl = Ui.MakeLabel(dan.Label, 24, color);
-            lbl.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(lbl);
+            content.AddChild(badge);
+            content.AddChild(tagCol);
         }
         else
         {
-            row.AddChild(Ui.MakeLabel(Ui.T("viz.danNA"), 13, TextDim));
-        }
-
-        if (axisValues != null && axisKeys != null)
-        {
-            var (a, b) = ChartSkillset.TopTwo(axisValues, axisKeys);
-            row.AddChild(Ui.MakeChip(Ui.T(a), color, 12));
-            row.AddChild(Ui.MakeChip(Ui.T(b), color, 12));
+            content.AddChild(tagCol);
+            content.AddChild(badge);
         }
 
         return card;
+    }
+
+    /// <summary>图1 的固定键型标签：RC=Jack/Tech/Speed/Stream；LN=General/Tech/Inverse/Release。</summary>
+    private static VBoxContainer MakeDanTags(bool ln)
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 3);
+
+        (string Key, string Hex)[] tags = ln
+            ? new[] { ("tag.general", "#ff6b6b"), ("tag.tech", "#83cf6b"), ("tag.inverse", "#c59a5c"), ("tag.release", "#4fd6c0") }
+            : new[] { ("tag.jack", "#ec6a9c"), ("tag.tech", "#83cf6b"), ("tag.speed", "#4fa3ff"), ("tag.stream", "#8f6bd8") };
+
+        foreach (var (key, hex) in tags)
+        {
+            var chip = Ui.MakeChip(Ui.T(key), new Color(hex), 11);
+            chip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            col.AddChild(chip);
+        }
+        return col;
+    }
+
+    /// <summary>段位徽章：圆形段位图 + 变体（如 ++），没有图时退回完整文字。</summary>
+    private static Control MakeDanBadge(int tableKey, bool ln, double sunnySR, Color color)
+    {
+        var wrap = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        wrap.AddThemeConstantOverride("separation", 0);
+
+        if (!ChartDan.TryLookup(tableKey, ln, sunnySR, out var dan))
+            return wrap;
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 4);
+        var tex = ChartDan.Texture(tableKey, ln, dan.Bare);
+        if (tex != null)
+        {
+            row.AddChild(new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(40, 40),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            });
+
+            string variant = dan.Label.StartsWith(dan.Bare, StringComparison.Ordinal)
+                ? dan.Label[dan.Bare.Length..]
+                : dan.Label;
+            if (variant.Length > 0)
+            {
+                var v = Ui.MakeLabel(variant, 20, color);
+                v.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(v);
+            }
+        }
+        else
+        {
+            var full = Ui.MakeLabel(dan.Label, 20, color);
+            full.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(full);
+        }
+
+        wrap.AddChild(row);
+        return wrap;
     }
 
     private void StartSelected()
