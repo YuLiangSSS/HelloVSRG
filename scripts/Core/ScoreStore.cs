@@ -172,8 +172,9 @@ public static class ScoreStore
     /// 成绩文件结构版本。加入回放功能后，旧版（无回放）成绩不再兼容——
     /// 读取到旧版本时整体清空（连同旧回放），用户从新版本重新开始记录。
     /// 升到 2：每条成绩带 ReplayId。
+    /// 升到 3：清理遗留历史（含旧 AUTO 记录）；AUTO 之后默认不入库。
     /// </summary>
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
 
     /// <summary>每个谱面保留多少条历史（防止无限增长）。</summary>
     private const int MaxHistory = 30;
@@ -277,6 +278,8 @@ public static class ScoreStore
     public static bool Submit(string chartPath, ScoreRecord record)
     {
         if (string.IsNullOrEmpty(chartPath)) return false;
+        // 自动回放（AUTO）默认不记成绩：既不进历史，也不参与最佳
+        if (record == null || record.Autoplay) return false;
         Load();
 
         if (!Data.TryGetValue(chartPath, out var entry))

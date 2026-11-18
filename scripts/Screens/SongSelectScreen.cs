@@ -122,11 +122,6 @@ public sealed partial class SongSelectScreen : Screen
     private LineEdit? _playlistName;
     private Label? _playlistStatus;
 
-    /// <summary>成绩历史对话框（懒创建）。</summary>
-    private ConfirmationDialog? _scoresDialog;
-    private VBoxContainer? _scoresRows;
-    private ScoreTrendGraph? _scoresTrend;
-
     // ---------- 右侧「历史成绩」滑出抽屉 ----------
     private Control? _historyRoot;
     private PanelContainer? _historyTab;
@@ -265,7 +260,6 @@ public sealed partial class SongSelectScreen : Screen
 
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
         actions.AddChild(Ui.MakeButton(Ui.T("select.playlists"), OnPlaylistsPressed, 17));
-        actions.AddChild(Ui.MakeButton(Ui.T("select.scores"), OnScoresPressed, 17));
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
@@ -2208,19 +2202,24 @@ public sealed partial class SongSelectScreen : Screen
         Ui.Fill(_historyRoot);
         AddChild(_historyRoot);
 
+        // 滑出卡片本体（先加，绘制在下层）
+        _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
+        _historyPanel.MouseFilter = MouseFilterEnum.Stop;
+        _historyPanel.Visible = false;
+        _historyRoot.AddChild(_historyPanel);
+
+        // 卡片右边缘的「书脊」：与卡片同底色、同高度，贴在一起看起来是一整块
         _historyTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _historyTab.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, Ui.Presets.CardBgHi, Ui.Accent with { A = 0.75f }, 2, 10, 6, 10));
+        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 8, 6, 10);
+        tabStyle.CornerRadiusTopLeft = 0;
+        tabStyle.CornerRadiusBottomLeft = 0;
+        tabStyle.BorderWidthLeft = 0;
+        _historyTab.AddThemeStyleboxOverride("panel", tabStyle);
         var tabLabel = Ui.MakeLabel(Ui.T("scores.tab"), 14, Ui.Accent);
         tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
         tabLabel.VerticalAlignment = VerticalAlignment.Center;
         _historyTab.AddChild(tabLabel);
         _historyRoot.AddChild(_historyTab);
-
-        _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
-        _historyPanel.MouseFilter = MouseFilterEnum.Stop;
-        _historyPanel.Visible = false;
-        _historyRoot.AddChild(_historyPanel);
 
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
@@ -2241,7 +2240,7 @@ public sealed partial class SongSelectScreen : Screen
         scroll.AddChild(_historyRows);
     }
 
-    /// <summary>按窗口尺寸摆放边缘标签与滑出面板（面板 x 由 _historyOpenT 插值）。</summary>
+    /// <summary>按窗口尺寸摆放边缘「书脊」与滑出面板（两者同高、同底色，贴合成一体）。</summary>
     private void LayoutHistoryDrawer()
     {
         if (_historyRoot == null || _historyPanel == null || _historyTab == null) return;
@@ -2249,18 +2248,22 @@ public sealed partial class SongSelectScreen : Screen
         var size = Size;
         if (size.X < 80) size = GetViewportRect().Size;
 
-        const float tabW = 30f, tabH = 150f, margin = 14f;
-        _historyTab.Size = new Vector2(tabW, tabH);
-        _historyTab.Position = new Vector2(size.X - tabW, (size.Y - tabH) * 0.5f);
-
+        const float tabW = 30f, margin = 14f;
         float panelW = Mathf.Min(400f, size.X * 0.32f);
-        _historyPanel.Size = new Vector2(panelW, size.Y - 2 * margin);
+        float panelH = size.Y - 2 * margin;
 
-        float openX = size.X - tabW - panelW;
-        float closedX = size.X + 4f;
+        _historyPanel.Size = new Vector2(panelW, panelH);
+
+        // 展开时面板右缘压到书脊下面 2px，消除接缝
+        float openX = size.X - tabW - panelW + 2f;
+        float closedX = size.X + 6f;
         float t = _historyOpenT * _historyOpenT * (3f - 2f * _historyOpenT); // smoothstep
         _historyPanel.Position = new Vector2(Mathf.Lerp(closedX, openX, t), margin);
         _historyPanel.Visible = _historyOpenT > 0.01f;
+
+        // 书脊固定在右边缘，和面板同高
+        _historyTab.Size = new Vector2(tabW, panelH);
+        _historyTab.Position = new Vector2(size.X - tabW, margin);
     }
 
     /// <summary>每帧：检测鼠标是否在「边缘标签 / 滑出面板」上，驱动展开/收起动画。</summary>
@@ -2379,180 +2382,6 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     // ---------- 成绩历史 ----------
-
-    private void OnScoresPressed()
-    {
-        if (_song == null || _song.Charts.Count == 0) return;
-        _scoresDialog ??= BuildScoresDialog();
-        if (_scoresDialog.GetParent() == null) AddChild(_scoresDialog);
-        RefreshScoresDialog();
-        _scoresDialog.PopupCentered(new Vector2I(780, 560));
-    }
-
-    private string CurrentChartPathForScores()
-    {
-        if (_song == null || _song.Charts.Count == 0) return "";
-        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        return _song.Charts[index].ChartPath;
-    }
-
-    private ConfirmationDialog BuildScoresDialog()
-    {
-        var dialog = new ConfirmationDialog
-        {
-            Title = Ui.T("scores.title"),
-            OkButtonText = Ui.T("help.close"),
-            CancelButtonText = Ui.T("folders.cancel"),
-            Exclusive = true,
-        };
-
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(720, 460) };
-        box.AddThemeConstantOverride("separation", 10);
-        dialog.AddChild(box);
-
-        // 成绩趋势：把历史成绩按时间画成折线
-        _scoresTrend = new ScoreTrendGraph
-        {
-            CustomMinimumSize = new Vector2(0, 110),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        box.AddChild(_scoresTrend);
-
-        var scroll = new ScrollContainer
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            CustomMinimumSize = new Vector2(0, 320),
-        };
-        box.AddChild(scroll);
-
-        _scoresRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _scoresRows.AddThemeConstantOverride("separation", 4);
-        scroll.AddChild(_scoresRows);
-
-        return dialog;
-    }
-
-    private void RefreshScoresDialog()
-    {
-        if (_scoresRows == null) return;
-
-        foreach (var child in _scoresRows.GetChildren())
-        {
-            _scoresRows.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        string path = CurrentChartPathForScores();
-        var history = ScoreStore.History(path);
-
-        // 趋势图：旧 → 新（history 是新到旧）
-        if (_scoresTrend != null)
-        {
-            var values = new List<double>(history.Count);
-            for (int i = history.Count - 1; i >= 0; i--) values.Add(ScoreRecalc.ConvertToGlobal(history[i]).Score);
-            _scoresTrend.Values = values.ToArray();
-            _scoresTrend.QueueRedraw();
-        }
-
-        if (history.Count == 0)
-        {
-            _scoresRows.AddChild(Ui.MakeLabel(Ui.T("scores.empty"), 16, TextDim));
-            return;
-        }
-
-        int rank = 0;
-        foreach (var rawRec in history)
-        {
-            var rec = ScoreRecalc.ConvertToGlobal(rawRec); // 历史成绩按全局判定换算显示
-            rank++;
-
-            var chartRef = _song!.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)];
-            var rawRef = rawRec;
-
-            // 整行做成可点击按钮：点一下历史成绩 -> 打开这条成绩对应的结算图（结算页里可看回放）
-            var rowBtn = new Button
-            {
-                Flat = true,
-                CustomMinimumSize = new Vector2(0, 40),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                MouseDefaultCursorShape = CursorShape.PointingHand,
-                TooltipText = Ui.T("scores.openResult"),
-            };
-            rowBtn.Pressed += () =>
-            {
-                _scoresDialog?.Hide();
-                Game.Instance?.ShowResult(chartRef, rawRef, null, false);
-            };
-
-            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            Ui.Fill(row);
-            row.AddThemeConstantOverride("separation", 12);
-            rowBtn.AddChild(row);
-
-            var idx = Ui.MakeLabel($"#{rank}", 14, rank == 1 ? new Color("ffe066") : TextDim);
-            idx.CustomMinimumSize = new Vector2(42, 0);
-            idx.VerticalAlignment = VerticalAlignment.Center;
-            idx.MouseFilter = MouseFilterEnum.Ignore;
-            row.AddChild(idx);
-
-            var when = Ui.MakeLabel(rec.AtUtc.ToString("MM-dd HH:mm"), 13, TextDim);
-            when.CustomMinimumSize = new Vector2(96, 0);
-            when.VerticalAlignment = VerticalAlignment.Center;
-            when.MouseFilter = MouseFilterEnum.Ignore;
-            row.AddChild(when);
-
-            var score = Ui.MakeLabel(Settings.ShowScore
-                ? $"{rec.Score:0000000}"
-                : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"), 15, Ui.Accent);
-            score.CustomMinimumSize = new Vector2(96, 0);
-            score.VerticalAlignment = VerticalAlignment.Center;
-            score.MouseFilter = MouseFilterEnum.Ignore;
-            row.AddChild(score);
-
-            var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, Ui.Text);
-            acc.CustomMinimumSize = new Vector2(76, 0);
-            acc.VerticalAlignment = VerticalAlignment.Center;
-            acc.MouseFilter = MouseFilterEnum.Ignore;
-            row.AddChild(acc);
-
-            var combo = Ui.MakeLabel($"x{rec.MaxCombo}", 13, Ui.Pink);
-            combo.CustomMinimumSize = new Vector2(70, 0);
-            combo.VerticalAlignment = VerticalAlignment.Center;
-            combo.MouseFilter = MouseFilterEnum.Ignore;
-            row.AddChild(combo);
-
-            string tag = rec.ModsLabel;
-            if (tag.Length > 0)
-            {
-                var chip = Ui.MakeChip(tag, Ui.Pink, 12);
-                IgnoreMouseDeep(chip);
-                row.AddChild(chip);
-            }
-
-            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
-
-            if (rec.HasReplay)
-            {
-                var replayId = rawRef.ReplayId;
-                var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
-                {
-                    var replay = ReplayStore.Load(replayId);
-                    if (replay == null)
-                    {
-                        Game.Instance?.Notify(Ui.T("result.replayMissing"), "error");
-                        return;
-                    }
-                    _scoresDialog?.Hide();
-                    Game.Instance?.ShowReplay(chartRef, replay);
-                }, 12);
-                watch.CustomMinimumSize = new Vector2(120, 32);
-                row.AddChild(watch);
-            }
-
-            _scoresRows.AddChild(rowBtn);
-        }
-    }
 
     /// <summary>把控件（含子节点）设为鼠标穿透，便于整行按钮接收点击。</summary>
     private static void IgnoreMouseDeep(Node node)
@@ -2990,64 +2819,5 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartPanel();
         RefreshBestScore();
         RefreshChartStats();
-    }
-}
-
-/// <summary>成绩趋势折线图（旧 → 新）。</summary>
-internal sealed partial class ScoreTrendGraph : Control
-{
-    public double[] Values = Array.Empty<double>();
-
-    public override void _Draw()
-    {
-        var size = Size;
-        if (size.X < 40 || size.Y < 30) return;
-
-        // 背景
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.06f, 0.08f, 0.11f, 0.7f));
-
-        if (Values.Length == 0)
-        {
-            var font0 = GetThemeDefaultFont();
-            if (font0 != null)
-                DrawString(font0, new Vector2(12, size.Y * 0.55f), Loc.T("scores.trendEmpty"),
-                    HorizontalAlignment.Left, size.X - 24, 13, Ui.TextDim);
-            return;
-        }
-
-        double min = Values.Min();
-        double max = Values.Max();
-        if (max - min < 1) { max = min + 1; }
-
-        const float pad = 10f;
-        float w = size.X - pad * 2;
-        float h = size.Y - pad * 2 - 16;
-
-        // 网格线
-        for (int i = 1; i < 4; i++)
-            DrawRect(new Rect2(pad, pad + h * i / 4f, w, 1), new Color(1, 1, 1, 0.05f));
-
-        var points = new Vector2[Values.Length];
-        for (int i = 0; i < Values.Length; i++)
-        {
-            float x = Values.Length == 1 ? pad + w * 0.5f : pad + w * i / (Values.Length - 1);
-            float y = pad + h - (float)((Values[i] - min) / (max - min) * h);
-            points[i] = new Vector2(x, y);
-        }
-
-        if (points.Length >= 2)
-            DrawPolyline(points, Ui.Accent, 2f, true);
-
-        // 最佳点标记
-        int bestIndex = Array.IndexOf(Values, Values.Max());
-        if (bestIndex >= 0)
-            DrawCircle(points[bestIndex], 4f, new Color("ffe066"));
-
-        var font = GetThemeDefaultFont();
-        if (font == null) return;
-        DrawString(font, new Vector2(pad, size.Y - 4),
-            $"{min:0000000}", HorizontalAlignment.Left, 90, 11, Ui.TextDim);
-        DrawString(font, new Vector2(size.X - 100, size.Y - 4),
-            $"{max:0000000}", HorizontalAlignment.Right, 90, 11, Ui.TextDim);
     }
 }
