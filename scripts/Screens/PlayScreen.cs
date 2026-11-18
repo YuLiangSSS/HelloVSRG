@@ -742,10 +742,18 @@ public sealed partial class PlayScreen : Screen
             _audio.PitchScale = (float)audioRate;
         }
 
-        // 准备阶段：至少留出一整段下落距离，保证第一个音符从屏幕上方落下（不会凭空出现在中间）；
-        // 再加上设置里的「前摇 / 空段落」，给开头很急促的谱面额外留准备时间。
-        // 因为整段是把 songTime 从负值推进到 0 才播音频，所以音频与音符是同步延后的。
-        _startDelay = _scrollMs + Math.Max(0, Settings.PreRollMs);
+        // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
+        // 才补足差值——给足「完整下落 + 空段落」的准备时间；本来就有长前奏的谱面不额外加空白。
+        // 起始 songTime 从负值推进到 0 才播音频，所以音频与音符是同步延后的。
+        double firstNoteMs = double.PositiveInfinity;
+        foreach (var n in _notes) firstNoteMs = Math.Min(firstNoteMs, n.Time);
+        if (double.IsInfinity(firstNoteMs)) firstNoteMs = 0;
+        firstNoteMs = Math.Max(0, firstNoteMs);
+
+        double prepTarget = Math.Max(0, Settings.PreRollMs);
+        double preRollExtra = Math.Max(0, prepTarget - firstNoteMs);
+
+        _startDelay = _scrollMs + preRollExtra;
         _songTime = -_startDelay;
         _started = false;
 
