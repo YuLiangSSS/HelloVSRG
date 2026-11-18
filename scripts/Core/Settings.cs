@@ -60,7 +60,7 @@ public static class Settings
     private static double _scrollMs = 700;
 
     /// <summary>前摇 / 空段落（毫秒）：额外插入在歌曲开始前的空白准备时间。</summary>
-    private static double _preRollMs = 500;
+    private static double _preRollMs = 2000;
     private static double _globalOffsetMs;
 
     /// <summary>当前选中的皮肤 Id（空串 = 内置默认皮肤）。</summary>
@@ -770,7 +770,7 @@ public static class Settings
 
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
-        _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 500.0), MinPreRollMs, MaxPreRollMs);
+        _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 2000.0), MinPreRollMs, MaxPreRollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _autoplayFromPreview = (bool)config.GetValue(Section, "autoplay_from_preview", true);
@@ -914,7 +914,7 @@ public static class Settings
         _fullscreen = false;
         _language = Loc.ZhCn;
         _scrollMs = 700;
-        _preRollMs = 500;
+        _preRollMs = 2000;
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _autoplayFromPreview = true;

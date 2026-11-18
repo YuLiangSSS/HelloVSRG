@@ -650,7 +650,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         preRollBar.SetValueSilent(Settings.PreRollMs);
-        preRollBar.WithDefault(500);
+        preRollBar.WithDefault(2000);
 
         var preRollValue = Ui.MakeLabel($"{Settings.PreRollMs / 1000.0:0.0} s", 19, Accent);
         preRollValue.CustomMinimumSize = new Vector2(110, 0);
