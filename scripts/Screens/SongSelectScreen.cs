@@ -1599,6 +1599,11 @@ public sealed partial class SongSelectScreen : Screen
     /// </summary>
     private IEnumerable<string> RestoreFolderCandidates()
     {
+        // 0) 全局正在播放的那首歌：进选歌界面时优先对齐它，避免切界面就换歌/重启
+        var playingFolder = Game.Instance?.Music?.CurrentSong?.FolderPath;
+        if (!string.IsNullOrEmpty(playingFolder))
+            yield return playingFolder!;
+
         // 1) 本会话内上次选中
         if (_lastSelectedFolder.Length > 0)
             yield return _lastSelectedFolder;
@@ -2446,19 +2451,24 @@ public sealed partial class SongSelectScreen : Screen
         var chart = _song.Charts[0];
         if (chart.AudioPath.Length == 0) return;
 
-        // 如果正是上次暂停的同一首歌，从暂停处继续；否则按谱面预览时间从头放
-        bool samePaused = music.CurrentSong != null
-            && string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase)
-            && !music.IsPlaying;
+        // 全局同步：如果当前放的正是这首歌，就保持原样，绝不因为切界面/重选而重启或换歌。
+        bool sameSong = music.CurrentSong != null
+            && string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase);
 
-        if (samePaused)
+        if (sameSong)
         {
-            music.ResumeIfPaused();
+            // 正在播放或（听歌里手动）暂停都保持不变；只有在停止（如刚游玩回来）时才续播。
+            if (!music.IsPlaying && !music.IsPaused)
+                music.ResumeIfPaused();
         }
         else
         {
+            // 真正换到另一首歌时，才按谱面预览点开始试听。
             music.Play(_song, -1);
         }
+
+        // 选歌界面语境：自然播完接下一首时回落到谱面预览点
+        music.AutoAdvanceFromStart = false;
 
         _previewDuration = music.Duration;
         _previewTimer = 0;

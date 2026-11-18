@@ -126,15 +126,11 @@ public sealed partial class Game : Control
     private Screen Swap(Screen next, bool pushHistory = false)
     {
         // 音乐与界面切换协调：
-        // - 进游玩界面：停掉选歌音乐（游玩自己有音轨）
-        // - 离开选歌界面：全局播放关闭则暂停（记住进度），开启则继续放
+        // 全局音乐常驻播放，切任何界面都继续放，不因离开选歌/回主菜单而暂停或重启——
+        // 只有进入游玩界面才停（游玩自带音轨）。
         if (next is PlayScreen)
         {
             Music?.Stop();
-        }
-        else if (_current is SongSelectScreen && next is not SongSelectScreen && next is not PlayScreen)
-        {
-            if (!Settings.GlobalPlayback) Music?.Pause();
         }
 
         if (_current != null)

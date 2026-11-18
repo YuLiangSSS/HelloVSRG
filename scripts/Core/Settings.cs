@@ -551,9 +551,6 @@ public static class Settings
     private static PlayOnLaunchMode _playOnLaunch = PlayOnLaunchMode.ResumeLast;
     private static PlayEndMode _playEnd = PlayEndMode.Sequential;
 
-    /// <summary>选歌界面以外的界面是否继续播放音乐。</summary>
-    private static bool _globalPlayback;
-
     /// <summary>上次播放的歌曲文件夹路径（用于启动续播）。</summary>
     private static string _lastSongFolder = "";
 
@@ -647,9 +644,6 @@ public static class Settings
     public static PlayOnLaunchMode PlayOnLaunch => _playOnLaunch;
 
     public static PlayEndMode PlayEnd => _playEnd;
-
-    /// <summary>选歌以外的界面是否继续播放音乐。</summary>
-    public static bool GlobalPlayback => _globalPlayback;
 
     /// <summary>上次播放的歌曲文件夹（空串表示无）。</summary>
     public static string LastSongFolder => _lastSongFolder;
@@ -778,7 +772,6 @@ public static class Settings
         _playOnLaunch = launchMode is >= 0 and <= 1 ? (PlayOnLaunchMode)launchMode : PlayOnLaunchMode.ResumeLast;
         int endMode = (int)config.GetValue(Section, "play_end", (int)PlayEndMode.Sequential);
         _playEnd = endMode is >= 0 and <= 2 ? (PlayEndMode)endMode : PlayEndMode.Sequential;
-        _globalPlayback = (bool)config.GetValue(Section, "global_playback", false);
         _lastSongFolder = (string)config.GetValue(Section, "last_song_folder", "");
         _lastSongPosMs = Math.Max(0, (double)config.GetValue(Section, "last_song_pos_ms", 0.0));
 
@@ -920,7 +913,6 @@ public static class Settings
         _autoplayFromPreview = true;
         _playOnLaunch = PlayOnLaunchMode.ResumeLast;
         _playEnd = PlayEndMode.Sequential;
-        _globalPlayback = false;
         _lastSongFolder = "";
         _lastSongPosMs = 0;
         _oszTarget = OszImportTarget.Mapset;
@@ -992,7 +984,6 @@ public static class Settings
         config.SetValue(Section, "autoplay_from_preview", _autoplayFromPreview);
         config.SetValue(Section, "play_on_launch", (int)_playOnLaunch);
         config.SetValue(Section, "play_end", (int)_playEnd);
-        config.SetValue(Section, "global_playback", _globalPlayback);
         config.SetValue(Section, "last_song_folder", _lastSongFolder);
         config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
         config.SetValue(Section, "osz_import_target", (int)_oszTarget);
@@ -1246,13 +1237,6 @@ public static class Settings
     public static void SetPlayEnd(PlayEndMode mode)
     {
         _playEnd = mode;
-        MarkModified();
-        Save();
-    }
-
-    public static void SetGlobalPlayback(bool enabled)
-    {
-        _globalPlayback = enabled;
         MarkModified();
         Save();
     }

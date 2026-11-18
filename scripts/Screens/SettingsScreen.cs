@@ -368,7 +368,6 @@ public sealed partial class SettingsScreen : Screen
         ["settings.restSkipThreshold"] = new[] { "skip", "rest", "跳段", "休息" },
         ["settings.skipLead"] = new[] { "skip", "lead", "跳段", "提前量" },
         ["settings.playEndLabel"] = new[] { "playback", "loop", "shuffle", "播放" },
-        ["settings.globalPlayback"] = new[] { "playback", "music", "global", "播放", "音乐" },
         ["settings.analysisSection"] = new[] { "analysis", "radar", "skill", "分析", "雷达", "技巧" },
         ["settings.showAnalysis"] = new[] { "analysis", "radar", "analyze", "分析", "雷达" },
         ["settings.showPp"] = new[] { "pp", "performance", "points", "⚡", "表现分", "分数" },
@@ -1010,16 +1009,7 @@ public sealed partial class SettingsScreen : Screen
             Settings.SetPlayEnd((Settings.PlayEndMode)Mathf.Clamp((int)index, 0, 2));
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.playEndLabel"), endOption));
 
-        // 全局播放
-        var globalToggle = new CheckBox
-        {
-            Text = Ui.T("settings.globalPlayback"),
-            ButtonPressed = Settings.GlobalPlayback,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        globalToggle.Toggled += on => Settings.SetGlobalPlayback(on);
-        box.AddChild(globalToggle);
-
+        // 全局音乐：跨界面常驻播放（见 Game 的界面切换逻辑），不再提供关闭开关
         var musicNote = Ui.MakeLabel(Ui.T("settings.musicNote"), 14, TextDim);
         musicNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(musicNote);

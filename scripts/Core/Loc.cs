@@ -640,9 +640,8 @@ public static class Loc
         ["settings.playEndLoopOne"] = ("单曲循环", "Repeat one"),
         ["settings.playEndShuffle"] = ("随机播放", "Shuffle"),
         ["settings.playEndSequential"] = ("顺序循环", "Sequential"),
-        ["settings.globalPlayback"] = ("在选歌界面以外的界面也继续播放音乐", "Keep playing music outside song select"),
-        ["settings.musicNote"] = ("这些设置控制选歌音乐的播放：启动时放哪首、一首放完怎么接、离开选歌界面后是否继续放。",
-            "These control song-select music: what plays on launch, what happens when a song ends, and whether music keeps playing after leaving song select."),
+        ["settings.musicNote"] = ("音乐现在会在各界面持续播放（进入游玩时除外）：这里设置启动时放哪首、一首歌曲播完怎么接。",
+            "Music now keeps playing across all screens (except during gameplay): set what plays on launch and what happens when a song ends here."),
 
         // 歌曲文件夹系统
         ["folders.title"] = ("歌曲文件夹", "Song Folders"),

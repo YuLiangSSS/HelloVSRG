@@ -119,7 +119,7 @@ public sealed partial class ListeningScreen : Screen
         ctrl.Alignment = BoxContainer.AlignmentMode.Center;
         col.AddChild(ctrl);
 
-        var prev = Ui.MakeButton("⏮", () => { Music?.PlayPrev(); UpdateSongInfo(); }, 22);
+        var prev = Ui.MakeButton("⏮", () => { Music?.PlayPrev(fromStart: true); UpdateSongInfo(); }, 22);
         prev.CustomMinimumSize = new Vector2(64, 50);
         ctrl.AddChild(prev);
 
@@ -129,13 +129,13 @@ public sealed partial class ListeningScreen : Screen
         _playBtn.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("234052"), Ui.Accent, 2, 10, 20, 12));
         ctrl.AddChild(_playBtn);
 
-        var next = Ui.MakeButton("⏭", () => { Music?.PlayNext(); UpdateSongInfo(); }, 22);
+        var next = Ui.MakeButton("⏭", () => { Music?.PlayNext(fromStart: true); UpdateSongInfo(); }, 22);
         next.CustomMinimumSize = new Vector2(64, 50);
         ctrl.AddChild(next);
 
         ctrl.AddChild(Ui.HSpacer(16));
 
-        var shuffle = Ui.MakeButton(Ui.T("listen.shuffle"), () => { Music?.PlayRandom(); UpdateSongInfo(); }, 15);
+        var shuffle = Ui.MakeButton(Ui.T("listen.shuffle"), () => { Music?.PlayRandom(fromStart: true); UpdateSongInfo(); }, 15);
         shuffle.CustomMinimumSize = new Vector2(0, 46);
         ctrl.AddChild(shuffle);
 
@@ -186,12 +186,16 @@ public sealed partial class ListeningScreen : Screen
                 foreach (var s in songs)
                     if (string.Equals(s.FolderPath, last, StringComparison.OrdinalIgnoreCase)) { start = s; break; }
             }
-            music.Play(start, -1);
+            // 听歌模式：第一首从头播放
+            music.PlayFromStart(start);
         }
         else if (!music.IsPlaying && !music.IsPaused)
         {
-            music.Play(music.CurrentSong, Settings.LastSongPosMs);
+            music.PlayFromStart(music.CurrentSong);
         }
+
+        // 听歌模式里切歌/自然接下一首都从头开始，而不是跳到谱面预览点
+        music.AutoAdvanceFromStart = true;
     }
 
     private void CycleStyle()
@@ -269,11 +273,11 @@ public sealed partial class ListeningScreen : Screen
                 AcceptEvent();
                 break;
             case Key.Left:
-                Music?.PlayPrev(); UpdateSongInfo();
+                Music?.PlayPrev(fromStart: true); UpdateSongInfo();
                 AcceptEvent();
                 break;
             case Key.Right:
-                Music?.PlayNext(); UpdateSongInfo();
+                Music?.PlayNext(fromStart: true); UpdateSongInfo();
                 AcceptEvent();
                 break;
             case Key.V:

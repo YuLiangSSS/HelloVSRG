@@ -69,9 +69,22 @@ public sealed partial class MusicManager : Node
     public IReadOnlyList<SongSet> Library => _library;
 
     /// <summary>
-    /// 播放一首歌。<paramref name="startMs"/> 小于 0 时用谱面的 PreviewTime 起步。
+    /// 自动续播/切歌时是否从头开始。
+    /// 听歌模式（一把把当播放器用）为 true；选歌界面试听为 false（从谱面预览点起）。
+    /// 歌曲自然播完后的「单曲循环 / 随机 / 顺序」都遵循这个标记。
     /// </summary>
-    public void Play(SongSet song, double startMs)
+    public bool AutoAdvanceFromStart { get; set; }
+
+    /// <summary>
+    /// 播放一首歌。<paramref name="startMs"/> 小于 0 时用谱面的 PreviewTime 起步。
+    /// 选歌界面试听走这里：从谱面预览点开始，续播也按预览点。
+    /// </summary>
+    public void Play(SongSet song, double startMs) => PlayInternal(song, startMs, fromStart: false);
+
+    /// <summary>从头开始播放（听歌模式切歌 / 重新起播用）。</summary>
+    public void PlayFromStart(SongSet song) => PlayInternal(song, 0, fromStart: true);
+
+    private void PlayInternal(SongSet song, double startMs, bool fromStart)
     {
         if (song == null || song.Charts.Count == 0) return;
 
@@ -95,6 +108,7 @@ public sealed partial class MusicManager : Node
         Duration = _player.Stream.GetLength();
         _startMs = startMs >= 0 ? startMs
             : (chart.PreviewTime > 0 ? chart.PreviewTime : 0);
+        AutoAdvanceFromStart = fromStart;
 
         _stoppingIntentionally = false;
         _paused = false;
@@ -128,20 +142,27 @@ public sealed partial class MusicManager : Node
         else ResumeKeep();
     }
 
-    /// <summary>下一首（顺序，循环）。</summary>
-    public void PlayNext()
+    /// <summary>下一首（顺序，循环）。<paramref name="fromStart"/> 为 true 时从头播放。</summary>
+    public void PlayNext(bool fromStart = false)
     {
         if (_library.Count == 0) return;
         int i = CurrentSong == null ? -1 : IndexOf(CurrentSong);
-        Play(_library[(i + 1 + _library.Count) % _library.Count], -1);
+        PlayQueued(_library[(i + 1 + _library.Count) % _library.Count], fromStart);
     }
 
-    /// <summary>上一首（顺序，循环）。</summary>
-    public void PlayPrev()
+    /// <summary>上一首（顺序，循环）。<paramref name="fromStart"/> 为 true 时从头播放。</summary>
+    public void PlayPrev(bool fromStart = false)
     {
         if (_library.Count == 0) return;
         int i = CurrentSong == null ? 0 : IndexOf(CurrentSong);
-        Play(_library[(i - 1 + _library.Count) % _library.Count], -1);
+        PlayQueued(_library[(i - 1 + _library.Count) % _library.Count], fromStart);
+    }
+
+    /// <summary>切到一首指定歌：fromStart 从头，否则按谱面预览点。</summary>
+    private void PlayQueued(SongSet song, bool fromStart)
+    {
+        if (fromStart) PlayFromStart(song);
+        else Play(song, -1);
     }
 
     /// <summary>
@@ -159,12 +180,12 @@ public sealed partial class MusicManager : Node
         return true;
     }
 
-    /// <summary>随机播放一首（用于启动时「随机播放」）。</summary>
-    public bool PlayRandom()
+    /// <summary>随机播放一首（用于启动时「随机播放」或听歌随机切歌）。</summary>
+    public bool PlayRandom(bool fromStart = false)
     {
         if (_library.Count == 0) return false;
         var song = _library[Random.Shared.Next(_library.Count)];
-        Play(song, -1);
+        PlayQueued(song, fromStart);
         return true;
     }
 
@@ -175,14 +196,14 @@ public sealed partial class MusicManager : Node
         _player?.Stop();
     }
 
-    /// <summary>暂停（全局播放关闭且离开选歌时用，保留进度）。</summary>
+    /// <summary>暂停（保留进度）。</summary>
     public void Pause()
     {
-        _stoppingIntentionally = true;
-        _player?.Stop();
-        // 记录当前位置，回来时从这里继续
+        // 必须先记录位置：Stop 之后 GetPlaybackPosition() 会归零
         if (CurrentSong != null)
             Settings.SetLastSong(CurrentSong.FolderPath, PositionMs);
+        _stoppingIntentionally = true;
+        _player?.Stop();
     }
 
     /// <summary>从当前位置继续（如果之前暂停了）。</summary>
@@ -223,11 +244,16 @@ public sealed partial class MusicManager : Node
         switch (Settings.PlayEnd)
         {
             case Settings.PlayEndMode.LoopOne:
-                if (CurrentSong != null) Play(CurrentSong, _startMs);
+                if (CurrentSong != null)
+                {
+                    // 听歌模式循环从头，试听循环从预览点
+                    if (AutoAdvanceFromStart) PlayFromStart(CurrentSong);
+                    else Play(CurrentSong, _startMs);
+                }
                 break;
 
             case Settings.PlayEndMode.Shuffle:
-                if (!PlayRandom()) StopAfterEnd();
+                if (!PlayRandom(AutoAdvanceFromStart)) StopAfterEnd();
                 break;
 
             case Settings.PlayEndMode.Sequential:
@@ -242,7 +268,7 @@ public sealed partial class MusicManager : Node
 
         int index = CurrentSong == null ? -1 : IndexOf(CurrentSong);
         int next = index < 0 ? 0 : (index + 1) % _library.Count;
-        Play(_library[next], -1);
+        PlayQueued(_library[next], AutoAdvanceFromStart);
     }
 
     private int IndexOf(SongSet song)
