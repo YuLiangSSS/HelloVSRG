@@ -196,8 +196,8 @@ public sealed partial class ListeningScreen : Screen
             music.PlayFromStart(music.CurrentSong);
         }
 
-        // 听歌模式里切歌/自然接下一首都从头开始，而不是跳到谱面预览点
-        music.AutoAdvanceFromStart = true;
+        // 听歌模式属于「全局播放」：播完按全局切歌方式切歌，切歌从头播放
+        music.PreviewMode = false;
     }
 
     private void CycleStyle()

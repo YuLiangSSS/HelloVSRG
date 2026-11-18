@@ -131,6 +131,12 @@ public sealed partial class Game : Control
         if (next is PlayScreen)
         {
             Music?.Stop();
+            if (Music != null) Music.PreviewMode = false;
+        }
+        else if (_current is SongSelectScreen && next is not SongSelectScreen)
+        {
+            // 离开选歌但音乐还在放：切到「全局播放」语境，之后播完按全局切歌方式（从头）切歌
+            if (Music != null) Music.PreviewMode = false;
         }
 
         if (_current != null)

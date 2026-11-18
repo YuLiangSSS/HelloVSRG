@@ -638,10 +638,10 @@ public static class Loc
         ["settings.launchModeLabel"] = ("启动时", "On Launch"),
         ["settings.launchResume"] = ("继续播放上次的歌", "Resume last song"),
         ["settings.launchRandom"] = ("随机播放", "Shuffle"),
-        ["settings.playEndLabel"] = ("一首播完后", "When a song ends"),
+        ["settings.playEndLabel"] = ("一首播完后（全局切歌方式）", "When a song ends (global play mode)"),
         ["settings.playEndLoopOne"] = ("单曲循环", "Repeat one"),
-        ["settings.playEndShuffle"] = ("随机播放", "Shuffle"),
-        ["settings.playEndSequential"] = ("顺序循环", "Sequential"),
+        ["settings.playEndShuffle"] = ("随机", "Shuffle"),
+        ["settings.playEndSequential"] = ("循环", "Sequential"),
         ["settings.musicNote"] = ("音乐现在会在各界面持续播放（进入游玩时除外）：这里设置启动时放哪首、一首歌曲播完怎么接。",
             "Music now keeps playing across all screens (except during gameplay): set what plays on launch and what happens when a song ends here."),
 

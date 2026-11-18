@@ -2617,8 +2617,8 @@ public sealed partial class SongSelectScreen : Screen
             music.Play(_song, -1);
         }
 
-        // 选歌界面语境：自然播完接下一首时回落到谱面预览点
-        music.AutoAdvanceFromStart = false;
+        // 选歌界面语境：播完循环当前选曲的预览，不跟随全局切歌方式
+        music.PreviewMode = true;
 
         _previewDuration = music.Duration;
         _previewTimer = 0;

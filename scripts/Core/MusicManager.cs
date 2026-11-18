@@ -7,9 +7,9 @@ namespace HelloVSRG.Core;
 
 /// <summary>
 /// 全局音乐播放器。持有一个常驻 AudioStreamPlayer，负责：
-/// - 选歌界面试听、以及「全局播放」开启时跨界面继续播放；
+/// - 选歌界面试听、以及跨界面继续播放；
 /// - 记录/恢复上次播放的歌曲与进度；
-/// - 歌曲播完后的处理：单曲循环 / 随机播放 / 顺序循环。
+/// - 歌曲播完后的处理：选歌界面里循环当前预览；其余界面按全局切歌方式（单曲循环 / 随机 / 循环）。
 ///
 /// 挂在 Game 下常驻，不随界面销毁，所以换界面音乐不会断。
 /// </summary>
@@ -69,22 +69,21 @@ public sealed partial class MusicManager : Node
     public IReadOnlyList<SongSet> Library => _library;
 
     /// <summary>
-    /// 自动续播/切歌时是否从头开始。
-    /// 听歌模式（一把把当播放器用）为 true；选歌界面试听为 false（从谱面预览点起）。
-    /// 歌曲自然播完后的「单曲循环 / 随机 / 顺序」都遵循这个标记。
+    /// true = 选歌界面预览语境：歌曲播完会从当前选曲的预览点重新循环；
+    /// false = 全局播放语境（主菜单 / 听歌模式等）：播完按全局切歌方式切歌，且切歌一律从头播放。
     /// </summary>
-    public bool AutoAdvanceFromStart { get; set; }
+    public bool PreviewMode { get; set; }
 
     /// <summary>
     /// 播放一首歌。<paramref name="startMs"/> 小于 0 时用谱面的 PreviewTime 起步。
-    /// 选歌界面试听走这里：从谱面预览点开始，续播也按预览点。
+    /// 选歌界面试听走这里：从谱面预览点开始。
     /// </summary>
-    public void Play(SongSet song, double startMs) => PlayInternal(song, startMs, fromStart: false);
+    public void Play(SongSet song, double startMs) => PlayInternal(song, startMs);
 
-    /// <summary>从头开始播放（听歌模式切歌 / 重新起播用）。</summary>
-    public void PlayFromStart(SongSet song) => PlayInternal(song, 0, fromStart: true);
+    /// <summary>从头开始播放（听歌模式切歌 / 全局切歌用）。</summary>
+    public void PlayFromStart(SongSet song) => PlayInternal(song, 0);
 
-    private void PlayInternal(SongSet song, double startMs, bool fromStart)
+    private void PlayInternal(SongSet song, double startMs)
     {
         if (song == null || song.Charts.Count == 0) return;
 
@@ -108,7 +107,6 @@ public sealed partial class MusicManager : Node
         Duration = _player.Stream.GetLength();
         _startMs = startMs >= 0 ? startMs
             : (chart.PreviewTime > 0 ? chart.PreviewTime : 0);
-        AutoAdvanceFromStart = fromStart;
 
         _stoppingIntentionally = false;
         _paused = false;
@@ -232,7 +230,7 @@ public sealed partial class MusicManager : Node
         return null;
     }
 
-    /// <summary>歌曲自然播完：按设置决定下一首。</summary>
+    /// <summary>歌曲自然播完：选歌界面循环预览，其余界面按全局切歌方式。</summary>
     private void OnFinished()
     {
         if (_stoppingIntentionally)
@@ -241,24 +239,38 @@ public sealed partial class MusicManager : Node
             return;
         }
 
+        // 选歌界面：始终循环当前选曲的预览（从预览点重新开始），不跟随全局切歌方式
+        if (PreviewMode && CurrentSong != null)
+        {
+            Play(CurrentSong, PreviewStartMs);
+            return;
+        }
+
+        // 其他界面（全局播放）：按全局切歌方式切歌，且一律从头播放
         switch (Settings.PlayEnd)
         {
             case Settings.PlayEndMode.LoopOne:
-                if (CurrentSong != null)
-                {
-                    // 听歌模式循环从头，试听循环从预览点
-                    if (AutoAdvanceFromStart) PlayFromStart(CurrentSong);
-                    else Play(CurrentSong, _startMs);
-                }
+                if (CurrentSong != null) PlayFromStart(CurrentSong);
                 break;
 
             case Settings.PlayEndMode.Shuffle:
-                if (!PlayRandom(AutoAdvanceFromStart)) StopAfterEnd();
+                if (!PlayRandom(fromStart: true)) StopAfterEnd();
                 break;
 
             case Settings.PlayEndMode.Sequential:
                 PlayNextSequential();
                 break;
+        }
+    }
+
+    /// <summary>当前歌曲的预览起点（毫秒）：谱面 PreviewTime，没有则从头。</summary>
+    private double PreviewStartMs
+    {
+        get
+        {
+            if (CurrentSong == null || CurrentSong.Charts.Count == 0) return 0;
+            double p = CurrentSong.Charts[0].PreviewTime;
+            return p > 0 ? p : 0;
         }
     }
 
@@ -268,7 +280,7 @@ public sealed partial class MusicManager : Node
 
         int index = CurrentSong == null ? -1 : IndexOf(CurrentSong);
         int next = index < 0 ? 0 : (index + 1) % _library.Count;
-        PlayQueued(_library[next], AutoAdvanceFromStart);
+        PlayFromStart(_library[next]);
     }
 
     private int IndexOf(SongSet song)
