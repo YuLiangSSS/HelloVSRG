@@ -27,6 +27,9 @@ public static class ChartSkillset
         public double Nps;
         public int NoteCount;
         public bool Valid;
+
+        /// <summary>调试用原始指标：nps, peakNps, chordRatio, jackRatio, jackNps, holdRatio, anchor, releaseClusters。</summary>
+        public double[] Raw = new double[8];
     }
 
     /// <summary>RC 轴标签 key（顺序与 Result.Rc 对应）。</summary>
@@ -161,21 +164,31 @@ public static class ChartSkillset
         // ---- 归一化工具：0..10 饱和 ----
         static double Sat(double x, double scale) => x <= 0 ? 0 : 10.0 * (1.0 - Math.Exp(-x / scale));
 
-        // RC 轴: Bracket, Jack, Burst, LnHold, LnRelease, Anchor
-        res.Rc[0] = Sat(nps * (0.5 + chordRatio * 1.4), 5.0);           // Bracket (权)
-        res.Rc[1] = Sat(jackRatio * 22.0 + jackNps * 0.6, 6.0);         // Jack (叠)
-        res.Rc[2] = Sat(peakNps * 0.75, 6.5);                           // Burst (爆发)
-        res.Rc[3] = Sat(holdRatio * 14.0 + avgHoldSec * 1.2, 4.0);      // LnHold (长按)
-        res.Rc[4] = Sat(releaseClusters * 2.2 + (holdRatio * 6.0), 3.5);// LnRelease (放手)
-        res.Rc[5] = Sat(anchor * 0.9, 5.0);                             // Anchor (锚点)
+        res.Raw[0] = nps;
+        res.Raw[1] = peakNps;
+        res.Raw[2] = chordRatio;
+        res.Raw[3] = jackRatio;
+        res.Raw[4] = jackNps;
+        res.Raw[5] = holdRatio;
+        res.Raw[6] = anchor;
+        res.Raw[7] = releaseClusters;
+
+        // RC 轴: Bracket, Jack, Burst, LnHold, LnRelease, Anchor（已按实测谱面标定，避免全体饱和）
+        double releaseDensity = holds > 0 ? releaseClusters / (double)holds : 0;
+        res.Rc[0] = Sat(nps * (0.4 + chordRatio), 9.0);               // Bracket 权
+        res.Rc[1] = Sat(jackRatio * 2.0 + jackNps * 0.8, 2.5);        // Jack 叠
+        res.Rc[2] = Sat(peakNps * 0.18, 5.0);                         // Burst 爆发
+        res.Rc[3] = Sat(holdRatio * 8.0, 3.0);                        // LnHold 长按
+        res.Rc[4] = Sat(releaseDensity * 6.0 + holdRatio * 3.0, 2.5); // LnRelease 放手
+        res.Rc[5] = Sat(anchor / 6.0, 2.0);                           // Anchor 锚点
 
         // LN 轴: Stream, Jumpstream, Chordjack, Handstream, Jack, Stamina
-        res.Ln[0] = Sat(nps * (1.0 - chordRatio) * 1.2, 5.5);           // Stream (切)
-        res.Ln[1] = Sat(nps * twoRatio * 1.6 + nps * 0.15, 5.0);        // Jumpstream (滑切)
-        res.Ln[2] = Sat(jackRatio * chordRatio * 40.0 + threeRatio * 6.0, 4.5); // Chordjack (大叠)
-        res.Ln[3] = Sat(nps * threeRatio * 1.8, 4.0);                   // Handstream (多切)
-        res.Ln[4] = Sat(jackRatio * 18.0 + jackNps * 0.5, 6.0);         // Jack (叠)
-        res.Ln[5] = Sat((lengthSec / 60.0) * (nps / 6.0) * 4.0, 4.0);   // Stamina (耐力)
+        res.Ln[0] = Sat(nps * (1.0 - chordRatio) * 0.6, 5.0);         // Stream 切
+        res.Ln[1] = Sat(nps * chordRatio * 0.5, 6.0);                 // Jumpstream 滑切
+        res.Ln[2] = Sat(jackRatio * chordRatio * 8.0, 2.0);           // Chordjack 大叠
+        res.Ln[3] = Sat(nps * chordRatio * chordRatio * 0.9, 4.0);    // Handstream 多切
+        res.Ln[4] = Sat(jackRatio * 2.0 + jackNps * 0.8, 2.5);        // Jack 叠
+        res.Ln[5] = Sat(Math.Min(lengthSec / 120.0, 1.8) * (nps / 10.0), 2.0); // Stamina 耐力
 
         // ---- 综合评分：取两套轴的高次范数混合 ----
         double RcNorm = PNorm(res.Rc, 4);
