@@ -187,6 +187,7 @@ public static class ChartDan
     // ---------- 段位图片 ----------
 
     private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, Texture2D?> TrimmedTexCache = new(StringComparer.Ordinal);
 
     /// <summary>取段位图片；<paramref name="tableKey"/> 决定用 4/6/7K 哪套图；找不到返回 null。</summary>
     public static Texture2D? Texture(int tableKey, bool ln, string bare)
@@ -226,5 +227,69 @@ public static class ChartDan
 
         TexCache[path] = tex;
         return tex;
+    }
+
+    /// <summary>
+    /// 取裁掉透明边距后的段位图：原始段位图是 1024 方形且四周留白很大，
+    /// 直接塞进 TextureRect 会显得偏小且上下不齐，这里按 alpha 包围盒裁一次并缓存。
+    /// </summary>
+    public static Texture2D? TrimmedTexture(int tableKey, bool ln, string bare)
+    {
+        if (string.IsNullOrEmpty(bare)) return null;
+        int kc = NormalizeTable(tableKey);
+        string rel = kc switch
+        {
+            4 => ln ? $"ln.{bare}.png" : $"reform.{bare}.png",
+            6 => ln ? $"ln-{bare}.png" : $"{bare}.png",
+            _ => ln ? $"ln-{bare}.png" : $"{bare}.png",
+        };
+        string path = $"res://DanImages/{kc}k/{rel}";
+        if (TrimmedTexCache.TryGetValue(path, out var cached)) return cached;
+
+        var tex = Texture(tableKey, ln, bare);
+        Texture2D? result = tex;
+        try
+        {
+            var img = tex?.GetImage();
+            if (img != null)
+            {
+                if (img.IsCompressed()) img.Decompress();
+                if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+
+                int w = img.GetWidth(), h = img.GetHeight();
+                var data = img.GetData();
+                int minX = w, minY = h, maxX = -1, maxY = -1;
+                for (int y = 0; y < h; y++)
+                {
+                    int row = y * w * 4;
+                    for (int x = 0; x < w; x++)
+                    {
+                        if (data[row + x * 4 + 3] <= 8) continue;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+
+                if (maxX >= minX && maxY >= minY)
+                {
+                    const int pad = 8;
+                    int x0 = Math.Max(0, minX - pad);
+                    int y0 = Math.Max(0, minY - pad);
+                    int x1 = Math.Min(w - 1, maxX + pad);
+                    int y1 = Math.Min(h - 1, maxY + pad);
+                    result = new AtlasTexture
+                    {
+                        Atlas = tex,
+                        Region = new Rect2(x0, y0, x1 - x0 + 1, y1 - y0 + 1),
+                    };
+                }
+            }
+        }
+        catch { }
+
+        TrimmedTexCache[path] = result;
+        return result;
     }
 }

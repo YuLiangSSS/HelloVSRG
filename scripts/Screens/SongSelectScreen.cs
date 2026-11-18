@@ -2575,7 +2575,7 @@ public sealed partial class SongSelectScreen : Screen
     private static VBoxContainer MakeDanTags(bool ln)
     {
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 8);
+        col.AddThemeConstantOverride("separation", 14);
 
         (string Key, string Hex)[] tags = ln
             ? new[] { ("tag.general", "#ff6b6b"), ("tag.tech", "#83cf6b"), ("tag.inverse", "#c59a5c"), ("tag.release", "#4fd6c0") }
@@ -2601,13 +2601,13 @@ public sealed partial class SongSelectScreen : Screen
 
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 4);
-        var tex = ChartDan.Texture(tableKey, ln, dan.Bare);
+        var tex = ChartDan.TrimmedTexture(tableKey, ln, dan.Bare);
         if (tex != null)
         {
             row.AddChild(new TextureRect
             {
                 Texture = tex,
-                CustomMinimumSize = new Vector2(40, 40),
+                CustomMinimumSize = new Vector2(34, 26),
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
