@@ -291,7 +291,7 @@ public sealed partial class PlayScreen : Screen
     private Control _pauseRoot = null!;
 
     /// <summary>回放进度条（仅自动回放时创建）。</summary>
-    private SeekBar? _seekBar;
+    private GameProgressBar? _seekBar;
 
     /// <summary>回放进度条拖动中（拖动时不自动推进，方便定位）。</summary>
     private bool _seekDragging;
@@ -1085,7 +1085,7 @@ public sealed partial class PlayScreen : Screen
     /// <summary>在画面最下方创建一条可点击/拖动的回放进度条。</summary>
     private void BuildSeekBar()
     {
-        _seekBar = new SeekBar
+        _seekBar = new GameProgressBar
         {
             // 普通游玩时只读（不抢鼠标），回放时可拖动跳转
             MouseFilter = IsReplayMode ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore,
@@ -1099,7 +1099,9 @@ public sealed partial class PlayScreen : Screen
             _seekBar.DragToggled += dragging => _seekDragging = dragging;
         }
 
-        _seekBar.Configure(TotalSongMs());
+        double[] kps = Array.Empty<double>();
+        try { (kps, _) = ChartDensity.Kps(_chart, _mods); } catch { }
+        _seekBar.Configure(TotalSongMs(), kps);
         ApplySeekBarLayout(_hudConfig);
     }
 
@@ -1122,6 +1124,7 @@ public sealed partial class PlayScreen : Screen
         _seekBar.OffsetBottom = -bottom;
 
         _seekBar.Visible = config.ShowProgressBar;
+        _seekBar.Style = config.ProgressBarStyle;
         _seekBar.Modulate = new Color(1, 1, 1, Mathf.Clamp(config.ProgressBarOpacity, 0f, 1f));
         _seekBar.QueueRedraw();
     }
@@ -3859,136 +3862,4 @@ public sealed partial class PlayScreen : Screen
         _seekBar.SetRatioSilent(total <= 0 ? 0 : pos / total);
     }
 
-    // ---------- 歌曲进度条控件 ----------
-
-    /// <summary>
-    /// 回放进度条：底部一条细进度轨，可点击跳转、拖动定位。
-    /// 自绘，避免 Godot 默认主题在暗色下不可控。
-    /// </summary>
-    private sealed partial class SeekBar : Control
-    {
-        /// <summary>点击/拖动到某比例（0~1）时触发。</summary>
-        public event Action<double>? SeekRequested;
-
-        /// <summary>开始/结束拖动时触发（拖动中 = true）。</summary>
-        public event Action<bool>? DragToggled;
-
-        private double _totalMs = 1;
-        private double _ratio;
-        private bool _dragging;
-        private bool _hover;
-
-        public SeekBar()
-        {
-            FocusMode = FocusModeEnum.None;
-        }
-
-        public void Configure(double totalMs)
-        {
-            _totalMs = Math.Max(1, totalMs);
-            QueueRedraw();
-        }
-
-        /// <summary>只更新显示比例，不触发跳转。</summary>
-        public void SetRatioSilent(double ratio)
-        {
-            if (_dragging) return;
-            double clamped = Math.Clamp(ratio, 0, 1);
-            if (Math.Abs(clamped - _ratio) < 0.0005) return;
-            _ratio = clamped;
-            QueueRedraw();
-        }
-
-        private float TrackHeight => Mathf.Clamp(Size.Y * 0.24f, 4f, 10f);
-
-        private float TrackLeft => 6;
-        private float TrackRight => Size.X - 6;
-        private float TrackY => Size.Y * 0.62f;
-
-        private float HandleX => Mathf.Lerp(TrackLeft, TrackRight, (float)_ratio);
-
-        public override void _GuiInput(InputEvent @event)
-        {
-            if (@event is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
-            {
-                if (mb.Pressed)
-                {
-                    _dragging = true;
-                    DragToggled?.Invoke(true);
-                    ApplyFromX(mb.Position.X);
-                    AcceptEvent();
-                }
-                else
-                {
-                    _dragging = false;
-                    DragToggled?.Invoke(false);
-                    AcceptEvent();
-                }
-                return;
-            }
-
-            if (@event is InputEventMouseMotion mm)
-            {
-                if (_dragging) ApplyFromX(mm.Position.X);
-                else
-                {
-                    bool hover = Math.Abs(mm.Position.Y - TrackY) < 20;
-                    if (hover != _hover) { _hover = hover; QueueRedraw(); }
-                }
-            }
-        }
-
-        public override void _Notification(int what)
-        {
-            if (what == NotificationMouseExit)
-            {
-                _hover = false;
-                QueueRedraw();
-            }
-        }
-
-        private void ApplyFromX(float x)
-        {
-            float span = Mathf.Max(1, TrackRight - TrackLeft);
-            double ratio = Mathf.Clamp((x - TrackLeft) / span, 0, 1);
-            _ratio = ratio;
-            QueueRedraw();
-            SeekRequested?.Invoke(ratio);
-        }
-
-        public override void _Draw()
-        {
-            float y = TrackY;
-            float left = Mathf.Min(TrackLeft, TrackRight);
-            float right = Mathf.Max(TrackLeft, TrackRight);
-            if (right - left < 4) return;
-
-            float trackH = TrackHeight;
-
-            // 轨道底
-            DrawRect(new Rect2(left, y - trackH / 2, right - left, trackH),
-                new Color(1, 1, 1, 0.14f));
-
-            // 已播放部分
-            float gx = HandleX;
-            if (gx > left)
-                DrawRect(new Rect2(left, y - trackH / 2, gx - left, trackH),
-                    new Color(Ui.Accent.R, Ui.Accent.G, Ui.Accent.B, 0.85f));
-
-            // 手柄
-            float radius = _hover || _dragging ? 10f : 8f;
-            DrawCircle(new Vector2(gx, y), radius, _hover || _dragging ? Colors.White : Ui.Accent);
-
-            // 时间文字（右上角，普通游玩也能看到进度）
-            var font = GetThemeDefaultFont();
-            if (font == null || Size.Y < 18) return;
-
-            double posSec = _ratio * _totalMs / 1000.0;
-            double totalSec = _totalMs / 1000.0;
-            string text = $"{(int)(posSec / 60)}:{(int)(posSec % 60):00} / {(int)(totalSec / 60)}:{(int)(totalSec % 60):00}";
-            DrawString(font, new Vector2(left, Math.Max(12, y - trackH / 2 - 4)), text,
-                HorizontalAlignment.Right, right - left, 11, new Color(1, 1, 1, 0.55f));
-        }
-    }
 }
-

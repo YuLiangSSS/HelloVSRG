@@ -322,6 +322,29 @@ public sealed partial class HudEditorScreen : Screen
                     _config.ProgressBarBottom, v => { _config.ProgressBarBottom = (float)v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
                     _config.ProgressBarOpacity, v => { _config.ProgressBarOpacity = (float)v; Apply(); }));
+
+                var styleRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                styleRow.AddThemeConstantOverride("separation", 10);
+                var styleLabel = Ui.MakeLabel(Ui.T("hud.progStyle"), 15, Ui.Text);
+                styleLabel.CustomMinimumSize = new Vector2(120, 0);
+                styleLabel.VerticalAlignment = VerticalAlignment.Center;
+                styleRow.AddChild(styleLabel);
+
+                var styleOption = Ui.MakeOption(14);
+                styleOption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                Ui.FillOption(styleOption,
+                    Ui.T("hud.progStyle.wave"),
+                    Ui.T("hud.progStyle.neon"),
+                    Ui.T("hud.progStyle.seg"),
+                    Ui.T("hud.progStyle.bars"));
+                styleOption.Selected = Mathf.Clamp(_config.ProgressBarStyle, 0, 3);
+                styleOption.ItemSelected += index =>
+                {
+                    _config.ProgressBarStyle = Mathf.Clamp((int)index, 0, 3);
+                    Apply();
+                };
+                styleRow.AddChild(styleOption);
+                _propBox.AddChild(styleRow);
                 break;
 
             case HudLayout.Element.Kps:

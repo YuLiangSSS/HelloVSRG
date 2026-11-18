@@ -46,6 +46,9 @@ public sealed class HudConfig
     /// <summary>进度条整体透明度 0~1。</summary>
     public float ProgressBarOpacity { get; set; } = 0.9f;
 
+    /// <summary>进度条样式：0=密度波形 1=霓虹渐变 2=分段 3=密度柱状。</summary>
+    public int ProgressBarStyle { get; set; } = 0;
+
     // ---------- 计数条 ----------
 
     /// <summary>计数条宽度（像素，基准 900p，会随分辨率缩放）。</summary>
