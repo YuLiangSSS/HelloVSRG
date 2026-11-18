@@ -127,6 +127,14 @@ public sealed partial class SongSelectScreen : Screen
     private VBoxContainer? _scoresRows;
     private ScoreTrendGraph? _scoresTrend;
 
+    // ---------- 右侧「历史成绩」滑出抽屉 ----------
+    private Control? _historyRoot;
+    private PanelContainer? _historyTab;
+    private PanelContainer? _historyPanel;
+    private VBoxContainer? _historyRows;
+    private Label? _historyTitle;
+    private float _historyOpenT; // 0 = 收起，1 = 展开
+
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
 
@@ -167,6 +175,9 @@ public sealed partial class SongSelectScreen : Screen
         Collections.Changed += OnCollectionsChanged;
 
         _lastDiffRevision = ChartDifficulty.Revision;
+
+        // 右侧「历史成绩」滑出抽屉（悬停卡片边缘滑出）
+        BuildHistoryDrawer();
     }
 
     private void OnCollectionsChanged()
@@ -198,6 +209,7 @@ public sealed partial class SongSelectScreen : Screen
         RefreshBestScore();
         RefreshChartListScores();
         RefreshRatingLabel();
+        RebuildHistoryRows();
     }
 
     /// <summary>把难度列表里的「★ 分数」后缀刷成最新成绩。</summary>
@@ -449,7 +461,7 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 60),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += idx => { _lastSelectedChartIndex = (int)idx; RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); };
+        _chartList.ItemSelected += idx => { _lastSelectedChartIndex = (int)idx; RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); RebuildHistoryRows(); };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
@@ -1801,6 +1813,7 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartPanel();
         RefreshModsPanel();
         StartPreview();
+        RebuildHistoryRows();
     }
 
     /// <summary>在信息面板里显示当前难度的最佳成绩。</summary>
@@ -2184,6 +2197,185 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
         _playlistStatus.Text = $"{name} · {Ui.T("playlist.count", Collections.PlaylistCount(name))}";
+    }
+
+    // ---------- 右侧「历史成绩」滑出抽屉 ----------
+
+    /// <summary>在右侧边缘建一个「卡片边缘」标签；鼠标悬停时整块历史成绩卡片从右往左滑出。</summary>
+    private void BuildHistoryDrawer()
+    {
+        _historyRoot = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(_historyRoot);
+        AddChild(_historyRoot);
+
+        _historyTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _historyTab.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, Ui.Presets.CardBgHi, Ui.Accent with { A = 0.75f }, 2, 10, 6, 10));
+        var tabLabel = Ui.MakeLabel(Ui.T("scores.tab"), 14, Ui.Accent);
+        tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        tabLabel.VerticalAlignment = VerticalAlignment.Center;
+        _historyTab.AddChild(tabLabel);
+        _historyRoot.AddChild(_historyTab);
+
+        _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
+        _historyPanel.MouseFilter = MouseFilterEnum.Stop;
+        _historyPanel.Visible = false;
+        _historyRoot.AddChild(_historyPanel);
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        _historyPanel.AddChild(box);
+
+        _historyTitle = Ui.MakeLabel(Ui.T("scores.title"), 17, Ui.Accent);
+        box.AddChild(_historyTitle);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        _historyRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _historyRows.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(_historyRows);
+    }
+
+    /// <summary>按窗口尺寸摆放边缘标签与滑出面板（面板 x 由 _historyOpenT 插值）。</summary>
+    private void LayoutHistoryDrawer()
+    {
+        if (_historyRoot == null || _historyPanel == null || _historyTab == null) return;
+
+        var size = Size;
+        if (size.X < 80) size = GetViewportRect().Size;
+
+        const float tabW = 30f, tabH = 150f, margin = 14f;
+        _historyTab.Size = new Vector2(tabW, tabH);
+        _historyTab.Position = new Vector2(size.X - tabW, (size.Y - tabH) * 0.5f);
+
+        float panelW = Mathf.Min(400f, size.X * 0.32f);
+        _historyPanel.Size = new Vector2(panelW, size.Y - 2 * margin);
+
+        float openX = size.X - tabW - panelW;
+        float closedX = size.X + 4f;
+        float t = _historyOpenT * _historyOpenT * (3f - 2f * _historyOpenT); // smoothstep
+        _historyPanel.Position = new Vector2(Mathf.Lerp(closedX, openX, t), margin);
+        _historyPanel.Visible = _historyOpenT > 0.01f;
+    }
+
+    /// <summary>每帧：检测鼠标是否在「边缘标签 / 滑出面板」上，驱动展开/收起动画。</summary>
+    private void UpdateHistoryDrawer(double delta)
+    {
+        if (_historyRoot == null || _historyTab == null || _historyPanel == null) return;
+
+        var mp = _historyRoot.GetLocalMousePosition();
+        var tabRect = new Rect2(_historyTab.Position, _historyTab.Size).Grow(6);
+        var panelRect = new Rect2(_historyPanel.Position, _historyPanel.Size).Grow(6);
+        bool hover = tabRect.HasPoint(mp) || (_historyOpenT > 0.01f && panelRect.HasPoint(mp));
+        float target = hover ? 1f : 0f;
+
+        _historyOpenT += (target - _historyOpenT) * (1f - Mathf.Exp(-12f * (float)delta));
+        if (Mathf.Abs(target - _historyOpenT) < 0.0015f) _historyOpenT = target;
+
+        LayoutHistoryDrawer();
+    }
+
+    /// <summary>重建右侧历史成绩列表（当前难度的历史）。</summary>
+    private void RebuildHistoryRows()
+    {
+        if (_historyRows == null) return;
+        foreach (var child in _historyRows.GetChildren())
+        {
+            _historyRows.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        string path = CurrentChartPath();
+        var history = path.Length > 0 ? ScoreStore.History(path) : new List<ScoreRecord>();
+        if (_historyTitle != null)
+            _historyTitle.Text = history.Count > 0 ? Ui.T("scores.titleCount", history.Count) : Ui.T("scores.title");
+
+        if (history.Count == 0)
+        {
+            var empty = Ui.MakeLabel(Ui.T("scores.empty"), 13, TextDim);
+            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _historyRows.AddChild(empty);
+            return;
+        }
+
+        ChartInfo? chartRef = _song != null && _song.Charts.Count > 0
+            ? _song.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)]
+            : null;
+
+        int rank = 0;
+        foreach (var rawRec in history)
+        {
+            var rec = ScoreRecalc.ConvertToGlobal(rawRec); // 按全局判定换算显示
+            rank++;
+            var rawRef = rawRec;
+            var chart = chartRef;
+
+            var rowBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(0, 52),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseDefaultCursorShape = CursorShape.PointingHand,
+                TooltipText = Ui.T("scores.openResult"),
+            };
+            if (chart != null)
+                rowBtn.Pressed += () => Game.Instance?.ShowResult(chart, rawRef, null, false);
+
+            var vb = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            Ui.Fill(vb);
+            vb.AddThemeConstantOverride("separation", 1);
+            rowBtn.AddChild(vb);
+
+            var top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            top.AddThemeConstantOverride("separation", 8);
+            vb.AddChild(top);
+
+            var idx = Ui.MakeLabel($"#{rank}", 12, rank == 1 ? new Color("ffe066") : TextDim);
+            idx.VerticalAlignment = VerticalAlignment.Center;
+            idx.MouseFilter = MouseFilterEnum.Ignore;
+            top.AddChild(idx);
+
+            var when = Ui.MakeLabel(rec.AtUtc.ToString("MM-dd HH:mm"), 12, TextDim);
+            when.VerticalAlignment = VerticalAlignment.Center;
+            when.MouseFilter = MouseFilterEnum.Ignore;
+            top.AddChild(when);
+
+            top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+
+            var score = Ui.MakeLabel(
+                Settings.ShowScore ? $"{rec.Score:0000000}" : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"),
+                15, Ui.Accent);
+            score.VerticalAlignment = VerticalAlignment.Center;
+            score.MouseFilter = MouseFilterEnum.Ignore;
+            top.AddChild(score);
+
+            var bottom = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            bottom.AddThemeConstantOverride("separation", 10);
+            vb.AddChild(bottom);
+
+            var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 12, Ui.Text);
+            acc.MouseFilter = MouseFilterEnum.Ignore;
+            bottom.AddChild(acc);
+
+            var combo = Ui.MakeLabel($"x{rec.MaxCombo}", 12, Ui.Pink);
+            combo.MouseFilter = MouseFilterEnum.Ignore;
+            bottom.AddChild(combo);
+
+            string tag = rec.ModsLabel;
+            if (tag.Length > 0)
+            {
+                var chip = Ui.MakeChip(tag, Ui.Pink, 11);
+                IgnoreMouseDeep(chip);
+                bottom.AddChild(chip);
+            }
+
+            _historyRows.AddChild(rowBtn);
+        }
     }
 
     // ---------- 成绩历史 ----------
@@ -2610,6 +2802,8 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _Process(double delta)
     {
+        UpdateHistoryDrawer(delta);
+
         // 难度设置变化（缓存已失效）→ 重算当前难度并重启整库预计算
         if (ChartDifficulty.Revision != _lastDiffRevision)
         {
