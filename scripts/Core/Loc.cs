@@ -1413,6 +1413,15 @@ public static class Loc
         ["viz.laneCount"] = ("N{0}   米 {1}   面 {2}", "N{0}   Rice {1}   LN {2}"),
         ["viz.rowNoodle"] = ("面", "LN"),
         ["viz.rowRice"] = ("米", "Rice"),
+        ["viz.dan"] = ("段位", "Dan"),
+        ["viz.danNA"] = ("无段位", "N/A"),
+        ["settings.vizSection"] = ("谱面概览显示", "Overview Display"),
+        ["settings.vizNote"] = ("控制选歌界面「谱面概览」模块里各部分的显示；全部关闭则不显示该模块。",
+            "Toggle the parts of the Song Select overview module; hiding all hides the module."),
+        ["settings.vizBars"] = ("米 / 面 柱形", "Rice / LN bars"),
+        ["settings.vizKps"] = ("KPS 折线", "KPS graph"),
+        ["settings.vizRadar"] = ("技巧雷达", "Skill radar"),
+        ["settings.vizDan"] = ("谱面段位难度", "Chart dan"),
 
         // ===== 听歌模式 =====
         ["menu.listen"] = ("听歌模式", "Listening Mode"),

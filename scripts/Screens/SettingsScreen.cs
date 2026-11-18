@@ -1266,6 +1266,28 @@ public sealed partial class SettingsScreen : Screen
         hideDescNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(hideDescNote);
 
+        // ---- 谱面概览显示 ----
+        box.AddChild(Ui.Spacer(10));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.vizSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.vizNote"), 13, TextDim, true));
+
+        var vizBars = new CheckBox { Text = Ui.T("settings.vizBars"), ButtonPressed = Settings.VizShowBars };
+        vizBars.Toggled += on => Settings.SetVizShowBars(on);
+        box.AddChild(vizBars);
+
+        var vizKps = new CheckBox { Text = Ui.T("settings.vizKps"), ButtonPressed = Settings.VizShowKps };
+        vizKps.Toggled += on => Settings.SetVizShowKps(on);
+        box.AddChild(vizKps);
+
+        var vizRadar = new CheckBox { Text = Ui.T("settings.vizRadar"), ButtonPressed = Settings.VizShowRadar };
+        vizRadar.Toggled += on => Settings.SetVizShowRadar(on);
+        box.AddChild(vizRadar);
+
+        var vizDan = new CheckBox { Text = Ui.T("settings.vizDan"), ButtonPressed = Settings.VizShowDan };
+        vizDan.Toggled += on => Settings.SetVizShowDan(on);
+        box.AddChild(vizDan);
+
         return panel;
     }
 

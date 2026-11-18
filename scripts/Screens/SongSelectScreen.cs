@@ -45,6 +45,11 @@ public sealed partial class SongSelectScreen : Screen
     private KpsGraph _kpsGraph = null!;
     private RiceNoodleBar _riceNoodle = null!;
     private Label _rnValue = null!;
+    private HBoxContainer _laneRow = null!;
+    private HBoxContainer _radarRow = null!;
+    private RadarChart _radarRc = null!;
+    private RadarChart _radarLn = null!;
+    private HBoxContainer _danRow = null!;
     private PanelContainer _judgePanel = null!;
     private OptionButton _judgePicker = null!;
     private VBoxContainer _judgePreview = null!;
@@ -470,6 +475,7 @@ public sealed partial class SongSelectScreen : Screen
         var laneRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
         laneRow.AddThemeConstantOverride("separation", 10);
         vizBox.AddChild(laneRow);
+        _laneRow = laneRow;
 
         var rnLabel = Ui.MakeLabel(Ui.T("viz.riceNoodle"), 13, TextDim);
         rnLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -486,6 +492,21 @@ public sealed partial class SongSelectScreen : Screen
 
         _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vizBox.AddChild(_kpsGraph);
+
+        // 雷达（RC / LN）放在 KPS 下方
+        _radarRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRow.AddThemeConstantOverride("separation", 10);
+        vizBox.AddChild(_radarRow);
+
+        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 168), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 168), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRow.AddChild(MakeRadarBox("analysis.rc", _radarRc, new Color("ff9f6b")));
+        _radarRow.AddChild(MakeRadarBox("analysis.ln", _radarLn, new Color("6fb2ff")));
+
+        // 段位（RC / LN）放在雷达下方
+        _danRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 64) };
+        _danRow.AddThemeConstantOverride("separation", 12);
+        vizBox.AddChild(_danRow);
 
         // 预览进度条：显示并控制歌曲预览的播放进度
         var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
@@ -2407,9 +2428,19 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        _vizPanel.Visible = true;
+        bool showBars = Settings.VizShowBars, showKps = Settings.VizShowKps;
+        bool showRadar = Settings.VizShowRadar, showDan = Settings.VizShowDan;
+        bool any = showBars || showKps || showRadar || showDan;
+        _vizPanel.Visible = any;
+        if (!any) return;
+
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         var chart = _song.Charts[index];
+
+        _laneRow.Visible = showBars;
+        _kpsGraph.Visible = showKps;
+        _radarRow.Visible = showRadar;
+        _danRow.Visible = showDan;
 
         var (kps, len) = ChartDensity.Kps(chart, _mods);
         _kpsGraph.SetData(kps, len);
@@ -2420,6 +2451,101 @@ public sealed partial class SongSelectScreen : Screen
         foreach (var v in rice) tr += v;
         foreach (var v in noodle) tn += v;
         _rnValue.Text = Ui.T("viz.rnValue", tr, tn);
+        _rnValue.Visible = showBars;
+
+        ChartSkillset.Result? sk = (showRadar || showDan) ? ChartSkillset.Compute(chart, _mods) : null;
+        if (showRadar && sk != null)
+        {
+            SetRadar(_radarRc, ChartSkillset.RcAxisKeys, sk.Rc);
+            SetRadar(_radarLn, ChartSkillset.LnAxisKeys, sk.Ln);
+        }
+        if (showDan)
+            RebuildDanRow(chart, sk);
+    }
+
+    private Control MakeRadarBox(string titleKey, RadarChart radar, Color color)
+    {
+        var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", 0);
+        var t = Ui.MakeLabel(Ui.T(titleKey), 13, color);
+        t.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(t);
+        box.AddChild(radar);
+        return box;
+    }
+
+    private static void SetRadar(RadarChart radar, string[] axisKeys, double[] values)
+    {
+        var labels = new string[axisKeys.Length];
+        for (int i = 0; i < axisKeys.Length; i++) labels[i] = Ui.T(axisKeys[i]);
+        radar.SetData(labels, values, Math.Max(10.0, Settings.AnalysisRadarMax));
+    }
+
+    private void RebuildDanRow(ChartInfo chart, ChartSkillset.Result? sk)
+    {
+        foreach (var child in _danRow.GetChildren())
+        {
+            _danRow.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var star = ChartDifficulty.For(chart, _mods);
+        double sunnySR = star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
+        int keys = Math.Max(1, chart.KeyCount);
+
+        _danRow.AddChild(MakeDanPanel("analysis.rc", false, keys, sunnySR, sk?.Rc, ChartSkillset.RcAxisKeys, new Color("ff9f6b")));
+        _danRow.AddChild(MakeDanPanel("analysis.ln", true, keys, sunnySR, sk?.Ln, ChartSkillset.LnAxisKeys, new Color("6fb2ff")));
+    }
+
+    private Control MakeDanPanel(string titleKey, bool ln, int keys, double sunnySR,
+        double[]? axisValues, string[]? axisKeys, Color color)
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 10, 10);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 2);
+        card.AddChild(box);
+
+        var head = Ui.MakeLabel($"{Ui.T(titleKey)} {Ui.T("viz.dan")}", 13, color);
+        box.AddChild(head);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        box.AddChild(row);
+
+        bool hasDan = ChartDan.TryLookup(keys, ln, sunnySR, out var dan);
+        if (hasDan)
+        {
+            var tex = ChartDan.Texture(keys, ln, dan.Bare);
+            if (tex != null)
+            {
+                row.AddChild(new TextureRect
+                {
+                    Texture = tex,
+                    CustomMinimumSize = new Vector2(54, 40),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                });
+            }
+            var lbl = Ui.MakeLabel(dan.Label, 24, color);
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(lbl);
+        }
+        else
+        {
+            row.AddChild(Ui.MakeLabel(Ui.T("viz.danNA"), 13, TextDim));
+        }
+
+        if (axisValues != null && axisKeys != null)
+        {
+            var (a, b) = ChartSkillset.TopTwo(axisValues, axisKeys);
+            row.AddChild(Ui.MakeChip(Ui.T(a), color, 12));
+            row.AddChild(Ui.MakeChip(Ui.T(b), color, 12));
+        }
+
+        return card;
     }
 
     private void StartSelected()

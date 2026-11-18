@@ -335,6 +335,23 @@ public static class Settings
         Save();
     }
 
+    // ---------- 谱面概览显示 ----------
+
+    private static bool _vizShowBars = true;
+    private static bool _vizShowKps = true;
+    private static bool _vizShowRadar = true;
+    private static bool _vizShowDan = true;
+
+    public static bool VizShowBars => _vizShowBars;
+    public static bool VizShowKps => _vizShowKps;
+    public static bool VizShowRadar => _vizShowRadar;
+    public static bool VizShowDan => _vizShowDan;
+
+    public static void SetVizShowBars(bool on) { _vizShowBars = on; MarkModified(); Save(); }
+    public static void SetVizShowKps(bool on) { _vizShowKps = on; MarkModified(); Save(); }
+    public static void SetVizShowRadar(bool on) { _vizShowRadar = on; MarkModified(); Save(); }
+    public static void SetVizShowDan(bool on) { _vizShowDan = on; MarkModified(); Save(); }
+
     // ---------- Mod 菜单右侧面板 ----------
 
     /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
@@ -820,6 +837,10 @@ public static class Settings
         _showAnalysis = (bool)config.GetValue(Section, "show_analysis", true);
         _analysisRadarMax = Math.Clamp((double)config.GetValue(Section, "analysis_radar_max", 10.0), MinAnalysisRadarMax, MaxAnalysisRadarMax);
         _showPp = (bool)config.GetValue(Section, "show_pp", true);
+        _vizShowBars = (bool)config.GetValue(Section, "viz_bars", true);
+        _vizShowKps = (bool)config.GetValue(Section, "viz_kps", true);
+        _vizShowRadar = (bool)config.GetValue(Section, "viz_radar", true);
+        _vizShowDan = (bool)config.GetValue(Section, "viz_dan", true);
         _showScore = (bool)config.GetValue(Section, "show_score", true);
         _comboAffectsScore = (bool)config.GetValue(Section, "combo_affects_score", true);
         int ratingDiff = (int)config.GetValue(Section, "rating_difficulty", (int)RatingDifficultySource.Sun);
@@ -947,6 +968,10 @@ public static class Settings
         _showAnalysis = true;
         _analysisRadarMax = 10.0;
         _showPp = true;
+        _vizShowBars = true;
+        _vizShowKps = true;
+        _vizShowRadar = true;
+        _vizShowDan = true;
         _showScore = true;
         _comboAffectsScore = true;
         _ratingDifficulty = RatingDifficultySource.Sun;
@@ -1018,6 +1043,10 @@ public static class Settings
         config.SetValue(Section, "show_analysis", _showAnalysis);
         config.SetValue(Section, "analysis_radar_max", _analysisRadarMax);
         config.SetValue(Section, "show_pp", _showPp);
+        config.SetValue(Section, "viz_bars", _vizShowBars);
+        config.SetValue(Section, "viz_kps", _vizShowKps);
+        config.SetValue(Section, "viz_radar", _vizShowRadar);
+        config.SetValue(Section, "viz_dan", _vizShowDan);
         config.SetValue(Section, "show_score", _showScore);
         config.SetValue(Section, "combo_affects_score", _comboAffectsScore);
         config.SetValue(Section, "rating_difficulty", (int)_ratingDifficulty);
