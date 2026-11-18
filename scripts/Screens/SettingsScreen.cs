@@ -341,6 +341,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.lanesMode"] = new[] { "keybinding", "keybind", "keycount", "keys", "按键", "键数", "键位" },
         ["settings.keys"] = new[] { "keybinding", "keybind", "key", "hotkey", "按键", "绑定", "快捷键" },
         ["settings.scroll"] = new[] { "scroll", "speed", "scrollspeed", "note", "落速", "滚动", "速度", "音符" },
+        ["settings.preRoll"] = new[] { "preroll", "leadin", "lead", "intro", "empty", "前摇", "空段", "空段落", "准备" },
         ["settings.globalOffset"] = new[] { "offset", "latency", "delay", "偏移", "延迟", "校准" },
         ["settings.offsetTarget"] = new[] { "offset", "latency", "偏移", "延迟" },
         ["settings.volumeMaster"] = new[] { "volume", "audio", "sound", "master", "音量", "声音" },
@@ -638,6 +639,40 @@ public sealed partial class SettingsScreen : Screen
 
         scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
         box.AddChild(scrollNote);
+
+        // 前摇 / 空段落：歌曲开始前额外插入的空白准备时间（0~3s，步长 0.1s）
+        var preRollBar = new ValueSlider
+        {
+            MinValue = Settings.MinPreRollMs,
+            MaxValue = Settings.MaxPreRollMs,
+            Step = Settings.PreRollStepMs,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        preRollBar.SetValueSilent(Settings.PreRollMs);
+        preRollBar.WithDefault(500);
+
+        var preRollValue = Ui.MakeLabel($"{Settings.PreRollMs / 1000.0:0.0} s", 19, Accent);
+        preRollValue.CustomMinimumSize = new Vector2(110, 0);
+        preRollValue.VerticalAlignment = VerticalAlignment.Center;
+        preRollValue.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var preRollNote = Ui.MakeLabel("", 15, TextDim);
+
+        void ApplyPreRoll(double value)
+        {
+            Settings.SetPreRollMs(value);
+            preRollBar.SetValueSilent(Settings.PreRollMs);
+            preRollValue.Text = $"{Settings.PreRollMs / 1000.0:0.0} s";
+            preRollNote.Text = Ui.T("settings.preRollNote", $"{Settings.PreRollMs / 1000.0:0.0}");
+        }
+
+        preRollBar.ValueChanged += ApplyPreRoll;
+        box.AddChild(MakeSliderRow(Ui.T("settings.preRoll"), preRollBar, preRollValue));
+
+        preRollNote.Text = Ui.T("settings.preRollNote", $"{Settings.PreRollMs / 1000.0:0.0}");
+        preRollNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(preRollNote);
 
         // 速率调节步长：0.05 / 0.025 / 0.01（默认 0.025）
         var rateStepOption = Ui.MakeOption();

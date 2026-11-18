@@ -42,6 +42,11 @@ public static class Settings
     /// <summary>快捷键单次调整量：1ms，保证微调精度。</summary>
     public const double ScrollStep = 1;
 
+    /// <summary>前摇 / 空段落范围（毫秒）：开始游玩前额外插入的空白准备时间，步长 100ms。</summary>
+    public const double MinPreRollMs = 0;
+    public const double MaxPreRollMs = 3000;
+    public const double PreRollStepMs = 100;
+
     /// <summary>音频偏移范围（毫秒）。正值 = 音符整体延后。</summary>
     public const double MinOffsetMs = -200;
     public const double MaxOffsetMs = 200;
@@ -53,6 +58,9 @@ public static class Settings
     private static bool _fullscreen;
     private static string _language = Loc.ZhCn;
     private static double _scrollMs = 700;
+
+    /// <summary>前摇 / 空段落（毫秒）：额外插入在歌曲开始前的空白准备时间。</summary>
+    private static double _preRollMs = 500;
     private static double _globalOffsetMs;
 
     /// <summary>当前选中的皮肤 Id（空串 = 内置默认皮肤）。</summary>
@@ -626,6 +634,9 @@ public static class Settings
 
     public static double ScrollMs => _scrollMs;
 
+    /// <summary>前摇 / 空段落（毫秒）：歌曲开始前额外插入的空白准备时间。</summary>
+    public static double PreRollMs => _preRollMs;
+
     public static double GlobalOffsetMs => _globalOffsetMs;
 
     public static bool OffsetAffectsGlobal => _offsetAffectsGlobal;
@@ -759,6 +770,7 @@ public static class Settings
 
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
+        _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 500.0), MinPreRollMs, MaxPreRollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _autoplayFromPreview = (bool)config.GetValue(Section, "autoplay_from_preview", true);
@@ -902,6 +914,7 @@ public static class Settings
         _fullscreen = false;
         _language = Loc.ZhCn;
         _scrollMs = 700;
+        _preRollMs = 500;
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _autoplayFromPreview = true;
@@ -973,6 +986,7 @@ public static class Settings
         config.SetValue(Section, "fullscreen", _fullscreen);
         config.SetValue(Section, "language", _language);
         config.SetValue(Section, "scroll_ms", _scrollMs);
+        config.SetValue(Section, "pre_roll_ms", _preRollMs);
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
         config.SetValue(Section, "autoplay_from_preview", _autoplayFromPreview);
@@ -1118,6 +1132,15 @@ public static class Settings
     public static void SetScrollMs(double scrollMs)
     {
         _scrollMs = Math.Clamp(scrollMs, MinScrollMs, MaxScrollMs);
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置前摇 / 空段落（毫秒），按 100ms 步长取整。</summary>
+    public static void SetPreRollMs(double ms)
+    {
+        ms = Math.Round(ms / PreRollStepMs) * PreRollStepMs;
+        _preRollMs = Math.Clamp(ms, MinPreRollMs, MaxPreRollMs);
         MarkModified();
         Save();
     }
