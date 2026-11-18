@@ -1412,6 +1412,8 @@ public static class Loc
         ["viz.kpsTip"] = ("峰值 {0} KPS", "peak {0} KPS"),
         ["viz.laneHeader"] = ("单轨   米 / 面", "Lane   Rice / LN"),
         ["viz.laneCount"] = ("N{0}   米 {1}   面 {2}", "N{0}   Rice {1}   LN {2}"),
+        ["viz.rowNoodle"] = ("面", "LN"),
+        ["viz.rowRice"] = ("米", "Rice"),
 
         // ===== 听歌模式 =====
         ["menu.listen"] = ("听歌模式", "Listening Mode"),

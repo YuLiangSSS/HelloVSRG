@@ -461,17 +461,28 @@ public sealed partial class SongSelectScreen : Screen
         vizHead.AddThemeConstantOverride("separation", 8);
         vizBox.AddChild(vizHead);
         vizHead.AddChild(Ui.MakeLabel(Ui.T("viz.title"), 15, Accent));
-
-        var rnLabel = Ui.MakeLabel(Ui.T("viz.riceNoodle"), 13, TextDim);
-        rnLabel.VerticalAlignment = VerticalAlignment.Center;
-        vizHead.AddChild(rnLabel);
-
-        _riceNoodle = new RiceNoodleBar { CustomMinimumSize = new Vector2(180, 16), SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        vizHead.AddChild(_riceNoodle);
-
+        vizHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         _rnValue = Ui.MakeLabel("", 13, TextDim);
         _rnValue.VerticalAlignment = VerticalAlignment.Center;
         vizHead.AddChild(_rnValue);
+
+        // 米/面：每个轨道一根柱（面在上、米在下）
+        var laneRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        laneRow.AddThemeConstantOverride("separation", 10);
+        vizBox.AddChild(laneRow);
+
+        var rnLabel = Ui.MakeLabel(Ui.T("viz.riceNoodle"), 13, TextDim);
+        rnLabel.VerticalAlignment = VerticalAlignment.Center;
+        rnLabel.CustomMinimumSize = new Vector2(40, 0);
+        laneRow.AddChild(rnLabel);
+
+        _riceNoodle = new RiceNoodleBar
+        {
+            CustomMinimumSize = new Vector2(0, 48),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        laneRow.AddChild(_riceNoodle);
 
         _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vizBox.AddChild(_kpsGraph);
