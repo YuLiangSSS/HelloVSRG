@@ -10,24 +10,49 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 独立的 Mod 覆盖层：列出所有 Mod（可多选）、显示每个 Mod 的参数、处理不兼容置灰。
-/// 不兼容规则写在每个 <see cref="ModDef.Incompatible"/> 里：选中一个 Mod 后，与它不兼容的 Mod 立即变灰不可选。
+/// 独立的 Mod 覆盖层。布局参考 osu!/Ez2Lazer 的 Mod 选择界面并做了适配：
+/// <list type="bullet">
+///   <item>左侧分类栏：按 <see cref="ModCategory"/> 过滤，并显示每类「已启用/总数」。</item>
+///   <item>中间：可搜索的 Mod 卡片网格，按分类分区排列，卡片显示名称 + 说明，点击即启用/关闭。</item>
+///   <item>右侧：所选 Mod 的参数自定义面板。</item>
+///   <item>顶部：搜索框 + 预设（保存/载入整套配置）。</item>
+/// </list>
+/// 相比原来的「一条长列表」布局，分类分区 + 卡片网格 + 搜索在 Mod 变多后依然好找好用。
+/// 不兼容规则仍写在每个 <see cref="ModDef.Incompatible"/> 里：选中一个 Mod 后，与它不兼容的 Mod 立即变灰不可选。
 /// </summary>
 public sealed partial class ModOverlay : Control
 {
+    private const float ColumnWidth = 268f;   // 单个 Mod 卡片宽度
+    private const float SidebarWidth = 196f;  // 左侧分类栏宽度
+    private const float DetailWidth = 372f;   // 右侧参数面板宽度
+
     private GameMods _mods = new();
     private string _selectedId = "";
+    private string _searchTerm = "";
+    private ModCategory? _categoryFilter;
 
-    private VBoxContainer _listBox = null!;
+    // 主体控件
+    private VBoxContainer _sectionsBox = null!;
+    private ScrollContainer _cardsScroll = null!;
+    private LineEdit _searchEdit = null!;
+
     private VBoxContainer _detailBox = null!;
     private Label _detailTitle = null!;
     private Label _detailDesc = null!;
     private ScrollContainer _detailScroll = null!;
 
-    /// <summary>预设下拉框（"不载入" + 各预设名）。</summary>
-    private OptionButton _presetOption = null!;
+    // 顶部 / 侧栏
+    private Label _activeChip = null!;
+    private Button _allButton = null!;
+    private readonly Dictionary<ModCategory, Button> _catButtons = new();
 
-    /// <summary>预设名称输入框。</summary>
+    // 数据视图
+    private readonly List<ModCardView> _cards = new();
+    private readonly Dictionary<ModCategory, List<ModCardView>> _cardsByCategory = new();
+    private readonly Dictionary<ModCategory, Label> _sectionCountLabels = new();
+
+    // 预设
+    private OptionButton _presetOption = null!;
     private LineEdit _presetName = null!;
 
     public event Action<GameMods>? Changed;
@@ -48,6 +73,10 @@ public sealed partial class ModOverlay : Control
         Build();
     }
 
+    // =====================================================================
+    // 构建
+    // =====================================================================
+
     private void Build()
     {
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0.72f) };
@@ -58,20 +87,39 @@ public sealed partial class ModOverlay : Control
         };
         AddChild(dim);
 
-        var center = new CenterContainer();
-        Ui.Fill(center);
-        center.MouseFilter = MouseFilterEnum.Ignore;
-        AddChild(center);
+        // 用 MarginContainer 让卡片自适应窗口大小，而不是固定 1180×820。
+        var margin = new MarginContainer();
+        Ui.Fill(margin);
+        margin.AddThemeConstantOverride("margin_left", 48);
+        margin.AddThemeConstantOverride("margin_right", 48);
+        margin.AddThemeConstantOverride("margin_top", 40);
+        margin.AddThemeConstantOverride("margin_bottom", 40);
+        AddChild(margin);
 
-        var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.5f }, 24, 16);
-        card.CustomMinimumSize = new Vector2(1180, 820);
-        center.AddChild(card);
+        var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.5f }, 22, 18);
+        margin.AddChild(card);
 
         var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 12);
+        root.AddThemeConstantOverride("separation", 10);
         card.AddChild(root);
 
-        // 标题
+        BuildHeader(root);
+        BuildSearchRow(root);
+        BuildPresetRow(root);
+
+        // 主体：左侧分类栏 + 中间卡片网格 + 右侧参数面板
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 16);
+        root.AddChild(body);
+
+        BuildAllCards();          // 先建卡片视图（用于侧栏计数与分区）
+        body.AddChild(BuildSidebar());
+        body.AddChild(BuildCardsArea());
+        body.AddChild(BuildDetailPanel());
+    }
+
+    private void BuildHeader(VBoxContainer root)
+    {
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 12);
         root.AddChild(header);
@@ -90,7 +138,8 @@ public sealed partial class ModOverlay : Control
         {
             _mods = new GameMods();
             Persist();
-            RefreshAll();
+            RefreshCards();
+            RebuildDetail();
         }, 15);
         reset.CustomMinimumSize = new Vector2(0, 40);
         header.AddChild(reset);
@@ -98,74 +147,171 @@ public sealed partial class ModOverlay : Control
         var close = Ui.MakeButton(Ui.T("help.close"), Close, 15);
         close.CustomMinimumSize = new Vector2(0, 40);
         header.AddChild(close);
+    }
 
-        // 预设：把当前整套 Mod 配置（启用的 Mod + 参数 + 速率）保存成命名预设
-        var presetRow = new HBoxContainer();
-        presetRow.AddThemeConstantOverride("separation", 8);
-        root.AddChild(presetRow);
+    private void BuildSearchRow(VBoxContainer root)
+    {
+        var toolbar = new HBoxContainer();
+        toolbar.AddThemeConstantOverride("separation", 10);
+        root.AddChild(toolbar);
+
+        _searchEdit = new LineEdit
+        {
+            PlaceholderText = Ui.T("mods.searchPlaceholder"),
+            CustomMinimumSize = new Vector2(0, 40),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClearButtonEnabled = true,
+        };
+        _searchEdit.TextChanged += text =>
+        {
+            _searchTerm = text ?? "";
+            RebuildSections();
+        };
+        toolbar.AddChild(_searchEdit);
+
+        _activeChip = Ui.MakeLabel("", 14, Ui.Accent);
+        _activeChip.VerticalAlignment = VerticalAlignment.Center;
+        _activeChip.CustomMinimumSize = new Vector2(96, 0);
+        _activeChip.HorizontalAlignment = HorizontalAlignment.Right;
+        toolbar.AddChild(_activeChip);
+    }
+
+    /// <summary>预设：把当前整套 Mod 配置（启用的 Mod + 参数 + 速率）保存成命名预设。</summary>
+    private void BuildPresetRow(VBoxContainer root)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        root.AddChild(row);
 
         var presetLabel = Ui.MakeLabel(Ui.T("mods.preset"), 14, Ui.TextDim);
         presetLabel.VerticalAlignment = VerticalAlignment.Center;
-        presetRow.AddChild(presetLabel);
+        row.AddChild(presetLabel);
 
         _presetOption = Ui.MakeOption(14);
-        _presetOption.CustomMinimumSize = new Vector2(240, 0);
+        _presetOption.CustomMinimumSize = new Vector2(220, 0);
         _presetOption.ItemSelected += i =>
         {
             int idx = (int)i - 1;
             if (_presetName != null && idx >= 0 && idx < ModPresetStore.Items.Count)
                 _presetName.Text = ModPresetStore.Items[idx].Name;
         };
-        presetRow.AddChild(_presetOption);
+        row.AddChild(_presetOption);
 
         var loadBtn = Ui.MakeButton(Ui.T("mods.preset.load"), LoadSelectedPreset, 14);
         loadBtn.CustomMinimumSize = new Vector2(0, 38);
-        presetRow.AddChild(loadBtn);
+        row.AddChild(loadBtn);
 
         var delBtn = Ui.MakeButton(Ui.T("mods.preset.delete"), DeleteSelectedPreset, 14);
         delBtn.CustomMinimumSize = new Vector2(0, 38);
-        presetRow.AddChild(delBtn);
+        row.AddChild(delBtn);
 
-        presetRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         _presetName = new LineEdit
         {
             PlaceholderText = Ui.T("mods.preset.nameHint"),
             CustomMinimumSize = new Vector2(240, 38),
         };
-        presetRow.AddChild(_presetName);
+        row.AddChild(_presetName);
 
         var savePresetBtn = Ui.MakeButton(Ui.T("mods.preset.save"), SavePresetFromUi, 14);
         savePresetBtn.CustomMinimumSize = new Vector2(0, 38);
-        presetRow.AddChild(savePresetBtn);
+        row.AddChild(savePresetBtn);
+    }
 
-        // 主体：左列表 + 右参数
-        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", 20);
-        root.AddChild(body);
-
-        var leftScroll = new ScrollContainer
+    private Control BuildSidebar()
+    {
+        var side = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(560, 0),
+            CustomMinimumSize = new Vector2(SidebarWidth, 0),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        side.AddThemeConstantOverride("separation", 6);
+
+        var cap = Ui.MakeLabel(Ui.T("mods.categoryTitle"), 13, Ui.TextDim);
+        side.AddChild(cap);
+        side.AddChild(Ui.Spacer(2));
+
+        _allButton = MakeCategoryButton(Ui.T("mods.filterAll"), () =>
+        {
+            _categoryFilter = null;
+            RebuildSections();
+            UpdateCounts();
+        });
+        side.AddChild(_allButton);
+
+        foreach (var cat in _cardsByCategory.Keys.OrderBy(c => (int)c))
+        {
+            var localCat = cat;
+            var btn = MakeCategoryButton(CategoryName(localCat), () =>
+            {
+                _categoryFilter = localCat;
+                RebuildSections();
+                UpdateCounts();
+            });
+            _catButtons[localCat] = btn;
+            side.AddChild(btn);
+        }
+
+        side.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        return side;
+    }
+
+    private Button MakeCategoryButton(string text, Action onClick)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(0, 40),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        b.AddThemeFontSizeOverride("font_size", 15);
+        b.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
+        b.Pressed += onClick;
+        return b;
+    }
+
+    private Control BuildCardsArea()
+    {
+        var wrap = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        wrap.AddThemeConstantOverride("separation", 8);
+
+        _cardsScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        body.AddChild(leftScroll);
+        wrap.AddChild(_cardsScroll);
 
-        _listBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _listBox.AddThemeConstantOverride("separation", 6);
-        leftScroll.AddChild(_listBox);
+        _sectionsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _sectionsBox.AddThemeConstantOverride("separation", 10);
+        _cardsScroll.AddChild(_sectionsBox);
 
-        var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        right.AddThemeConstantOverride("separation", 8);
-        body.AddChild(right);
+        return wrap;
+    }
+
+    private Control BuildDetailPanel()
+    {
+        var panel = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(DetailWidth, 0),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        panel.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color("12161f"), new Color(1, 1, 1, 0.06f), 1, 14, 18, 16));
+
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 8);
+        panel.AddChild(v);
 
         _detailTitle = Ui.MakeLabel("", 20, Ui.Accent);
-        right.AddChild(_detailTitle);
+        v.AddChild(_detailTitle);
 
-        _detailDesc = Ui.MakeLabel("", 14, Ui.TextDim);
+        _detailDesc = Ui.MakeLabel("", 13, Ui.TextDim);
         _detailDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        right.AddChild(_detailDesc);
+        v.AddChild(_detailDesc);
 
         _detailScroll = new ScrollContainer
         {
@@ -173,20 +319,340 @@ public sealed partial class ModOverlay : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        right.AddChild(_detailScroll);
+        v.AddChild(_detailScroll);
 
         _detailBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _detailBox.AddThemeConstantOverride("separation", 8);
+        _detailBox.AddThemeConstantOverride("separation", 10);
         _detailScroll.AddChild(_detailBox);
+
+        return panel;
     }
+
+    // =====================================================================
+    // 卡片
+    // =====================================================================
+
+    private void BuildAllCards()
+    {
+        _cards.Clear();
+        _cardsByCategory.Clear();
+
+        foreach (var def in ModRegistry.PanelToggles)
+        {
+            var view = BuildModCard(def);
+            _cards.Add(view);
+            if (!_cardsByCategory.TryGetValue(def.Category, out var list))
+            {
+                list = new List<ModCardView>();
+                _cardsByCategory[def.Category] = list;
+            }
+            list.Add(view);
+        }
+    }
+
+    private ModCardView BuildModCard(ModDef def)
+    {
+        Color accent = CategoryAccent(def.Category);
+
+        var root = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(ColumnWidth, 0),
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+
+        var normal = Ui.Style(0, new Color("1b2230"), new Color(1, 1, 1, 0.06f), 1, 10, 14, 10);
+        var hover = Ui.Style(0, new Color("25303f"), new Color(1, 1, 1, 0.14f), 1, 10, 14, 10);
+        var active = Ui.Style(0, Ui.Presets.CardBg.Lerp(accent, 0.20f), accent with { A = 0.85f }, 1, 10, 14, 10);
+        var blocked = Ui.Style(0, new Color("141922"), new Color("2a2f38"), 1, 10, 14, 10);
+
+        var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        vbox.AddThemeConstantOverride("separation", 2);
+        root.AddChild(vbox);
+
+        var top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        top.AddThemeConstantOverride("separation", 8);
+        vbox.AddChild(top);
+
+        var marker = Ui.MakeLabel("○", 15, Ui.TextDim);
+        marker.MouseFilter = MouseFilterEnum.Ignore;
+        marker.VerticalAlignment = VerticalAlignment.Center;
+        marker.CustomMinimumSize = new Vector2(18, 0);
+        top.AddChild(marker);
+
+        var name = Ui.MakeLabel(Ui.T(def.NameKey), 16, Ui.Text);
+        name.MouseFilter = MouseFilterEnum.Ignore;
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        name.ClipText = true;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        top.AddChild(name);
+
+        Label? gear = null;
+        if (def.Options.Count > 0)
+        {
+            gear = Ui.MakeLabel("⚙", 13, Ui.TextDim);
+            gear.MouseFilter = MouseFilterEnum.Ignore;
+            gear.VerticalAlignment = VerticalAlignment.Center;
+            gear.TooltipText = Ui.T("mods.hasOptions");
+            top.AddChild(gear);
+        }
+
+        var desc = Ui.MakeLabel(Ui.T(def.DescKey), 12, Ui.TextDim);
+        desc.MouseFilter = MouseFilterEnum.Ignore;
+        desc.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        desc.ClipText = true;
+        vbox.AddChild(desc);
+
+        root.TooltipText = Ui.T(def.DescKey);
+
+        var view = new ModCardView
+        {
+            Def = def,
+            Root = root,
+            Marker = marker,
+            NameLabel = name,
+            DescLabel = desc,
+            Gear = gear,
+            NormalStyle = normal,
+            HoverStyle = hover,
+            ActiveStyle = active,
+            BlockedStyle = blocked,
+        };
+
+        root.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                OnCardClicked(def);
+        };
+        root.MouseEntered += () =>
+        {
+            view.Hovered = true;
+            ApplyCardVisual(view);
+        };
+        root.MouseExited += () =>
+        {
+            view.Hovered = false;
+            ApplyCardVisual(view);
+        };
+
+        return view;
+    }
+
+    private void ApplyCardVisual(ModCardView v)
+    {
+        bool active = _mods.IsActive(v.Def.Id);
+        bool blocked = IsBlocked(v.Def);
+        Color accent = CategoryAccent(v.Def.Category);
+
+        StyleBoxFlat sb = blocked ? v.BlockedStyle
+            : active ? v.ActiveStyle
+            : v.Hovered ? v.HoverStyle
+            : v.NormalStyle;
+        v.Root.AddThemeStyleboxOverride("panel", sb);
+
+        v.Marker.Text = active ? "✓" : blocked ? "✕" : "○";
+        v.Marker.AddThemeColorOverride("font_color",
+            active ? accent : blocked ? Ui.Danger with { A = 0.6f } : Ui.TextDim);
+        v.NameLabel.AddThemeColorOverride("font_color",
+            active ? accent : blocked ? new Color(0.5f, 0.53f, 0.6f) : Ui.Text);
+        v.DescLabel.AddThemeColorOverride("font_color",
+            blocked ? new Color(0.45f, 0.48f, 0.55f) : Ui.TextDim);
+        if (v.Gear != null)
+            v.Gear.AddThemeColorOverride("font_color", active ? accent : Ui.TextDim);
+    }
+
+    private void OnCardClicked(ModDef def)
+    {
+        _selectedId = def.Id;
+        SetModActive(def, !_mods.IsActive(def.Id));
+    }
+
+    private void SetModActive(ModDef def, bool on)
+    {
+        if (on && IsBlocked(def))
+        {
+            RefreshCards();
+            RebuildDetail();
+            return;
+        }
+
+        _mods.SetActive(def.Id, on);
+        if (on) DisableIncompatible(def);
+        Persist();
+        RefreshCards();
+        RebuildDetail();
+    }
+
+    // =====================================================================
+    // 分区 / 过滤
+    // =====================================================================
+
+    private void RebuildSections()
+    {
+        if (_sectionsBox == null) return;
+
+        DetachCardsAndClearSections();
+
+        foreach (var kv in _cardsByCategory.OrderBy(k => (int)k.Key))
+        {
+            var cat = kv.Key;
+            if (_categoryFilter != null && _categoryFilter != cat) continue;
+
+            var visible = kv.Value.Where(v => MatchesSearch(v.Def)).ToList();
+            if (visible.Count == 0) continue;
+
+            _sectionsBox.AddChild(BuildSectionHeader(cat));
+            _sectionsBox.AddChild(BuildFlow(visible));
+            _sectionsBox.AddChild(Ui.Spacer(2));
+        }
+
+        if (_sectionsBox.GetChildCount() == 0)
+            _sectionsBox.AddChild(Ui.MakeLabel(Ui.T("mods.noMatch"), 15, Ui.TextDim));
+
+        UpdateCounts();
+    }
+
+    private HFlowContainer BuildFlow(IReadOnlyList<ModCardView> views)
+    {
+        var flow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        flow.AddThemeConstantOverride("h_separation", 10);
+        flow.AddThemeConstantOverride("v_separation", 10);
+        foreach (var v in views) flow.AddChild(v.Root);
+        return flow;
+    }
+
+    private Control BuildSectionHeader(ModCategory cat)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
+        row.AddThemeConstantOverride("separation", 10);
+
+        var bar = new ColorRect
+        {
+            Color = CategoryAccent(cat),
+            CustomMinimumSize = new Vector2(4, 0),
+            SizeFlagsVertical = SizeFlags.Fill,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        row.AddChild(bar);
+
+        var name = Ui.MakeLabel(CategoryName(cat), 18, CategoryAccent(cat));
+        name.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(name);
+
+        var count = Ui.MakeLabel("", 13, Ui.TextDim);
+        count.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(count);
+        _sectionCountLabels[cat] = count;
+
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        return row;
+    }
+
+    /// <summary>把卡片从旧父节点摘下（保留实例），再清空分区容器，避免重建时释放卡片。</summary>
+    private void DetachCardsAndClearSections()
+    {
+        foreach (var v in _cards)
+        {
+            if (v.Root.GetParent() is { } parent)
+                parent.RemoveChild(v.Root);
+        }
+
+        foreach (Node child in _sectionsBox.GetChildren())
+        {
+            _sectionsBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        _sectionCountLabels.Clear();
+    }
+
+    private bool MatchesSearch(ModDef def)
+    {
+        string q = _searchTerm.Trim().ToLowerInvariant();
+        if (q.Length == 0) return true;
+
+        return Ui.T(def.NameKey).ToLowerInvariant().Contains(q)
+            || def.Id.ToLowerInvariant().Contains(q)
+            || Ui.T(def.DescKey).ToLowerInvariant().Contains(q)
+            || CategoryName(def.Category).ToLowerInvariant().Contains(q);
+    }
+
+    private void RefreshCards()
+    {
+        foreach (var v in _cards) ApplyCardVisual(v);
+        UpdateCounts();
+    }
+
+    private void UpdateCounts()
+    {
+        int total = _cards.Count;
+        int active = _cards.Count(v => _mods.IsActive(v.Def.Id));
+
+        if (_activeChip != null)
+            _activeChip.Text = Ui.T("mods.activeCount", active);
+
+        if (_allButton != null)
+        {
+            _allButton.Text = $"{Ui.T("mods.filterAll")}   {active}/{total}";
+            RestyleCategoryButton(_allButton, _categoryFilter == null, Ui.Accent);
+        }
+
+        foreach (var kv in _catButtons)
+        {
+            if (!_cardsByCategory.TryGetValue(kv.Key, out var list)) continue;
+            int a = list.Count(v => _mods.IsActive(v.Def.Id));
+            kv.Value.Text = $"{CategoryName(kv.Key)}   {a}/{list.Count}";
+            RestyleCategoryButton(kv.Value, _categoryFilter == kv.Key, CategoryAccent(kv.Key));
+        }
+
+        foreach (var kv in _sectionCountLabels)
+        {
+            if (!_cardsByCategory.TryGetValue(kv.Key, out var list)) continue;
+            int a = list.Count(v => _mods.IsActive(v.Def.Id));
+            kv.Value.Text = $"{a}/{list.Count}";
+        }
+    }
+
+    private static void RestyleCategoryButton(Button b, bool selected, Color accent)
+    {
+        if (selected)
+        {
+            var sb = Ui.Style(0, Ui.Presets.AccentCardBg, accent, 1, 8, 14, 9);
+            b.AddThemeStyleboxOverride("normal", sb);
+            b.AddThemeStyleboxOverride("hover", sb);
+            b.AddThemeColorOverride("font_color", accent);
+            b.AddThemeColorOverride("font_hover_color", accent);
+            b.AddThemeColorOverride("font_pressed_color", accent);
+        }
+        else
+        {
+            b.RemoveThemeStyleboxOverride("normal");
+            b.RemoveThemeStyleboxOverride("hover");
+            b.RemoveThemeColorOverride("font_color");
+            b.RemoveThemeColorOverride("font_hover_color");
+            b.RemoveThemeColorOverride("font_pressed_color");
+        }
+    }
+
+    // =====================================================================
+    // 打开 / 关闭
+    // =====================================================================
 
     public void Open()
     {
         if (_selectedId.Length == 0)
             _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? "";
+
+        _categoryFilter = null;
+        _searchTerm = "";
+        if (_searchEdit != null) _searchEdit.Text = "";
+
         Visible = true;
         RebuildPresetOption();
-        RefreshAll();
+        RebuildSections();
+        RefreshCards();
+        RebuildDetail();
+
         Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(this, "modulate:a", 1.0f, 0.12f);
     }
@@ -207,12 +673,12 @@ public sealed partial class ModOverlay : Control
         }
     }
 
-    private void Persist()
-        => Changed?.Invoke(_mods.Clone());
+    private void Persist() => Changed?.Invoke(_mods.Clone());
 
-    // ---------- 预设 ----------
+    // =====================================================================
+    // 预设
+    // =====================================================================
 
-    /// <summary>重建预设下拉：第 0 项是「不载入」占位，其余是已保存的预设名。</summary>
     private void RebuildPresetOption()
     {
         if (_presetOption == null) return;
@@ -224,7 +690,6 @@ public sealed partial class ModOverlay : Control
         _presetOption.Selected = 0;
     }
 
-    /// <summary>当前下拉选中的预设下标（-1 = 未选）。</summary>
     private int SelectedPresetIndex => _presetOption == null ? -1 : _presetOption.Selected - 1;
 
     private void LoadSelectedPreset()
@@ -239,7 +704,8 @@ public sealed partial class ModOverlay : Control
 
         _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? _selectedId;
         Persist();
-        RefreshAll();
+        RefreshCards();
+        RebuildDetail();
         if (_presetName != null) _presetName.Text = preset.Name;
     }
 
@@ -253,7 +719,6 @@ public sealed partial class ModOverlay : Control
         if (_presetName != null) _presetName.Text = "";
     }
 
-    /// <summary>把当前 Mod 状态存成预设；名称为空时沿用选中预设名或自动命名。</summary>
     private void SavePresetFromUi()
     {
         string name = (_presetName?.Text ?? "").Trim();
@@ -275,134 +740,9 @@ public sealed partial class ModOverlay : Control
         if (_presetName != null) _presetName.Text = name;
     }
 
-    // ---------- 列表 ----------
-
-    private void RefreshAll()
-    {
-        if (_listBox == null) return;
-        RebuildList();
-        RebuildDetail();
-    }
-
-    private void RebuildList()
-    {
-        foreach (var child in _listBox.GetChildren()) { _listBox.RemoveChild(child); child.QueueFree(); }
-
-        foreach (var category in ModRegistry.PanelToggles.GroupBy(d => d.Category).OrderBy(g => (int)g.Key))
-        {
-            var header = Ui.MakeLabel(CategoryName(category.Key), 16, Ui.TextDim);
-            _listBox.AddChild(header);
-
-            foreach (var def in category)
-                _listBox.AddChild(BuildModRow(def));
-        }
-    }
-
-    private Control BuildModRow(ModDef def)
-    {
-        bool active = _mods.IsActive(def.Id);
-        bool blocked = IsBlocked(def);
-
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        row.AddThemeConstantOverride("separation", 8);
-
-        var btn = new Button
-        {
-            ToggleMode = true,
-            ButtonPressed = active,
-            Disabled = blocked,
-            CustomMinimumSize = new Vector2(0, 40),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Alignment = HorizontalAlignment.Left,
-            Text = (active ? "✓  " : "□  ") + Ui.T(def.NameKey),
-        };
-        btn.AddThemeFontSizeOverride("font_size", 16);
-        btn.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
-        if (active)
-        {
-            btn.AddThemeStyleboxOverride("normal", Ui.Style(0, Ui.Presets.AccentCardBg, Ui.Accent, 1, 8, 16, 10));
-            btn.AddThemeColorOverride("font_color", Ui.Accent);
-        }
-        btn.AddThemeColorOverride("font_disabled_color", new Color(0.45f, 0.48f, 0.55f));
-        btn.Toggled += on =>
-        {
-            if (on && blocked) { btn.SetPressedNoSignal(false); return; }
-            _mods.SetActive(def.Id, on);
-            if (on) DisableIncompatible(def);
-            _selectedId = def.Id;
-            Persist();
-            RefreshAll();
-        };
-        btn.GuiInput += e =>
-        {
-            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
-            {
-                _selectedId = def.Id;
-                RebuildDetail();
-            }
-        };
-        row.AddChild(btn);
-
-        var detailBtn = new Button
-        {
-            Text = "›",
-            CustomMinimumSize = new Vector2(36, 40),
-            Disabled = false,
-        };
-        detailBtn.AddThemeFontSizeOverride("font_size", 18);
-        detailBtn.Pressed += () =>
-        {
-            _selectedId = def.Id;
-            RebuildDetail();
-        };
-        row.AddChild(detailBtn);
-
-        if (blocked)
-        {
-            var why = Ui.MakeLabel(Ui.T("mods.blocked"), 12, Ui.Danger);
-            why.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(why);
-        }
-        else if (def.Incompatible.Length > 0)
-        {
-            var others = def.Incompatible.Where(x => !string.Equals(x, def.Id, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (others.Length > 0)
-            {
-                var why = Ui.MakeLabel(Ui.T("mods.incompatibleHint", string.Join(" / ", others.Select(ModRegistry.NameOf))), 12, Ui.TextDim);
-                why.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(why);
-            }
-        }
-
-        return row;
-    }
-
-    private bool IsBlocked(ModDef def)
-    {
-        if (_mods.IsActive(def.Id)) return false;
-
-        foreach (var other in ModRegistry.All)
-        {
-            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
-            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
-                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
-    private void DisableIncompatible(ModDef def)
-    {
-        foreach (var other in ModRegistry.All)
-        {
-            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
-            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
-                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
-                _mods.SetActive(other.Id, false);
-        }
-    }
-
-    // ---------- 参数 ----------
+    // =====================================================================
+    // 参数面板
+    // =====================================================================
 
     private void RebuildDetail()
     {
@@ -412,22 +752,15 @@ public sealed partial class ModOverlay : Control
         var def = ModRegistry.Find(_selectedId);
         if (def == null)
         {
-            _detailTitle.Text = "";
-            _detailDesc.Text = "";
+            _detailTitle.Text = Ui.T("mods.noSelection");
+            _detailDesc.Text = Ui.T("mods.selectHint");
             return;
         }
 
         _detailTitle.Text = Ui.T(def.NameKey);
         _detailDesc.Text = Ui.T(def.DescKey);
 
-        _detailBox.AddChild(ToggleRow(def, "mods.enable", _mods.IsActive(def.Id), on =>
-        {
-            if (on && IsBlocked(def)) { RefreshAll(); return; }
-            _mods.SetActive(def.Id, on);
-            if (on) DisableIncompatible(def);
-            Persist();
-            RefreshAll();
-        }));
+        _detailBox.AddChild(ToggleRow("mods.enable", _mods.IsActive(def.Id), on => SetModActive(def, on)));
 
         if (def.Incompatible.Length > 0)
         {
@@ -453,7 +786,7 @@ public sealed partial class ModOverlay : Control
         switch (opt.Type)
         {
             case ModOptionType.Toggle:
-                return ToggleRow(def, opt.LabelKey, _mods.GetBool(def.Id, opt.Id, opt.DefaultText == "1"), on =>
+                return ToggleRow(opt.LabelKey, _mods.GetBool(def.Id, opt.Id, opt.DefaultText == "1"), on =>
                 {
                     _mods.SetText(def.Id, opt.Id, on ? "1" : "0");
                     Persist();
@@ -486,7 +819,7 @@ public sealed partial class ModOverlay : Control
                 row.AddThemeConstantOverride("separation", 10);
 
                 var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
-                label.CustomMinimumSize = new Vector2(150, 0);
+                label.CustomMinimumSize = new Vector2(120, 0);
                 label.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(label);
 
@@ -515,7 +848,7 @@ public sealed partial class ModOverlay : Control
                 row.AddThemeConstantOverride("separation", 10);
 
                 var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
-                label.CustomMinimumSize = new Vector2(150, 0);
+                label.CustomMinimumSize = new Vector2(120, 0);
                 label.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(label);
 
@@ -541,7 +874,7 @@ public sealed partial class ModOverlay : Control
                 row.AddThemeConstantOverride("separation", 10);
 
                 var label = Ui.MakeLabel(Ui.T(opt.LabelKey), 14, Ui.Text);
-                label.CustomMinimumSize = new Vector2(150, 0);
+                label.CustomMinimumSize = new Vector2(120, 0);
                 label.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(label);
 
@@ -551,16 +884,17 @@ public sealed partial class ModOverlay : Control
                     MinValue = opt.Min,
                     MaxValue = opt.Max,
                     Step = opt.Step <= 0 ? 1 : opt.Step,
-                    CustomMinimumSize = new Vector2(220, 28),
+                    CustomMinimumSize = new Vector2(140, 28),
                     SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 };
                 double current = isInt ? _mods.GetInt(def.Id, opt.Id, int.Parse(opt.DefaultText))
                                        : _mods.GetFloat(def.Id, opt.Id, double.Parse(opt.DefaultText, System.Globalization.CultureInfo.InvariantCulture));
                 slider.SetValueSilent(current);
                 row.AddChild(slider);
 
-                var value = Ui.MakeLabel(isInt ? $"{current:0}" : $"{current:0.###}", 14, Ui.Accent);
-                value.CustomMinimumSize = new Vector2(70, 0);
+                var value = Ui.MakeLabel(isInt ? $"{current:0}" : $"{current:0.###}", 13, Ui.Accent);
+                value.CustomMinimumSize = new Vector2(56, 0);
                 value.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(value);
 
@@ -580,13 +914,12 @@ public sealed partial class ModOverlay : Control
                     Persist();
                 };
 
-                row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
                 return row;
             }
         }
     }
 
-    private static Control ToggleRow(ModDef def, string labelKey, bool value, Action<bool> onChange)
+    private static Control ToggleRow(string labelKey, bool value, Action<bool> onChange)
     {
         var box = new CheckBox { Text = Ui.T(labelKey), ButtonPressed = value };
         box.AddThemeFontSizeOverride("font_size", 15);
@@ -594,7 +927,39 @@ public sealed partial class ModOverlay : Control
         return box;
     }
 
-    /// <summary>把 #rrggbb 文本解析成颜色（用于颜色参数控件）。</summary>
+    // =====================================================================
+    // 不兼容
+    // =====================================================================
+
+    private bool IsBlocked(ModDef def)
+    {
+        if (_mods.IsActive(def.Id)) return false;
+
+        foreach (var other in ModRegistry.All)
+        {
+            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
+            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
+                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private void DisableIncompatible(ModDef def)
+    {
+        foreach (var other in ModRegistry.All)
+        {
+            if (other.Id == def.Id || !_mods.IsActive(other.Id)) continue;
+            if (other.Incompatible.Contains(def.Id, StringComparer.OrdinalIgnoreCase) ||
+                def.Incompatible.Contains(other.Id, StringComparer.OrdinalIgnoreCase))
+                _mods.SetActive(other.Id, false);
+        }
+    }
+
+    // =====================================================================
+    // 工具
+    // =====================================================================
+
     private static Color ParseHexColor(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return Colors.White;
@@ -616,4 +981,33 @@ public sealed partial class ModOverlay : Control
         ModCategory.Fun => Ui.T("mods.cat.fun"),
         _ => category.ToString(),
     };
+
+    /// <summary>每个分类的主题色，用于分区标题、卡片高亮与侧栏，方便快速辨认。</summary>
+    private static Color CategoryAccent(ModCategory category) => category switch
+    {
+        ModCategory.Rate => new Color("ff8a5c"),
+        ModCategory.Mirror => new Color("4fd6ff"),
+        ModCategory.Random => new Color("b98bff"),
+        ModCategory.Convert => new Color("ffb454"),
+        ModCategory.LN => new Color("6fe3a0"),
+        ModCategory.Visual => new Color("ff6fb0"),
+        ModCategory.Gameplay => new Color("7aa8ff"),
+        ModCategory.Fun => new Color("ffe26b"),
+        _ => Ui.Accent,
+    };
+
+    private sealed class ModCardView
+    {
+        public ModDef Def = null!;
+        public PanelContainer Root = null!;
+        public Label Marker = null!;
+        public Label NameLabel = null!;
+        public Label DescLabel = null!;
+        public Label? Gear;
+        public StyleBoxFlat NormalStyle = null!;
+        public StyleBoxFlat HoverStyle = null!;
+        public StyleBoxFlat ActiveStyle = null!;
+        public StyleBoxFlat BlockedStyle = null!;
+        public bool Hovered;
+    }
 }
