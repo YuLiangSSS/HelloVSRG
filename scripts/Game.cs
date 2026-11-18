@@ -192,6 +192,7 @@ public sealed partial class Game : Control
         if (type == typeof(ColorEditorScreen)) return new ColorEditorScreen();
         if (type == typeof(CalibrationScreen)) return new CalibrationScreen();
         if (type == typeof(ChartAnalysisScreen)) return new ChartAnalysisScreen();
+        if (type == typeof(ListeningScreen)) return new ListeningScreen();
         return null;
     }
 
@@ -205,6 +206,9 @@ public sealed partial class Game : Control
     }
 
     public void ShowSongSelect() => Swap(new SongSelectScreen(), pushHistory: true);
+
+    /// <summary>听歌模式（音乐播放器 + 可视化）。</summary>
+    public void ShowListening() => Swap(new ListeningScreen(), pushHistory: true);
 
     public void ShowLibrary() => Swap(new LibraryScreen(), pushHistory: true);
 

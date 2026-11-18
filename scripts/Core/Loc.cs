@@ -1276,6 +1276,24 @@ public static class Loc
         ["viz.kpsTip"] = ("峰值 {0} KPS", "peak {0} KPS"),
         ["viz.laneHeader"] = ("单轨   米 / 面", "Lane   Rice / LN"),
         ["viz.laneCount"] = ("N{0}   米 {1}   面 {2}", "N{0}   Rice {1}   LN {2}"),
+
+        // ===== 听歌模式 =====
+        ["menu.listen"] = ("听歌模式", "Listening Mode"),
+        ["listen.title"] = ("听歌模式", "Listening Mode"),
+        ["listen.hint"] = ("空格 播放/暂停 · ← → 切歌 · V 切换视觉 · Esc 返回",
+            "Space play/pause · ← → prev/next · V switch visual · Esc back"),
+        ["listen.style"] = ("视觉：{0}", "Visual: {0}"),
+        ["listen.style.radial"] = ("圆环", "Radial"),
+        ["listen.style.wave"] = ("波形", "Wave"),
+        ["listen.style.swave"] = ("S 波", "S-Wave"),
+        ["listen.style.bars"] = ("柱状", "Bars"),
+        ["listen.prev"] = ("上一首", "Prev"),
+        ["listen.next"] = ("下一首", "Next"),
+        ["listen.play"] = ("播放", "Play"),
+        ["listen.pause"] = ("暂停", "Pause"),
+        ["listen.shuffle"] = ("随机", "Shuffle"),
+        ["listen.volume"] = ("音量", "Volume"),
+        ["listen.empty"] = ("曲库为空，请先导入谱面", "Library is empty — import charts first"),
     };
 
     public static void SetLanguage(string locale)

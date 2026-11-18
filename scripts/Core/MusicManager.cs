@@ -45,6 +45,12 @@ public sealed partial class MusicManager : Node
 
     public bool IsPlaying => _player != null && _player.Playing;
 
+    private bool _paused;
+    private double _pauseMs;
+
+    /// <summary>是否处于「听歌模式」的手动暂停（保留进度）。</summary>
+    public bool IsPaused => _paused && CurrentSong != null;
+
     public void Init()
     {
         Instance = this;
@@ -91,8 +97,51 @@ public sealed partial class MusicManager : Node
             : (chart.PreviewTime > 0 ? chart.PreviewTime : 0);
 
         _stoppingIntentionally = false;
+        _paused = false;
         _player.Play((float)(_startMs / 1000.0));
         PersistNow();
+    }
+
+    /// <summary>听歌模式：暂停并保留当前进度。</summary>
+    public void PauseKeep()
+    {
+        if (!IsPlaying) return;
+        _pauseMs = PositionMs;
+        _stoppingIntentionally = true;
+        _player.Stop();
+        _paused = true;
+    }
+
+    /// <summary>听歌模式：从暂停处继续。</summary>
+    public void ResumeKeep()
+    {
+        if (!_paused) return;
+        _stoppingIntentionally = false;
+        _paused = false;
+        _player.Play((float)(_pauseMs / 1000.0));
+    }
+
+    /// <summary>听歌模式：播放/暂停切换。</summary>
+    public void TogglePause()
+    {
+        if (IsPlaying) PauseKeep();
+        else ResumeKeep();
+    }
+
+    /// <summary>下一首（顺序，循环）。</summary>
+    public void PlayNext()
+    {
+        if (_library.Count == 0) return;
+        int i = CurrentSong == null ? -1 : IndexOf(CurrentSong);
+        Play(_library[(i + 1 + _library.Count) % _library.Count], -1);
+    }
+
+    /// <summary>上一首（顺序，循环）。</summary>
+    public void PlayPrev()
+    {
+        if (_library.Count == 0) return;
+        int i = CurrentSong == null ? 0 : IndexOf(CurrentSong);
+        Play(_library[(i - 1 + _library.Count) % _library.Count], -1);
     }
 
     /// <summary>

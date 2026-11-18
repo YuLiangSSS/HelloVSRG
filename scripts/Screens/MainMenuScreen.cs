@@ -71,6 +71,7 @@ public sealed partial class MainMenuScreen : Screen
         if (hero != null) menu.AddChild(hero);
 
         AddMenuButton(menu, Ui.T("menu.play"), () => Game.Instance?.ShowSongSelect(), isPrimary: true);
+        AddMenuButton(menu, Ui.T("menu.listen"), () => Game.Instance?.ShowListening());
         AddMenuButton(menu, Ui.T("menu.library"), () => Game.Instance?.ShowLibrary());
         AddMenuButton(menu, Ui.T("menu.stats"), () => Game.Instance?.ShowStats());
         AddMenuButton(menu, Ui.T("menu.keystats"), () => Game.Instance?.ShowKeyStats());
