@@ -139,11 +139,8 @@ public sealed partial class StatsScreen : Screen
 
                 row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 12));
 
-                var lv = Ui.MakeLabel(ChartDifficulty.FormatStars(ChartDifficulty.For(chart, new GameMods())), 13, Ui.Accent);
-                lv.CustomMinimumSize = new Vector2(96, 0);
-                lv.HorizontalAlignment = HorizontalAlignment.Right;
-                lv.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(lv);
+                var starBox = HelloVSRG.UI.StarChips.Build(ChartDifficulty.For(chart, new GameMods()), 12);
+                row.AddChild(starBox);
 
                 var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 13, TextDim);
                 acc.CustomMinimumSize = new Vector2(76, 0);

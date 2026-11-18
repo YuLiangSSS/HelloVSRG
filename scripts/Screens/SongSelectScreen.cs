@@ -90,9 +90,13 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>Mod 覆盖层。</summary>
     private ModOverlay _modOverlay = null!;
 
-    /// <summary>UI：收藏按钮与评级标签。</summary>
+    /// <summary>UI：收藏按钮与星级胶囊。</summary>
     private Button _favButton = null!;
-    private Label _ratingLabel = null!;
+    private HBoxContainer _starChips = null!;
+
+    // 星级重算防抖（拖动速率时避免每帧重算 Sunny 造成卡顿）
+    private bool _starDirty;
+    private double _starDebounceTimer;
 
     /// <summary>练习设置对话框（懒创建）。</summary>
     private ConfirmationDialog? _practiceDialog;
@@ -180,6 +184,7 @@ public sealed partial class SongSelectScreen : Screen
         if (!IsInstanceValid(this) || _song == null) return;
         RefreshBestScore();
         RefreshChartListScores();
+        RefreshRatingLabel();
     }
 
     /// <summary>把难度列表里的「★ 分数」后缀刷成最新成绩。</summary>
@@ -388,10 +393,10 @@ public sealed partial class SongSelectScreen : Screen
         _meta.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_meta);
 
-        // 谱面评级（缓存算好后显示）
-        _ratingLabel = Ui.MakeLabel("", 14, Ui.AccentDim);
-        _ratingLabel.VerticalAlignment = VerticalAlignment.Center;
-        metaRow.AddChild(_ratingLabel);
+        // 谱面星级（双算法彩色胶囊，算好后显示）
+        _starChips = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        _starChips.AddThemeConstantOverride("separation", 6);
+        metaRow.AddChild(_starChips);
 
         // 最佳成绩胶囊
         _bestLabel = Ui.MakeLabel("", 14, Accent);
@@ -692,8 +697,8 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         RefreshBestScore();
-        if (_song != null) RefreshChartListScores();
-        StartStarPrefill();
+        _starDirty = true;
+        _starDebounceTimer = 0.15;
     }
 
     /// <summary>后台预计算整库双星（供左侧列表显示 ☀️/🌙 区间）。同速率/Mod 已在跑则跳过。</summary>
@@ -1551,6 +1556,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_song.Charts.Count > 0) _chartList.Select(0);
 
         RefreshBestScore();
+        RefreshRatingLabel();
         RefreshChartStats();
         RefreshStartButton();
         RefreshChartPanel();
@@ -1586,7 +1592,6 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         RefreshFavoriteButton();
-        RefreshRatingLabel();
     }
 
     /// <summary>刷新收藏按钮外观。</summary>
@@ -1598,20 +1603,22 @@ public sealed partial class SongSelectScreen : Screen
         _favButton.AddThemeColorOverride("font_color", fav ? new Color("ffe066") : TextDim);
     }
 
-    /// <summary>刷新谱面星级标签（会按需解析一次谱面，缓存后很快）。</summary>
+    /// <summary>刷新谱面星级胶囊（会按需解析一次谱面，缓存后很快）。</summary>
     private void RefreshRatingLabel()
     {
-        if (_ratingLabel == null) return;
-        string path = CurrentChartPath();
-        if (path.Length == 0 || _song == null || _song.Charts.Count == 0)
+        if (_starChips == null) return;
+
+        foreach (var child in _starChips.GetChildren())
         {
-            _ratingLabel.Text = "";
-            return;
+            _starChips.RemoveChild(child);
+            child.QueueFree();
         }
+
+        string path = CurrentChartPath();
+        if (path.Length == 0 || _song == null || _song.Charts.Count == 0) return;
+
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        string stars = ChartDifficulty.FormatStars(ChartDifficulty.For(_song.Charts[index], _mods));
-        _ratingLabel.Text = stars.Length > 0 ? "  ·  " + stars : "";
-        _ratingLabel.AddThemeColorOverride("font_color", Ui.AccentDim);
+        StarChips.AddTo(_starChips, ChartDifficulty.For(_song.Charts[index], _mods), 13);
     }
 
     /// <summary>切换当前歌曲收藏。</summary>
@@ -2186,6 +2193,19 @@ public sealed partial class SongSelectScreen : Screen
             _lastDiffRevision = ChartDifficulty.Revision;
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
             StartStarPrefill();
+        }
+
+        // 速率/Mod 变化防抖后重算星级（拖滑条时不逐帧重算 Sunny）
+        if (_starDirty)
+        {
+            _starDebounceTimer -= delta;
+            if (_starDebounceTimer <= 0)
+            {
+                _starDirty = false;
+                if (_song != null) RefreshChartListScores();
+                RefreshRatingLabel();
+                StartStarPrefill();
+            }
         }
 
         // 整库双星预计算完成 → 刷新左侧列表区间文字

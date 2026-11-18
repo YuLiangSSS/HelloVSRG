@@ -41,6 +41,9 @@ public static class ChartDifficulty
     /// <summary>排序/推荐用的当前 Mod 快照（SongSelect 在筛选前写入）。</summary>
     public static GameMods SortMods = new();
 
+    /// <summary>调试用：当前缓存条目数。</summary>
+    public static int CachedCount { get { lock (Gate) return Cache.Count; } }
+
     private sealed class CacheEntry
     {
         public long Mtime;

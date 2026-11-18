@@ -165,10 +165,7 @@ public sealed partial class ResultScreen : Screen
         infoRow.AddChild(judgeName);
 
         var resultMods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
-        var star = ChartDifficulty.For(_chart, resultMods);
-        string starText = ChartDifficulty.FormatStars(star);
-        if (starText.Length > 0)
-            infoRow.AddChild(Ui.MakeChip(starText, Ui.AccentDim, 13));
+        HelloVSRG.UI.StarChips.AddTo(infoRow, ChartDifficulty.For(_chart, resultMods), 13);
 
         if (_record.ModsLabel.Length > 0)
             infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));
