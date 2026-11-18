@@ -16,6 +16,9 @@ public sealed class ChartStar
     /// <summary>是否有 Sunny 结果（键数 &lt;= 10 才有）。</summary>
     public bool HasSunny;
 
+    /// <summary>该谱面是否适用 Sunny（键数 &lt;= 10 且开启了 Sunny）。</summary>
+    public bool SunnyApplicable;
+
     /// <summary>该结果对应的键数（含转谱 Mod）。</summary>
     public int Keys;
 
@@ -57,8 +60,26 @@ public static class ChartDifficulty
         Revision++;
     }
 
-    /// <summary>计算（或取缓存）一首谱面的双星。线程安全。</summary>
+    /// <summary>计算（或取缓存）一首谱面的双星（osu + Sunny）。线程安全。</summary>
     public static ChartStar For(ChartInfo chart, GameMods mods)
+    {
+        var star = GetOrCreateBase(chart, mods);
+        EnsureSunny(chart, mods, star);
+        return star;
+    }
+
+    /// <summary>第一遍（很快）：只算 osu 星，先让列表出现 🌙 区间。</summary>
+    public static ChartStar PrefillOsu(ChartInfo chart, GameMods mods) => GetOrCreateBase(chart, mods);
+
+    /// <summary>第二遍：补算 Sunny 星（较重）。</summary>
+    public static void PrefillSunny(ChartInfo chart, GameMods mods)
+    {
+        var star = GetOrCreateBase(chart, mods);
+        EnsureSunny(chart, mods, star);
+    }
+
+    /// <summary>取缓存项；没有就计算 osu 基准并写入缓存。</summary>
+    private static ChartStar GetOrCreateBase(ChartInfo chart, GameMods mods)
     {
         string key = BuildKey(chart, mods, out long mtime);
         lock (Gate)
@@ -67,12 +88,46 @@ public static class ChartDifficulty
                 return entry.Value;
         }
 
-        var value = Compute(chart, mods);
-        lock (Gate) Cache[key] = new CacheEntry { Mtime = mtime, Value = value };
-        return value;
+        var value = ComputeBase(chart, mods);
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(key, out var entry2) && entry2.Mtime == mtime)
+                return entry2.Value;
+            Cache[key] = new CacheEntry { Mtime = mtime, Value = value };
+            return value;
+        }
     }
 
-    /// <summary>只读缓存（不触发计算）。没有缓存返回 null。</summary>
+    /// <summary>补齐 Sunny 星（就地写入同一 ChartStar 引用）。</summary>
+    private static void EnsureSunny(ChartInfo chart, GameMods mods, ChartStar star)
+    {
+        if (!star.SunnyApplicable || star.HasSunny) return;
+
+        var notes = chart.Notes;
+        if (notes.Length == 0) return;
+
+        ChartNote[] applied = notes;
+        int outKeys = chart.KeyCount;
+        try { applied = mods.Apply(chart, notes, out outKeys); }
+        catch { applied = notes; outKeys = chart.KeyCount; }
+
+        int keys = Math.Max(1, outKeys);
+        double rate = mods.Rate > 0 ? mods.Rate : 1.0;
+        if (keys > SunnyStarRating.MaxKeys) return;
+
+        var opt = new SunnyStarRating.Options
+        {
+            Od = star.Od,
+            HighRescaleThreshold = Settings.SunnyHighThreshold,
+            HighRescaleFactor = Settings.SunnyHighFactor,
+            FinalScale = Settings.SunnyFinalScale,
+            LengthBonus = Settings.SunnyLengthBonus,
+        };
+        star.Sunny = SunnyStarRating.Compute(applied, keys, rate, opt);
+        star.HasSunny = true;
+    }
+
+    /// <summary>只读缓存（不触发计算）。没有缓存返回 null。可能只有 osu、Sunny 尚未补齐。</summary>
     public static ChartStar? TryPeek(ChartInfo chart, GameMods mods)
     {
         string key = BuildKey(chart, mods, out long mtime);
@@ -94,16 +149,16 @@ public static class ChartDifficulty
         return $"{chart.ChartPath}|{mtime}|{mods.Rate:0.####}|{mods.StorageLabel()}|{sig}";
     }
 
-    /// <summary>核心计算。</summary>
-    public static ChartStar Compute(ChartInfo chart, GameMods mods)
+    /// <summary>核心计算（只算 osu，并标记是否适用 Sunny）。</summary>
+    private static ChartStar ComputeBase(ChartInfo chart, GameMods mods)
     {
         var result = new ChartStar();
 
         var notes = chart.Notes;
+        result.Od = ResolveOd(chart);
         if (notes.Length == 0)
         {
             result.Keys = chart.KeyCount;
-            result.Od = ResolveOd(chart);
             return result;
         }
 
@@ -122,28 +177,11 @@ public static class ChartDifficulty
 
         int keys = Math.Max(1, outKeys);
         double rate = mods.Rate > 0 ? mods.Rate : 1.0;
-        double od = ResolveOd(chart);
 
         result.Keys = keys;
-        result.Od = od;
         result.NoteCount = applied.Length;
-
+        result.SunnyApplicable = Settings.ShowSunnyStar && keys <= SunnyStarRating.MaxKeys;
         result.Osu = ManiaStarRating.Compute(applied, keys, rate);
-
-        if (Settings.ShowSunnyStar && keys <= SunnyStarRating.MaxKeys)
-        {
-            var opt = new SunnyStarRating.Options
-            {
-                Od = od,
-                HighRescaleThreshold = Settings.SunnyHighThreshold,
-                HighRescaleFactor = Settings.SunnyHighFactor,
-                FinalScale = Settings.SunnyFinalScale,
-                LengthBonus = Settings.SunnyLengthBonus,
-            };
-            result.Sunny = SunnyStarRating.Compute(applied, keys, rate, opt);
-            result.HasSunny = true;
-        }
-
         return result;
     }
 
@@ -166,9 +204,9 @@ public static class ChartDifficulty
         }
     }
 
-    /// <summary>便捷：osu 星（四舍五入为整数，供旧 UI 复用）。</summary>
+    /// <summary>便捷：osu 星（四舍五入为整数，供旧 UI 复用；只算 osu，不触发 Sunny）。</summary>
     public static int OsuStarInt(ChartInfo chart, GameMods? mods = null)
-        => (int)Math.Round(For(chart, mods ?? new GameMods()).Osu);
+        => (int)Math.Round(GetOrCreateBase(chart, mods ?? new GameMods()).Osu);
 
     // ---- 显示格式化 ----
 

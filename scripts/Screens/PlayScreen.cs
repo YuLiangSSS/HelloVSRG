@@ -1667,7 +1667,7 @@ public sealed partial class PlayScreen : Screen
 
         string title = alsoGlobal ? Ui.T("toast.offsetBoth") : Ui.T("toast.offsetChart");
         _toast.Show($"{title}  {Settings.GetChartOffset(chart.ChartPath):+0;-0;0} ms",
-            $"{Ui.T("toast.offsetGlobal")}  {Settings.GlobalOffsetMs:+0;-0;0} ms   ·   合计 {_offsetMs:+0;-0;0} ms");
+            $"{Ui.T("toast.offsetGlobal")}  {Settings.GlobalOffsetMs:+0;-0;0} ms   ·   {Ui.T("toast.offsetTotal")} {_offsetMs:+0;-0;0} ms");
     }
 
     // ---------- 音符处理 ----------

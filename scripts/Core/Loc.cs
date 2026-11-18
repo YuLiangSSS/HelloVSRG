@@ -1231,6 +1231,15 @@ public static class Loc
         ["settings.sunnyFinalScale"] = ("最终系数", "Final scale"),
         ["settings.sunnyLengthBonus"] = ("长度补偿常数", "Length bonus"),
         ["ui.resetDefault"] = ("恢复默认", "Reset to default"),
+
+        // ===== 设置搜索 / 其它补充 =====
+        ["settings.searchLabel"] = ("搜索", "Search"),
+        ["settings.searchPlaceholder"] = ("搜索设置（支持中文 / English / 关键词）…", "Search settings (Chinese / English / keywords)…"),
+        ["settings.searchNoResults"] = ("没有匹配的设置项", "No matching settings"),
+        ["toast.offsetTotal"] = ("合计", "total"),
+        ["colorEditor.hexHint"] = ("RRGGBB 或 RRGGBBAA", "RRGGBB or RRGGBBAA"),
+        ["help.altWheelKey"] = ("Alt + 滚轮", "Alt + Wheel"),
+        ["kps.total"] = ("KPS {0:0.0}   ·   本曲 {1}", "KPS {0:0.0}   ·   Song {1}"),
     };
 
     public static void SetLanguage(string locale)
@@ -1252,5 +1261,30 @@ public static class Loc
         {
             return format;
         }
+    }
+
+    /// <summary>某 key 的中文原文。</summary>
+    public static string ZhOf(string key) => Table.TryGetValue(key, out var v) ? v.Zh : key;
+
+    /// <summary>某 key 的英文原文。</summary>
+    public static string EnOf(string key) => Table.TryGetValue(key, out var v) ? v.En : key;
+
+    private static Dictionary<string, string>? _reverse;
+
+    /// <summary>由一段本地化文字反查它的 key（中英文都能查）。</summary>
+    public static string? KeyForLabel(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        if (_reverse == null)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in Table)
+            {
+                if (!map.ContainsKey(kv.Value.Zh)) map[kv.Value.Zh] = kv.Key;
+                if (!map.ContainsKey(kv.Value.En)) map[kv.Value.En] = kv.Key;
+            }
+            _reverse = map;
+        }
+        return _reverse.TryGetValue(text, out var key) ? key : null;
     }
 }

@@ -58,7 +58,7 @@ public sealed partial class HelpOverlay : Control
         {
             ("F1", Ui.T("help.f1")),
             ("F11", Ui.T("help.f11")),
-            ("Alt + 滚轮", Ui.T("help.altWheel")),
+            (Ui.T("help.altWheelKey"), Ui.T("help.altWheel")),
         });
 
         AppendSection(box, Ui.T("help.secSelect"), new (string, string)[]

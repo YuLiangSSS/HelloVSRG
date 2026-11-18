@@ -273,7 +273,7 @@ public sealed partial class ColorEditorScreen : Screen
         _hexBox = new LineEdit
         {
             CustomMinimumSize = new Vector2(260, 38),
-            PlaceholderText = "RRGGBB 或 RRGGBBAA",
+            PlaceholderText = Ui.T("colorEditor.hexHint"),
             MaxLength = 12,
         };
         hexRow.AddChild(_hexBox);

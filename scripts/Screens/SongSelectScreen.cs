@@ -35,7 +35,7 @@ public sealed partial class SongSelectScreen : Screen
     private Label _loadingLabel = null!;
     private Label _countLabel = null!;
 
-    private ItemList _songList = null!;
+    private SongListView _songList = null!;
     private ItemList _chartList = null!;
     private TextureRect _jacket = null!;
     private Control _jacketHolder = null!;
@@ -65,7 +65,8 @@ public sealed partial class SongSelectScreen : Screen
     private GameMods _mods = new();
 
     /// <summary>后台难度预计算（把整库双星算进缓存，供左侧列表显示区间）。</summary>
-    private System.Threading.Tasks.Task? _starJob;
+    private System.Threading.Tasks.Task? _osuJob;
+    private System.Threading.Tasks.Task? _sunnyJob;
     private System.Threading.CancellationTokenSource? _starCts;
     private string _starPrefillKey = "";
     private int _lastDiffRevision = -1;
@@ -282,18 +283,15 @@ public sealed partial class SongSelectScreen : Screen
         var listHolder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         leftColumn.AddChild(listHolder);
 
-        _songList = new ItemList
+        _songList = new SongListView
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            AllowReselect = true,
-            AutoHeight = false,
         };
-        _songList.ItemSelected += OnSongSelected;
-        _songList.ItemActivated += _ => StartSelected();
-        var wrapped = ListFactory.Wrap(_songList);
-        Ui.Fill(wrapped);
-        listHolder.AddChild(wrapped);
+        _songList.RowSelected += OnSongRowSelected;
+        _songList.RowActivated += OnSongRowActivated;
+        Ui.Fill(_songList);
+        listHolder.AddChild(_songList);
         ApplyListRowHeight();
 
         // 加载中提示（筛选计算中显示，避免用户以为卡死）
@@ -701,23 +699,26 @@ public sealed partial class SongSelectScreen : Screen
         _starDebounceTimer = 0.15;
     }
 
-    /// <summary>后台预计算整库双星（供左侧列表显示 ☀️/🌙 区间）。同速率/Mod 已在跑则跳过。</summary>
+    /// <summary>后台预计算整库星级（两段式：先 osu 很快出 🌙，再补 Sunny ☀️）。</summary>
     private void StartStarPrefill()
     {
         if (_songs.Count == 0) return;
 
         string key = _mods.StorageLabel() + "|" + _mods.Rate.ToString("0.####") + "|" + ChartDifficulty.Revision;
-        if (_starJob != null && !_starJob.IsCompleted && key == _starPrefillKey) return;
+        bool osuRunning = _osuJob != null && !_osuJob.IsCompleted;
+        bool sunnyRunning = _sunnyJob != null && !_sunnyJob.IsCompleted;
+        if ((osuRunning || sunnyRunning) && key == _starPrefillKey) return;
 
         _starCts?.Cancel();
         _starCts?.Dispose();
         _starCts = new System.Threading.CancellationTokenSource();
         var token = _starCts.Token;
         _starPrefillKey = key;
+        _sunnyJob = null;
 
         var snapshot = new List<SongSet>(_songs);
         var mods = _mods.Clone();
-        _starJob = System.Threading.Tasks.Task.Run(() =>
+        _osuJob = System.Threading.Tasks.Task.Run(() =>
         {
             foreach (var song in snapshot)
             {
@@ -725,7 +726,31 @@ public sealed partial class SongSelectScreen : Screen
                 foreach (var chart in song.Charts)
                 {
                     if (token.IsCancellationRequested) return;
-                    try { ChartDifficulty.For(chart, mods); }
+                    try { ChartDifficulty.PrefillOsu(chart, mods); }
+                    catch { /* 单张失败不影响其它 */ }
+                }
+            }
+        }, token);
+    }
+
+    /// <summary>第二遍：补算 Sunny 星（较重），完成后刷新 ☀️ 区间。</summary>
+    private void StartSunnyPass()
+    {
+        if (_songs.Count == 0 || _starCts == null) return;
+        var token = _starCts.Token;
+        if (token.IsCancellationRequested) return;
+
+        var snapshot = new List<SongSet>(_songs);
+        var mods = _mods.Clone();
+        _sunnyJob = System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var song in snapshot)
+            {
+                if (token.IsCancellationRequested) return;
+                foreach (var chart in song.Charts)
+                {
+                    if (token.IsCancellationRequested) return;
+                    try { ChartDifficulty.PrefillSunny(chart, mods); }
                     catch { /* 单张失败不影响其它 */ }
                 }
             }
@@ -736,12 +761,12 @@ public sealed partial class SongSelectScreen : Screen
     private void RefreshSongItemTexts()
     {
         if (_songList == null) return;
-        int seen = 0;
-        for (int i = 0; i < _songList.ItemCount; i++)
+        for (int i = 0; i < _songList.RowCount; i++)
         {
-            if (IsHeaderRow(i)) continue;
-            if (seen < _visible.Count) _songList.SetItemText(i, BuildSongLine(_visible[seen]));
-            seen++;
+            var row = _songList.GetRow(i);
+            if (row.IsHeader) continue;
+            int vi = row.VisibleIndex;
+            if (vi >= 0 && vi < _visible.Count) _songList.SetRow(i, BuildSongRow(_visible[vi], vi));
         }
     }
 
@@ -1055,6 +1080,83 @@ public sealed partial class SongSelectScreen : Screen
         return string.Join("  ", parts);
     }
 
+    /// <summary>星级区间原始数值（供自绘行分色）。</summary>
+    private (double sunMin, double sunMax, bool hasSun, double osuMin, double osuMax, bool hasOsu) SongStarRange(SongSet song)
+    {
+        double osuMin = double.MaxValue, osuMax = double.MinValue;
+        double sunMin = double.MaxValue, sunMax = double.MinValue;
+        bool hasOsu = false, hasSunny = false;
+
+        foreach (var c in song.Charts)
+        {
+            var st = ChartDifficulty.TryPeek(c, _mods);
+            if (st == null) continue;
+            if (Settings.ShowOsuStar)
+            {
+                osuMin = Math.Min(osuMin, st.Osu);
+                osuMax = Math.Max(osuMax, st.Osu);
+                hasOsu = true;
+            }
+            if (st.HasSunny && Settings.ShowSunnyStar)
+            {
+                sunMin = Math.Min(sunMin, st.Sunny);
+                sunMax = Math.Max(sunMax, st.Sunny);
+                hasSunny = true;
+            }
+        }
+        return (sunMin, sunMax, hasSunny, osuMin, osuMax, hasOsu);
+    }
+
+    /// <summary>除星级外的其余文字（已游玩 / 键数 / 曲名 / 艺术家 / 时长）。</summary>
+    private string BuildSongRestText(SongSet song)
+    {
+        var parts = new List<string>(4);
+        if (song.Charts.Exists(c => ScoreStore.HasPlayed(c.ChartPath))) parts.Add("✓");
+        if (Settings.ListShowKeys)
+        {
+            string keys = KeyTagText(song);
+            if (keys.Length > 0) parts.Add(keys);
+        }
+        parts.Add(song.Title);
+        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.Artist)) parts.Add(song.Artist);
+        if (Settings.ListShowDuration)
+        {
+            double len = SongDurationSec(song);
+            if (len > 0) parts.Add(TimeText(len));
+        }
+        return string.Join("  ·  ", parts);
+    }
+
+    /// <summary>构建自绘列表的一行：星级数字按算法分色，其余默认色。</summary>
+    private SongListRow BuildSongRow(SongSet song, int visibleIndex)
+    {
+        var row = new SongListRow { VisibleIndex = visibleIndex, RawText = BuildSongLine(song) };
+        var r = SongStarRange(song);
+
+        if (r.hasSun && Settings.ShowSunnyStar)
+        {
+            string t = Math.Abs(r.sunMax - r.sunMin) < 0.005
+                ? $"{r.sunMax:0.00}☀️"
+                : $"{r.sunMin:0.00}~{r.sunMax:0.00}☀️";
+            row.Segments.Add((t, StarChips.SunnyColor));
+            row.Segments.Add(("  ", Ui.TextDim));
+        }
+
+        if (r.hasOsu && Settings.ShowOsuStar)
+        {
+            string t = Math.Abs(r.osuMax - r.osuMin) < 0.005
+                ? $"{r.osuMax:0.00}🌙"
+                : $"{r.osuMin:0.00}~{r.osuMax:0.00}🌙";
+            row.Segments.Add((t, StarChips.OsuColor));
+            row.Segments.Add(("  ·  ", Ui.TextDim));
+        }
+
+        string rest = BuildSongRestText(song);
+        if (rest.Length > 0) row.Segments.Add((rest, Ui.Text));
+
+        return row;
+    }
+
     /// <summary>键数标签：单个 "[4K]"，多个 "[5K, 8K]"；无难度返回空串。</summary>
     private static string KeyTagText(SongSet song)
     {
@@ -1090,28 +1192,23 @@ public sealed partial class SongSelectScreen : Screen
         return text;
     }
 
-    /// <summary>把 ItemList 的行高按设置档位应用。</summary>
+    /// <summary>把列表的行高/字号按设置档位应用。</summary>
     private void ApplyListRowHeight()
     {
         if (_songList == null) return;
-        int rowPx = Settings.ListRowHeight switch
+        _songList.RowHeight = Settings.ListRowHeight switch
         {
             Settings.SongRowHeight.Narrow => 30,
             Settings.SongRowHeight.Wide => 58,
             _ => 42,
         };
-        int iconPx = Math.Min(18, rowPx - 4);
-        _songList.FixedIconSize = new Vector2I(iconPx, iconPx);
-        _songList.AddThemeConstantOverride("v_separation", Math.Max(2, rowPx - 30));
-        _songList.AddThemeConstantOverride("line_separation", 0);
-        // 用主题字号随行高变化，让「宽」行看起来更充实（以后宽行可塞更多信息）
-        int fontSize = Settings.ListRowHeight switch
+        _songList.RowFontSize = Settings.ListRowHeight switch
         {
             Settings.SongRowHeight.Narrow => 15,
             Settings.SongRowHeight.Wide => 21,
             _ => 18,
         };
-        _songList.AddThemeFontSizeOverride("font_size", fontSize);
+        _songList.QueueRedraw();
     }
 
     /// <summary>标题栏里的皮肤下拉框：列出默认皮肤与 Skin 下所有 osk 皮肤。</summary>
@@ -1179,12 +1276,23 @@ public sealed partial class SongSelectScreen : Screen
         _playButton.Disabled = true;
     }
 
-    private void OnSongSelected(long index)
+    private void OnSongRowSelected(int rowIndex)
     {
-        int visibleIndex = ItemToVisibleIndex((int)index);
+        if (rowIndex < 0 || rowIndex >= _songList.RowCount) return;
+        int visibleIndex = _songList.GetRow(rowIndex).VisibleIndex;
         if (visibleIndex < 0) return;   // 点到分组标题
         if (visibleIndex >= _visible.Count) return;
+        if (_songList.SelectedIndex != rowIndex) _songList.SelectRow(rowIndex, false);
         SelectSong(visibleIndex);
+    }
+
+    private void OnSongRowActivated(int rowIndex)
+    {
+        if (rowIndex < 0 || rowIndex >= _songList.RowCount) return;
+        int visibleIndex = _songList.GetRow(rowIndex).VisibleIndex;
+        if (visibleIndex < 0) return;
+        SelectSong(visibleIndex);
+        StartSelected();
     }
 
     // ---------- 搜索 / 筛选 / 排序 / 分组 ----------
@@ -1425,10 +1533,17 @@ public sealed partial class SongSelectScreen : Screen
 
         foreach (var (header, list) in view.Groups)
         {
-            if (header.Length > 0) _songList.AddItem($"— {header} ({list.Count}) —");
+            if (header.Length > 0)
+            {
+                _songList.AddRow(new SongListRow
+                {
+                    IsHeader = true,
+                    RawText = $"— {header} ({list.Count}) —",
+                });
+            }
             foreach (var song in list)
             {
-                _songList.AddItem(BuildSongLine(song));
+                _songList.AddRow(BuildSongRow(song, _visible.Count));
                 _visible.Add(song);
             }
         }
@@ -1487,36 +1602,23 @@ public sealed partial class SongSelectScreen : Screen
         return Collections.PlaylistSnapshot(names[index]);
     }
 
-    /// <summary>把 _visible 下标映射到 ItemList 行号（跳过分组标题行）。</summary>
+    /// <summary>把 _visible 下标映射到列表行号（跳过分组标题行）。</summary>
     private int VisibleToItemIndex(int visibleIndex)
     {
-        int seen = 0;
-        for (int i = 0; i < _songList.ItemCount; i++)
-        {
-            if (IsHeaderRow(i)) continue;
-            if (seen == visibleIndex) return i;
-            seen++;
-        }
+        for (int i = 0; i < _songList.RowCount; i++)
+            if (_songList.GetRow(i).VisibleIndex == visibleIndex) return i;
         return -1;
     }
 
-    /// <summary>把 ItemList 行号映射回 _visible 下标（分组标题返回 -1）。</summary>
+    /// <summary>把列表行号映射回 _visible 下标（分组标题返回 -1）。</summary>
     private int ItemToVisibleIndex(int itemIndex)
     {
-        if (IsHeaderRow(itemIndex)) return -1;
-
-        int seen = 0;
-        for (int i = 0; i < itemIndex && i < _songList.ItemCount; i++)
-        {
-            if (IsHeaderRow(i)) continue;
-            seen++;
-        }
-        return seen;
+        if (itemIndex < 0 || itemIndex >= _songList.RowCount) return -1;
+        return _songList.GetRow(itemIndex).VisibleIndex;
     }
 
     private bool IsHeaderRow(int itemIndex)
-        => itemIndex >= 0 && itemIndex < _songList.ItemCount
-           && _songList.GetItemText(itemIndex).StartsWith("— ", StringComparison.Ordinal);
+        => itemIndex >= 0 && itemIndex < _songList.RowCount && _songList.GetRow(itemIndex).IsHeader;
 
     private void SelectSong(int index)
     {
@@ -1528,8 +1630,7 @@ public sealed partial class SongSelectScreen : Screen
         int itemIndex = VisibleToItemIndex(index);
         if (itemIndex >= 0)
         {
-            _songList.Select(itemIndex);
-            _songList.EnsureCurrentIsVisible();
+            _songList.SelectRow(itemIndex, true);
         }
 
         UiSounds.Switch();
@@ -2208,10 +2309,18 @@ public sealed partial class SongSelectScreen : Screen
             }
         }
 
-        // 整库双星预计算完成 → 刷新左侧列表区间文字
-        if (_starJob != null && _starJob.IsCompleted)
+        // 第一遍（osu）完成 → 立刻刷新 🌙 区间，再启动第二遍（Sunny）
+        if (_osuJob != null && _osuJob.IsCompleted)
         {
-            _starJob = null;
+            _osuJob = null;
+            RefreshSongItemTexts();
+            StartSunnyPass();
+        }
+
+        // 第二遍（Sunny）完成 → 补上 ☀️ 区间
+        if (_sunnyJob != null && _sunnyJob.IsCompleted)
+        {
+            _sunnyJob = null;
             RefreshSongItemTexts();
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
         }

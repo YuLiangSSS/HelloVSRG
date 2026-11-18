@@ -46,6 +46,13 @@ public sealed partial class SettingsScreen : Screen
 
     private double _statusTimer;
 
+    // 设置搜索
+    private LineEdit _searchEdit = null!;
+    private bool _suppressSearch;
+    private bool _searchPending;
+    private string _pendingQuery = "";
+    private double _searchTimer;
+
     protected override void Build()
     {
         var margin = Ui.MakeScreenMargin();
@@ -81,6 +88,33 @@ public sealed partial class SettingsScreen : Screen
         AddNav(nav, Section.Lanes, "settings.lanes");
         AddNav(nav, Section.Library, "settings.library");
 
+        var rightSide = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        rightSide.AddThemeConstantOverride("separation", 10);
+        body.AddChild(rightSide);
+
+        // 搜索框（任意语言 / 关键词搜索设置）
+        var searchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        searchRow.AddThemeConstantOverride("separation", 10);
+        rightSide.AddChild(searchRow);
+
+        var searchLabel = Ui.MakeLabel(Ui.T("settings.searchLabel"), 16, TextDim);
+        searchLabel.VerticalAlignment = VerticalAlignment.Center;
+        searchRow.AddChild(searchLabel);
+
+        _searchEdit = new LineEdit
+        {
+            PlaceholderText = Ui.T("settings.searchPlaceholder"),
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, 40),
+        };
+        _searchEdit.TextChanged += OnSettingsSearchChanged;
+        searchRow.AddChild(_searchEdit);
+
         _content = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
@@ -96,7 +130,7 @@ public sealed partial class SettingsScreen : Screen
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
         };
         _scroll.AddChild(_content);
-        body.AddChild(_scroll);
+        rightSide.AddChild(_scroll);
 
         ShowSection(_section);
     }
@@ -115,6 +149,15 @@ public sealed partial class SettingsScreen : Screen
     {
         _section = section;
 
+        // 切分区时清掉搜索框（避免搜索状态残留）
+        if (_searchEdit != null && _searchEdit.Text.Length > 0)
+        {
+            _suppressSearch = true;
+            _searchEdit.Text = "";
+            _suppressSearch = false;
+        }
+        _searchPending = false;
+
         // 当前分区用主色「高亮 + 左侧竖线」表示，其余保持普通样式（不再统统禁用导致看不出哪个选中）
         foreach (var pair in _navButtons)
         {
@@ -128,11 +171,7 @@ public sealed partial class SettingsScreen : Screen
             }
         }
 
-        foreach (var child in _content.GetChildren())
-        {
-            _content.RemoveChild(child);
-            child.QueueFree();
-        }
+        ClearContent();
 
         switch (section)
         {
@@ -169,7 +208,169 @@ public sealed partial class SettingsScreen : Screen
 
     private void ResetScroll() => _scroll?.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
 
-    // ---------- 显示 ----------
+    // ---------- 设置搜索 ----------
+
+    private void ClearContent()
+    {
+        foreach (var child in _content.GetChildren())
+        {
+            _content.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    private void OnSettingsSearchChanged(string text)
+    {
+        if (_suppressSearch) return;
+        _pendingQuery = text;
+        _searchPending = true;
+        _searchTimer = 0.12;
+    }
+
+    private void ApplySearch(string query)
+    {
+        if (query.Trim().Length == 0)
+        {
+            ShowSection(_section);
+            return;
+        }
+        ShowSearchResults(query);
+    }
+
+    private void ShowSearchResults(string query)
+    {
+        ClearContent();
+
+        var tokens = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool any = false;
+
+        foreach (var (titleKey, build) in SectionPanels())
+        {
+            PanelContainer panel;
+            try { panel = build(); }
+            catch { continue; }
+
+            if (panel.GetChildCount() == 0) { panel.QueueFree(); continue; }
+            var box = panel.GetChild(0) as VBoxContainer;
+            if (box == null) { panel.QueueFree(); continue; }
+
+            // 分区标题/关键词命中 → 整段显示（例如搜 keybind 会显示整个按键绑定分区）
+            bool sectionHit = Matches(Ui.T(titleKey), tokens);
+            if (sectionHit)
+            {
+                any = true;
+                _content.AddChild(panel);
+                _content.AddChild(Ui.Spacer(6));
+                continue;
+            }
+
+            bool sectionMatch = false;
+            foreach (var child in box.GetChildren())
+            {
+                if (child is not Control c) continue;
+                string? label = RowLabel(c);
+                bool match = label != null && Matches(label, tokens);
+                c.Visible = match;
+                if (match) sectionMatch = true;
+            }
+
+            if (sectionMatch)
+            {
+                any = true;
+                _content.AddChild(Ui.MakeSectionTitle(Ui.T(titleKey), 18));
+                _content.AddChild(panel);
+                _content.AddChild(Ui.Spacer(6));
+            }
+            else
+            {
+                panel.QueueFree();
+            }
+        }
+
+        if (!any)
+            _content.AddChild(Ui.MakeLabel(Ui.T("settings.searchNoResults"), 18, TextDim));
+
+        CallDeferred(nameof(ResetScroll));
+    }
+
+    /// <summary>取一个设置行的可搜索标题：复选框取 Text，普通行取第一个 Label。</summary>
+    private static string? RowLabel(Control c)
+    {
+        if (c is CheckBox cb) return string.IsNullOrEmpty(cb.Text) ? null : cb.Text;
+        if (c is HBoxContainer h && h.GetChildCount() > 0 && h.GetChild(0) is Label l && !string.IsNullOrEmpty(l.Text))
+            return l.Text;
+        return null;
+    }
+
+    /// <summary>标题（当前语言）或任意语言原文或关键词命中所有搜索词即算匹配。</summary>
+    private static bool Matches(string label, string[] tokens)
+    {
+        var sb = new System.Text.StringBuilder(label);
+        string? key = Loc.KeyForLabel(label);
+        if (key != null)
+        {
+            sb.Append(' ').Append(Loc.ZhOf(key)).Append(' ').Append(Loc.EnOf(key));
+            if (SearchKeywords.TryGetValue(key, out var kw))
+                sb.Append(' ').Append(string.Join(" ", kw));
+        }
+        string hay = sb.ToString().ToLowerInvariant();
+        foreach (var t in tokens)
+            if (!hay.Contains(t, StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    /// <summary>搜索时遍历的所有设置面板（与分区对应）。</summary>
+    private IEnumerable<(string TitleKey, Func<PanelContainer> Build)> SectionPanels()
+    {
+        yield return ("settings.display", MakeDisplayPanel);
+        yield return ("settings.language", MakeLanguagePanel);
+        yield return ("settings.audio", MakeAudioPanel);
+        yield return ("settings.gameplay", MakeGameplayPanel);
+        yield return ("settings.difficulty", MakeDifficultyPanel);
+        yield return ("settings.interface", MakeInterfacePanel);
+        yield return ("settings.keysTitle", MakeKeysPanel);
+        yield return ("settings.lanesTitle", MakeLanesPanel);
+        yield return ("settings.library", MakeLibraryPanel);
+    }
+
+    /// <summary>设置项关键词表：让「keybind / keybinding / 快捷键」等任意语言都能搜到对应组件。</summary>
+    private static readonly Dictionary<string, string[]> SearchKeywords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["settings.keysTitle"] = new[] { "keybinding", "keybind", "key", "keys", "hotkey", "shortcut", "bind", "按键", "绑定", "快捷键", "键位" },
+        ["settings.lanesTitle"] = new[] { "keybinding", "keybind", "lane", "lanes", "keys", "keycount", "按键", "键位", "轨道", "键数" },
+        ["settings.lanesMode"] = new[] { "keybinding", "keybind", "keycount", "keys", "按键", "键数", "键位" },
+        ["settings.keys"] = new[] { "keybinding", "keybind", "key", "hotkey", "按键", "绑定", "快捷键" },
+        ["settings.scroll"] = new[] { "scroll", "speed", "scrollspeed", "note", "落速", "滚动", "速度", "音符" },
+        ["settings.globalOffset"] = new[] { "offset", "latency", "delay", "偏移", "延迟", "校准" },
+        ["settings.offsetTarget"] = new[] { "offset", "latency", "偏移", "延迟" },
+        ["settings.volumeMaster"] = new[] { "volume", "audio", "sound", "master", "音量", "声音" },
+        ["settings.volumeMusic"] = new[] { "volume", "music", "audio", "sound", "音量", "音乐" },
+        ["settings.volumeSfx"] = new[] { "volume", "sfx", "effect", "audio", "音量", "音效" },
+        ["settings.volumeHit"] = new[] { "volume", "hitsound", "hit", "audio", "打击音", "音量" },
+        ["settings.language"] = new[] { "language", "locale", "english", "chinese", "语言", "中文", "英文" },
+        ["settings.themeColor"] = new[] { "theme", "color", "accent", "colour", "主题", "颜色", "配色" },
+        ["settings.uiScale"] = new[] { "scale", "ui", "zoom", "缩放", "界面" },
+        ["settings.resolution"] = new[] { "resolution", "render", "size", "分辨率", "渲染" },
+        ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
+        ["settings.difficulty"] = new[] { "difficulty", "star", "sunny", "osu", "sr", "rating", "难度", "星级" },
+        ["settings.sunnyParamsSection"] = new[] { "sunny", "star", "difficulty", "难度", "星级" },
+        ["settings.diffOdSource"] = new[] { "od", "difficulty", "overall", "难度" },
+        ["settings.judgePopup"] = new[] { "judge", "popup", "判定" },
+        ["settings.pacemaker"] = new[] { "pacemaker", "pace", "差值" },
+        ["settings.slant"] = new[] { "slant", "tilt", "3d", "倾斜", "斜轨" },
+        ["settings.kpsDisplay"] = new[] { "kps", "keys per second", "按键速度" },
+        ["settings.searchDelayEnabled"] = new[] { "search", "delay", "搜索", "延迟" },
+        ["settings.listRowHeight"] = new[] { "row", "height", "list", "行高", "列表" },
+        ["settings.modPanelShowAll"] = new[] { "mod", "panel", "mod面板" },
+        ["settings.oszTarget"] = new[] { "import", "osz", "target", "导入", "曲库" },
+        ["colors.openEditor"] = new[] { "color", "lane", "轨道", "颜色" },
+        ["settings.restSkipThreshold"] = new[] { "skip", "rest", "跳段", "休息" },
+        ["settings.skipLead"] = new[] { "skip", "lead", "跳段", "提前量" },
+        ["settings.playEndLabel"] = new[] { "playback", "loop", "shuffle", "播放" },
+        ["settings.globalPlayback"] = new[] { "playback", "music", "global", "播放", "音乐" },
+    };
+
+
 
     private PanelContainer MakeDisplayPanel()
     {
@@ -244,7 +445,8 @@ public sealed partial class SettingsScreen : Screen
         frameMode.ItemSelected += index =>
         {
             Settings.SetFrameMode((Settings.FrameMode)index);
-            limitRow.Visible = Settings.FrameRateMode == Settings.FrameMode.Limited;
+            if (GodotObject.IsInstanceValid(limitRow))
+                limitRow.Visible = Settings.FrameRateMode == Settings.FrameMode.Limited;
         };
 
         var frameNote = Ui.MakeLabel(Ui.T("settings.frameNote"), 15, TextDim);
@@ -644,7 +846,10 @@ public sealed partial class SettingsScreen : Screen
             delayNote.Text = Ui.T("settings.searchDelayNote", $"{v:0.00}");
         };
 
-        delayToggle.Toggled += on => delaySlider.Enabled = on;
+        delayToggle.Toggled += on =>
+        {
+            if (GodotObject.IsInstanceValid(delaySlider)) delaySlider.Enabled = on;
+        };
 
         box.AddChild(Ui.Spacer(10));
 
@@ -1462,6 +1667,17 @@ public sealed partial class SettingsScreen : Screen
 
     public override void _Process(double delta)
     {
+        // 搜索防抖：避免每敲一个字就重建所有设置面板
+        if (_searchPending)
+        {
+            _searchTimer -= delta;
+            if (_searchTimer <= 0)
+            {
+                _searchPending = false;
+                ApplySearch(_pendingQuery);
+            }
+        }
+
         if (_statusTimer <= 0) return;
         _statusTimer -= delta;
         if (_statusTimer <= 0) _statusLabel.Text = "";

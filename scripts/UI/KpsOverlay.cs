@@ -63,7 +63,7 @@ public sealed partial class KpsOverlay : Control
         // ---- 总 KPS 胶囊 ----
         var chip = KpsLayout.ChipRect(_cfg, Size);
         int fontSize = Mathf.Max(8, (int)(17f * s));
-        string totalText = $"KPS {_totalKps:0.0}   ·   本曲 {_songPresses}";
+        string totalText = Loc.T("kps.total", _totalKps, _songPresses);
         DrawRect(chip, new Color(0.06f, 0.08f, 0.11f, 0.72f));
         DrawRect(new Rect2(chip.Position, new Vector2(3f * s, chip.Size.Y)), new Color(0.35f, 0.78f, 1f, 0.9f));
         DrawString(font, chip.Position + new Vector2(11f * s, 6f * s), totalText,
