@@ -80,10 +80,9 @@ public sealed partial class RiceNoodleBar : Control
         if (size.X < 8 || size.Y < 6) return;
 
         int keys = _keys;
-        // 每轨一根窄柱，整体居中（接近参考图观感）
-        float colW = Mathf.Min(size.X / keys, 30f);
-        float totalW = colW * keys;
-        float startX = (size.X - totalW) * 0.5f;
+        // 每轨一根固定宽度窄柱，从左侧紧贴排布，多一个键就往右加一根（不居中、不预留 18K）
+        float colW = Mathf.Min(28f, Mathf.Max(14f, size.X / Mathf.Max(1, keys)));
+        float startX = 0f;
         float gap = Mathf.Clamp(colW * 0.18f, 1f, 4f);
         float h = size.Y;
 
