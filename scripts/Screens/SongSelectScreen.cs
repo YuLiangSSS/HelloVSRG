@@ -2550,50 +2550,26 @@ public sealed partial class SongSelectScreen : Screen
         var card = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 8, 10);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 4);
+        var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         card.AddChild(box);
 
+        var row = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        row.AddThemeConstantOverride("separation", 12);
+        box.AddChild(row);
+
         var head = Ui.MakeLabel(Ui.T(titleKey), 14, color);
-        box.AddChild(head);
+        head.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(head);
 
-        var content = new HBoxContainer();
-        content.AddThemeConstantOverride("separation", 10);
-        box.AddChild(content);
-
-        var tagCol = MakeDanTags(ln);
-        var badge = MakeDanBadge(tableKey, ln, sunnySR, color);
-
-        // 图1：标签在左、段位在右
-        content.AddChild(tagCol);
-        content.AddChild(badge);
+        row.AddChild(MakeDanBadge(tableKey, ln, sunnySR, color));
 
         return card;
-    }
-
-    /// <summary>图1 的固定键型标签：RC=Jack/Tech/Speed/Stream；LN=General/Tech/Inverse/Release。</summary>
-    private static VBoxContainer MakeDanTags(bool ln)
-    {
-        var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 14);
-
-        (string Key, string Hex)[] tags = ln
-            ? new[] { ("tag.general", "#ff6b6b"), ("tag.tech", "#83cf6b"), ("tag.inverse", "#c59a5c"), ("tag.release", "#4fd6c0") }
-            : new[] { ("tag.jack", "#ec6a9c"), ("tag.tech", "#83cf6b"), ("tag.speed", "#4fa3ff"), ("tag.stream", "#8f6bd8") };
-
-        foreach (var (key, hex) in tags)
-        {
-            var chip = Ui.MakeChip(Ui.T(key), new Color(hex), 11);
-            chip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-            col.AddChild(chip);
-        }
-        return col;
     }
 
     /// <summary>段位徽章：圆形段位图 + 变体（如 ++），没有图时退回完整文字。</summary>
     private static Control MakeDanBadge(int tableKey, bool ln, double sunnySR, Color color)
     {
-        var wrap = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        var wrap = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         wrap.AddThemeConstantOverride("separation", 0);
 
         if (!ChartDan.TryLookup(tableKey, ln, sunnySR, out var dan))
