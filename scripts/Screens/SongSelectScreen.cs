@@ -2204,7 +2204,7 @@ public sealed partial class SongSelectScreen : Screen
 
         // 小标签：贴在卡片左边缘靠上，是卡片本体的一部分（先加，后加的面板盖住它的右接缝）
         _historyTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 10, 12, 8);
+        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 10, 8, 8);
         tabStyle.CornerRadiusTopRight = 0;
         tabStyle.CornerRadiusBottomRight = 0;
         tabStyle.BorderWidthRight = 0;
@@ -2248,7 +2248,7 @@ public sealed partial class SongSelectScreen : Screen
         var size = Size;
         if (size.X < 80) size = GetViewportRect().Size;
 
-        const float tabW = 64f, tabH = 92f, margin = 14f;
+        const float tabW = 56f, tabH = 92f, margin = 14f;
         float panelW = Mathf.Min(440f, size.X * 0.34f);
         float panelH = size.Y - 2 * margin;
 
