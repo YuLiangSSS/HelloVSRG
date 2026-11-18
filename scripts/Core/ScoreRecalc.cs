@@ -1,0 +1,191 @@
+using Godot;
+
+using System;
+using System.Collections.Generic;
+
+namespace HelloVSRG.Core;
+
+/// <summary>一次换算的结果：分数 / 准确率 / 最大连击 / 各档计数。</summary>
+public readonly struct RecalcResult
+{
+    public readonly int Score;
+    public readonly double Accuracy;
+    public readonly int MaxCombo;
+    public readonly int[] Counts;
+    public readonly int NoteCount;
+    public readonly bool Valid;
+
+    public RecalcResult(int score, double accuracy, int maxCombo, int[] counts, int noteCount, bool valid)
+    {
+        Score = score;
+        Accuracy = accuracy;
+        MaxCombo = maxCombo;
+        Counts = counts;
+        NoteCount = noteCount;
+        Valid = valid;
+    }
+
+    public static RecalcResult Invalid => new(0, 0, 0, Array.Empty<int>(), 0, false);
+}
+
+/// <summary>
+/// 判定换算引擎：把「逐音符判定原料」重新按某个判定集解释成档位，再聚合成成绩。
+///
+/// 设计要点（参考 YAVSRG 的判定切换）：
+/// - 判定窗口只是对「时间误差」这一事实的再解释，误差本身不变，所以换判定集只是换尺子。
+/// - 同一个判定集换算回来必须和原始成绩逐位一致：因此提供 <c>sameSet</c> 快捷路径，
+///   直接复用当时记录的档位索引（避免长条机制等细节导致回算偏差）。
+/// - 分数/准确率/连击的聚合规则与游玩时（PlayScreen.AddJudgement）完全一致：
+///   每档分数 = round(权重 × 单音满分)，准确率 = 平均权重，断连档重置连击。
+/// </summary>
+public static class ScoreRecalc
+{
+    /// <summary>按某个判定集重新判定一个音符，返回档位索引。</summary>
+    public static int Rejudge(JudgeSet set, NoteVerdict v)
+    {
+        if (set == null || set.Windows.Count == 0) return 0;
+
+        int worst = set.WorstIndex;
+
+        // 没打到 -> 最差档
+        if (!v.Hit) return worst;
+
+        if (!v.Hold)
+            return set.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
+
+        // 长条：头尾分开的尾巴判定 vs 头尾结合合成
+        var mech = set.HoldMechanics;
+        if (mech != null && mech.Kind == HoldMechanicKind.Separate && v.SeparateTail)
+            return JudgeTailV2(set, mech, v.Tail);
+
+        return JudgeHold(set, v.Head, v.Tail, v.Dropped, v.Overheld);
+    }
+
+    /// <summary>
+    /// 头尾结合的长条判定，与 PlayScreen 中的合成逻辑一致：
+    /// 正常按到底取 |头| 与均值双重约束；提前松手二选一；按过头轻惩罚。
+    /// </summary>
+    public static int JudgeHold(JudgeSet set, double headDelta, double releaseDelta, bool dropped, bool overheld)
+    {
+        var windows = set.Windows;
+        int worst = set.WorstIndex;
+
+        if (windows.Count == 0) return worst;
+        if (windows.Count < 3) return dropped || overheld ? worst : 0;
+
+        double headAbs = Math.Abs(headDelta);
+        double releaseAbs = Math.Abs(releaseDelta);
+
+        if (overheld)
+        {
+            for (int i = 1; i < worst; i++)
+                if (headAbs <= windows[i].Late) return i;
+            return worst;
+        }
+
+        if (dropped)
+        {
+            int fifty = Math.Max(0, worst - 1);
+            double fiftyWindow = windows[fifty].Late;
+            if (releaseDelta < 0 && releaseAbs > fiftyWindow) return worst;
+            return fifty;
+        }
+
+        double mean = (releaseAbs + headAbs) * 0.5;
+        for (int i = 0; i < windows.Count - 1; i++)
+        {
+            var w = windows[i];
+            if (headAbs <= w.Late && mean <= w.Late) return i;
+        }
+
+        return worst;
+    }
+
+    /// <summary>头尾分开机制的面尾判定（窗口 × 乘数），与 PlayScreen 一致。</summary>
+    public static int JudgeTailV2(JudgeSet set, HoldMechanics mech, double releaseDelta)
+    {
+        double abs = Math.Abs(releaseDelta);
+        double mult = mech?.TailWindowMultiplier ?? 1.0;
+        for (int i = 0; i < set.Windows.Count - 1; i++)
+        {
+            if (abs <= set.Windows[i].Late * mult) return i;
+        }
+        return set.WorstIndex;
+    }
+
+    /// <summary>
+    /// 把一组逐音符判定原料聚合成分数 / 准确率 / 最大连击 / 各档计数。
+    /// <paramref name="sameSet"/> 为真时直接复用每条原料记录的原档位（保证原集换算无偏差）。
+    /// </summary>
+    public static RecalcResult Aggregate(IReadOnlyList<NoteVerdict> verdicts, JudgeSet set, bool sameSet)
+    {
+        if (set == null || set.Windows.Count == 0 || verdicts == null)
+            return RecalcResult.Invalid;
+
+        int count = set.Windows.Count;
+        var counts = new int[count];
+
+        int score = 0;
+        double accSum = 0;
+        int accCount = 0;
+        int combo = 0;
+        int maxCombo = 0;
+
+        for (int k = 0; k < verdicts.Count; k++)
+        {
+            var v = verdicts[k];
+            int judge;
+            if (sameSet && v.Judge >= 0 && v.Judge < count)
+                judge = v.Judge;
+            else
+                judge = Mathf.Clamp(Rejudge(set, v), 0, count - 1);
+
+            counts[judge]++;
+
+            var w = set.Windows[judge];
+            if (set.BreaksCombo(judge)) combo = 0;
+            else combo++;
+            if (combo > maxCombo) maxCombo = combo;
+
+            score += (int)Math.Round(w.Weight * set.MaxScorePerNote);
+            accSum += w.Weight;
+            accCount++;
+        }
+
+        double acc = accCount == 0 ? 0 : accSum / accCount;
+        return new RecalcResult(score, acc, maxCombo, counts, verdicts.Count, true);
+    }
+
+    /// <summary>
+    /// 换算一份成绩记录到指定判定集，返回一份「用于显示」的拷贝（不改原记录）。
+    /// 若记录没有逐音符数据或判定集非法，原样返回。
+    /// </summary>
+    public static ScoreRecord Convert(ScoreRecord record, JudgeSet set)
+    {
+        if (record == null || set == null) return record!;
+        if (!record.CanConvert || set.Windows.Count == 0) return record;
+
+        bool sameSet = string.Equals(set.Id, record.JudgeSetId, StringComparison.Ordinal);
+        var r = Aggregate(record.NoteVerdicts, set, sameSet);
+        if (!r.Valid) return record;
+
+        var copy = record.CloneForDisplay();
+        copy.Score = r.Score;
+        copy.Accuracy = r.Accuracy;
+        copy.MaxCombo = r.MaxCombo;
+        copy.JudgeCounts = r.Counts;
+        return copy;
+    }
+
+    /// <summary>
+    /// 按当前「全局判定集」换算一份历史记录用于显示（选歌 / 统计的历史成绩）。
+    /// 全局为「跟随谱面」时按记录自带的谱面 OD 解析。
+    /// </summary>
+    public static ScoreRecord ConvertToGlobal(ScoreRecord record)
+    {
+        if (record == null || !record.CanConvert) return record!;
+        double od = record.ChartOd;
+        var set = JudgeSets.Resolve(od);
+        return Convert(record, set);
+    }
+}

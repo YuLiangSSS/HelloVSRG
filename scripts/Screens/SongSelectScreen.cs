@@ -201,6 +201,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             var chart = _song.Charts[i];
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
+            if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
             _chartList.SetItemText(i, ChartLineWithStars(chart) + suffix);
         }
@@ -1004,6 +1005,9 @@ public sealed partial class SongSelectScreen : Screen
 
         Settings.SetJudgeSetId(sets[(int)index].Id);
         RefreshJudgePreview();
+        // 全局判定变了，历史成绩的换算显示要立即刷新
+        RefreshChartListScores();
+        RefreshBestScore();
     }
 
     private void OnDuplicateJudgePressed()
@@ -1721,6 +1725,7 @@ public sealed partial class SongSelectScreen : Screen
         foreach (var chart in _song.Charts)
         {
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
+            if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
             _chartList.AddItem(ChartLineWithStars(chart) + suffix);
         }
@@ -1750,6 +1755,7 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         var rec = ScoreStore.Best(path, _mods.Rate);
+        if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
         _bestLabel.Visible = true;
         string rateSuffix = Math.Abs(_mods.Rate - 1.0) > 0.0001 ? $" @{_mods.Rate:0.###}x" : "";
         if (rec == null)
@@ -2190,7 +2196,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_scoresTrend != null)
         {
             var values = new List<double>(history.Count);
-            for (int i = history.Count - 1; i >= 0; i--) values.Add(history[i].Score);
+            for (int i = history.Count - 1; i >= 0; i--) values.Add(ScoreRecalc.ConvertToGlobal(history[i]).Score);
             _scoresTrend.Values = values.ToArray();
             _scoresTrend.QueueRedraw();
         }
@@ -2202,8 +2208,9 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         int rank = 0;
-        foreach (var rec in history)
+        foreach (var rawRec in history)
         {
+            var rec = ScoreRecalc.ConvertToGlobal(rawRec); // 历史成绩按全局判定换算显示
             rank++;
             var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
             row.AddThemeConstantOverride("separation", 12);

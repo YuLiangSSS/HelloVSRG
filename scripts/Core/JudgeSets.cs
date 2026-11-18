@@ -22,11 +22,15 @@ public static class JudgeSets
 
     private static readonly List<JudgeSet> Custom = new();
 
-    /// <summary>当前选中的判定集 id。空串表示「跟随谱面 OD」。</summary>
-    public static string SelectedId { get; private set; } = "";
+    /// <summary>
+    /// 当前选中的判定集 id。空串表示「跟随谱面 OD」。
+    /// 直接读 <see cref="Settings.JudgeSetId"/>（settings.cfg 是唯一真源），
+    /// 这样运行中切换判定集立即对所有界面 / 新对局生效，不必重启。
+    /// </summary>
+    public static string SelectedId => Settings.JudgeSetId;
 
     /// <summary>是否跟随谱面自带的 OD（osu 谱面有 OD 时）。</summary>
-    public static bool FollowChartOd => SelectedId.Length == 0;
+    public static bool FollowChartOd => string.IsNullOrEmpty(Settings.JudgeSetId);
 
     /// <summary>自定义判定集（不含内置）。</summary>
     public static IReadOnlyList<JudgeSet> CustomSets => Custom;
@@ -70,7 +74,7 @@ public static class JudgeSets
 
     public static void Select(string id)
     {
-        SelectedId = id ?? "";
+        Settings.SetJudgeSetId(id ?? "");
         Save();
     }
 
@@ -127,7 +131,7 @@ public static class JudgeSets
     {
         if (set.IsBuiltin) return false;
         if (!Custom.Remove(set)) return false;
-        if (SelectedId == set.Id) SelectedId = "";
+        if (Settings.JudgeSetId == set.Id) Settings.SetJudgeSetId("");
         Save();
         return true;
     }
@@ -216,14 +220,10 @@ public static class JudgeSets
     public static void Load()
     {
         Custom.Clear();
-        SelectedId = "";
 
         try
         {
             string abs = ProjectSettings.GlobalizePath(StorePath);
-
-            // 选中项也可能存在 settings.cfg 里，优先读它
-            SelectedId = Settings.JudgeSetId;
 
             if (!File.Exists(abs)) return;
             var model = JsonSerializer.Deserialize<StoreModel>(File.ReadAllText(abs), JsonOptions);

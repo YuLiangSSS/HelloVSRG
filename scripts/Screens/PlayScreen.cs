@@ -61,6 +61,12 @@ public sealed partial class PlayScreen : Screen
     /// <summary>打击误差直方图（41 桶，-200~+200ms，每桶 10ms）。</summary>
     private readonly int[] _hitHistogram = new int[41];
 
+    /// <summary>
+    /// 逐音符判定原料：每次某个音符「最终判定」时追加一条。
+    /// 用于结算界面 / 全局判定切换时重新换算成绩（参考 YAVSRG 的判定转换）。
+    /// </summary>
+    private readonly List<NoteVerdict> _verdicts = new();
+
     /// <summary>准确率 / 连击随时间采样（用于结算曲线）。</summary>
     private readonly List<double> _accSamples = new();
     private readonly List<double> _comboSamples = new();
@@ -325,6 +331,9 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>是否按过头（超过长条末端仍在按住）。</summary>
         public bool Overheld;
+
+        /// <summary>是否中途松手（头尾结合机制用）。</summary>
+        public bool Dropped;
 
         /// <summary>头命中时的预判档位，尾巴结算后用合成结果替换。</summary>
         public int PendingJudge;
@@ -1167,6 +1176,7 @@ public sealed partial class PlayScreen : Screen
         _nextIndex = 0;
         Array.Clear(_keyHeld, 0, _keyHeld.Length);
         _replayCursor = 0;
+        _verdicts.Clear();
 
         // 静默重演：把 [0, target] 区间内的输入依次喂进去，直接得到目标状态
         _songTime = targetMs;
@@ -1800,7 +1810,7 @@ public sealed partial class PlayScreen : Screen
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
                     AddJudgement(note.ReleaseDelta > tailWindow
                         ? _judgeSet.WorstIndex
-                        : JudgeTailV2(note.ReleaseDelta), replace: note);
+                        : JudgeTailV2(note.ReleaseDelta), note);
                     note.HoldDone = true;
                     _visual.RemoveAt(i);
                     continue;
@@ -1812,7 +1822,7 @@ public sealed partial class PlayScreen : Screen
                     note.Overheld = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
                     note.HoldDone = true;
-                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, false, true), replace: note);
+                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, false, true), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -1829,8 +1839,9 @@ public sealed partial class PlayScreen : Screen
                 if (_mechanics.Kind == HoldMechanicKind.Combined && !held)
                 {
                     note.HoldDone = true;
+                    note.Dropped = true;
                     note.ReleaseDelta = _songTime - note.Data.EndTime;
-                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, true, false), replace: note);
+                    AddJudgement(JudgeHold(note.HeadDelta, note.ReleaseDelta, true, false), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -1848,19 +1859,18 @@ public sealed partial class PlayScreen : Screen
                     double releaseDelta = _songTime - note.Data.EndTime;
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
-                    AddJudgement(JudgeTailV2(releaseDelta), replace: note);
+                    AddJudgement(JudgeTailV2(releaseDelta), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
             }
 
-            // ---- V2 机制：未到尾松手 -> 先判 Miss，等补按 ----
+            // ---- V2 机制：未到尾松手 -> 标记等待补按（此时先不结算，避免一条长条产生两条记录）----
             if (_mechanics.Kind == HoldMechanicKind.Separate && note.Hit && note.Holding
                 && !note.HoldDone && !held && _songTime < note.Data.EndTime)
             {
                 note.Holding = false;
                 note.ReleaseDelta = _songTime - note.Data.EndTime; // 负值 = 提前
-                AddJudgement(_judgeSet.WorstIndex, replace: note);   // 先算 Miss
                 note.AwaitingRebound = true;
                 note.ReboundAt = _songTime;
                 continue;
@@ -1873,7 +1883,9 @@ public sealed partial class PlayScreen : Screen
                 if (_songTime > note.Data.EndTime + _mechanics.ReboundWindowMs)
                 {
                     note.AwaitingRebound = false;
-                    continue; // 维持 Miss，等清理
+                    note.ReleaseJudged = true;
+                    AddJudgement(_judgeSet.WorstIndex, note); // 超时未补按 -> 最终判 Miss（只记一次）
+                    continue;
                 }
             }
 
@@ -1881,7 +1893,7 @@ public sealed partial class PlayScreen : Screen
             if (!note.Hit && !note.Missed && _songTime > note.Data.Time + _judgeSet.MaxWindow)
             {
                 note.Missed = true;
-                AddJudgement(_judgeSet.WorstIndex);
+                AddJudgement(_judgeSet.WorstIndex, note);
             }
 
             // 结束的清理
@@ -1890,7 +1902,13 @@ public sealed partial class PlayScreen : Screen
                 if (_mechanics.Kind == HoldMechanicKind.Separate)
                 {
                     // V2：头没按到的长条等尾巴窗口过完再清
-                    if (_songTime > note.Data.EndTime + TailWindow(note.Data.Column)) _visual.RemoveAt(i);
+                    if (_songTime > note.Data.EndTime + TailWindow(note.Data.Column))
+                    {
+                        // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条最差判定，
+                        // 保证每根长条产出一条记录，不会漏判
+                        if (note.Hit && !note.ReleaseJudged) AddJudgement(_judgeSet.WorstIndex, note);
+                        _visual.RemoveAt(i);
+                    }
                 }
                 else
                 {
@@ -1925,7 +1943,7 @@ public sealed partial class PlayScreen : Screen
                         _mechanics.ReboundMaxTier);
 
                     note.ReleaseJudged = true;
-                    AddJudgement(capped, replace: note);
+                    AddJudgement(capped, note);
                     note.AwaitingRebound = false;
                     _sfx.Play(1f + column * 0.03f);
                     return;
@@ -1957,16 +1975,15 @@ public sealed partial class PlayScreen : Screen
         if (target.Data.IsHold)
         {
             target.Holding = true;
-            // 长条的头先记下预判并立即计入统计（这样连击/准确率在按住过程中就有反馈），
-            // 尾巴结算时用头尾合成结果替换，保证一个长条最终只产生一条判定记录
+            // 长条头命中：这里只做即时文字反馈（不计数），
+            // 尾巴结算时再一次性记录最终判定，保证一根长条只产生一条记录。
             target.PendingJudge = judge;
-            target.PendingCounted = true;
             ShowJudgeText(judge);
             _sfx.Play(1f + column * 0.03f);
             return;
         }
 
-        AddJudgement(judge, replace: null);
+        AddJudgement(judge, target);
         _sfx.Play(1f + column * 0.03f);
     }
 
@@ -1986,29 +2003,20 @@ public sealed partial class PlayScreen : Screen
     /// <summary>按当前判定集把时间偏移折算成档位索引。</summary>
     private int JudgeOf(double offset) => _judgeSet.Judge(offset);
 
-    private void AddJudgement(int judge) => AddJudgement(judge, replace: null);
+    private void AddJudgement(int judge) => AddJudgement(judge, null);
 
     /// <summary>
-    /// 记录一次判定。
-    /// replace 非空时表示「替换该长条的头预判」：头命中先记预判，尾巴结算后
-    /// 用头尾合成结果覆盖，保证一个长条只产生一条判定记录。
-    /// 用 RuntimeNote 自带的槽位而不是全局最后一条，避免和弦/连打时错改别人的记录。
+    /// 记录一次「某个音符的最终判定」。source 为该音符（用于采集逐音符判定原料）。
+    ///
+    /// 修复说明：旧实现里长条头命中时只设了 <c>PendingCounted=true</c> 却没真正计数，
+    /// 尾巴结算时又按「回退预判」去减一次，导致长条净计数为 0、准确率与各档计数错乱，
+    /// 甚至会减出负数。现在每个音符（单点 / 长条）只在最终结算时计一次，永不回退。
     /// </summary>
-    private void AddJudgement(int judge, RuntimeNote? replace)
+    private void AddJudgement(int judge, RuntimeNote? source)
     {
         if (_judgeCounts.Length == 0) return;
 
         judge = Mathf.Clamp(judge, 0, _judgeCounts.Length - 1);
-
-        if (replace is { PendingCounted: true })
-        {
-            int old = Mathf.Clamp(replace.PendingJudge, 0, _judgeCounts.Length - 1);
-            _judgeCounts[old]--;
-            _score -= (int)Math.Round(_judgeSet.Windows[old].Weight * _judgeSet.MaxScorePerNote);
-            _accuracySum -= _judgeSet.Windows[old].Weight;
-            _accuracyCount--;
-            replace.PendingCounted = false;
-        }
 
         _judgeCounts[judge]++;
 
@@ -2034,7 +2042,32 @@ public sealed partial class PlayScreen : Screen
         // 判定反馈一律用文字（不再依赖皮肤里的判定图）
         _judgeLabel.Visible = true;
 
-        _hud?.Push(_lastOffset, judge);
+        // 命中误差用于散点条 / 直方图（长条取头偏移；纯漏接不记误差）
+        if (source == null || source.Hit)
+        {
+            double off = source?.HeadDelta ?? _lastOffset;
+            _hud?.Push(off, judge);
+            RecordHitError(off, judge);
+        }
+
+        if (source != null) CaptureVerdict(source, judge);
+    }
+
+    /// <summary>采集一条逐音符判定原料，供结算界面 / 全局判定切换重新换算成绩。</summary>
+    private void CaptureVerdict(RuntimeNote note, int judge)
+    {
+        _verdicts.Add(new NoteVerdict
+        {
+            Hold = note.Data.IsHold,
+            Hit = note.Hit,
+            Head = note.HeadDelta,
+            Tail = note.ReleaseDelta,
+            Dropped = note.Dropped,
+            Overheld = note.Overheld,
+            SeparateTail = note.Data.IsHold
+                && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
+            Judge = judge,
+        });
     }
 
     /// <summary>记录一次命中的时间误差，供覆盖层的散点条使用。</summary>
@@ -2931,6 +2964,7 @@ public sealed partial class PlayScreen : Screen
         _curveSampleTimer = 0;
         _judgeTimer = 0;
         _lastJudgeIndex = -1;
+        _verdicts.Clear();
 
         _songTime = Math.Max(0, _practice.StartMs);
         _smoothSongTime = _songTime;
@@ -2968,22 +3002,42 @@ public sealed partial class PlayScreen : Screen
         }
 
         double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
+        int finalScore = _score;
+        int finalCombo = _maxCombo;
+        int[] finalCounts = (int[])_judgeCounts.Clone();
+
+        // 用逐音符判定原料重算一遍作为权威存档值：
+        // 修复长条计数后与实时一致；同时保证结算页/全局切换换算能与存档完全对齐。
+        if (_verdicts.Count > 0)
+        {
+            var rr = ScoreRecalc.Aggregate(_verdicts, _judgeSet, sameSet: true);
+            if (rr.Valid)
+            {
+                finalScore = rr.Score;
+                acc = rr.Accuracy;
+                finalCombo = rr.MaxCombo;
+                finalCounts = rr.Counts;
+            }
+        }
 
         // 成绩存档：回放不计入最佳，但仍记录历史（便于复盘）
         var record = new ScoreRecord
         {
             At = DateTime.UtcNow.ToString("O"),
-            Score = _score,
+            Score = finalScore,
             Accuracy = acc,
-            MaxCombo = _maxCombo,
+            MaxCombo = finalCombo,
             Autoplay = _autoplay != null,
             JudgeSetId = _judgeSet.Id,
-            JudgeCounts = (int[])_judgeCounts.Clone(),
+            JudgeCounts = finalCounts,
             Rate = _mods.Rate,
             Mirrored = _mods.Mirror,
             Randomized = _mods.Random,
             Practice = _practice.Enabled,
             ChartLevel = Math.Round(ChartDifficulty.For(_chart, _mods).Osu),
+            ChartOd = _chart.OverallDifficulty,
+            NoteCount = _notes.Length,
+            NoteVerdicts = new List<NoteVerdict>(_verdicts),
             ModsText = _mods.ShortLabel(),
             ModsStorage = _mods.StorageLabel(),
             HitHistogram = (int[])_hitHistogram.Clone(),

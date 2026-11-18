@@ -734,6 +734,20 @@ public sealed partial class SettingsScreen : Screen
         popupNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(popupNote);
 
+        // 结算界面切换判定集时是否同步到全局
+        var judgeSyncBox = new CheckBox
+        {
+            Text = Ui.T("settings.resultJudgeSync"),
+            ButtonPressed = Settings.ResultJudgeSyncGlobal,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        judgeSyncBox.Toggled += on => Settings.SetResultJudgeSyncGlobal(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.resultJudgeSyncLabel"), judgeSyncBox));
+
+        var judgeSyncNote = Ui.MakeLabel(Ui.T("settings.resultJudgeSyncNote"), 15, TextDim);
+        judgeSyncNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(judgeSyncNote);
+
         // Pacemaker 开关
         var paceBox = new CheckBox
         {

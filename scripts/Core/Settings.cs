@@ -64,6 +64,9 @@ public static class Settings
     /// <summary>判定文字是否播放 pop 放大动画。</summary>
     private static bool _judgePopup = true;
 
+    /// <summary>结算界面切换判定集时，是否把更改同步到全局判定集。</summary>
+    private static bool _resultJudgeSync = false;
+
     /// <summary>主菜单按 Esc 直接退出游戏。</summary>
     private static bool _escQuitsOnMainMenu = true;
 
@@ -590,6 +593,9 @@ public static class Settings
     /// <summary>判定文字是否播 pop 动画。</summary>
     public static bool JudgePopupEnabled => _judgePopup;
 
+    /// <summary>结算界面切换判定集时是否同步到全局判定集。</summary>
+    public static bool ResultJudgeSyncGlobal => _resultJudgeSync;
+
     /// <summary>主菜单按 Esc 是否直接退出。</summary>
     public static bool EscQuitsOnMainMenu => _escQuitsOnMainMenu;
 
@@ -713,6 +719,7 @@ public static class Settings
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
+        _resultJudgeSync = (bool)config.GetValue(Section, "result_judge_sync", false);
         _escQuitsOnMainMenu = (bool)config.GetValue(Section, "esc_quits_main_menu", true);
         _searchDelayEnabled = (bool)config.GetValue(Section, "search_delay_enabled", true);
         _searchDelaySeconds = Math.Clamp((double)config.GetValue(Section, "search_delay_seconds", 0.25), 0, 1);
@@ -842,6 +849,7 @@ public static class Settings
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
+        _resultJudgeSync = false;
         _escQuitsOnMainMenu = true;
         _searchDelayEnabled = true;
         _searchDelaySeconds = 0.25;
@@ -908,6 +916,7 @@ public static class Settings
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);
+        config.SetValue(Section, "result_judge_sync", _resultJudgeSync);
         config.SetValue(Section, "esc_quits_main_menu", _escQuitsOnMainMenu);
         config.SetValue(Section, "search_delay_enabled", _searchDelayEnabled);
         config.SetValue(Section, "search_delay_seconds", _searchDelaySeconds);
@@ -1069,6 +1078,14 @@ public static class Settings
     public static void SetJudgePopupEnabled(bool enabled)
     {
         _judgePopup = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>开关「结算界面切换判定集时同步到全局判定集」。</summary>
+    public static void SetResultJudgeSyncGlobal(bool enabled)
+    {
+        _resultJudgeSync = enabled;
         MarkModified();
         Save();
     }

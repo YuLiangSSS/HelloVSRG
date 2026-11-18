@@ -61,7 +61,10 @@ public sealed partial class ChartPreviewScreen : Screen
 
         var best = ScoreStore.BestOverall(_chart.ChartPath);
         if (best != null)
+        {
+            best = ScoreRecalc.ConvertToGlobal(best);
             trailing.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
+        }
 
         HelloVSRG.UI.StarChips.AddTo(trailing, ChartDifficulty.For(_chart, new GameMods()), 13);
 

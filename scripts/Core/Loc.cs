@@ -344,6 +344,10 @@ public static class Loc
         ["settings.judgePopup"] = ("命中时播放放大动画", "Play a pop animation on hit"),
         ["settings.judgePopupNote"] = ("关闭后判定文字直接出现、静止淡出。",
             "When off, the judgement text appears at full size and only fades out."),
+        ["settings.resultJudgeSyncLabel"] = ("结算切换判定", "Result Judgement Switch"),
+        ["settings.resultJudgeSync"] = ("切换后同步到全局判定集", "Sync to the global judgement set"),
+        ["settings.resultJudgeSyncNote"] = ("开启后，在结算界面换判定集会同时改写全局判定，之后的对局都用新判定；关闭时结算里的切换只临时换算，退出即恢复。",
+            "When on, changing the judgement set on the result screen also updates the global set for future plays. When off, the switch is a temporary conversion that reverts when you leave."),
         ["settings.pacemakerLabel"] = ("Pacemaker", "Pacemaker"),
         ["settings.pacemaker"] = ("游玩中显示与最佳成绩的实时差值", "Show live difference vs your best score"),
         ["settings.pacemakerNote"] = ("屏幕上会显示「这局目前比最佳成绩快/慢多少分」，方便判断能不能刷新纪录。",
@@ -1208,6 +1212,17 @@ public static class Loc
             "Not enough samples for this run (old score or very short chart)."),
         ["result.mods"] = ("本局 Mod", "Mods used"),
         ["result.practice"] = ("练习成绩（不计入最佳）", "Practice run (not counted as best)"),
+
+        // ===== 结算界面判定换算 =====
+        ["result.judgeConvert"] = ("判定集", "Judgement Set"),
+        ["result.judgeFollow"] = ("跟随谱面 OD (OD {0})", "Follow chart OD (OD {0})"),
+        ["result.judgeConvertHint"] = ("临时换算，退出结算后恢复原判定", "Temporary conversion — reverts when you leave"),
+        ["result.judgeConvertHintSync"] = ("已同步到全局判定集", "Synced to the global judgement set"),
+        ["result.applyJudgeGlobal"] = ("设为全局判定", "Set as global"),
+        ["result.judgeApplied"] = ("已把全局判定设为「{0}」", "Global judgement set to \"{0}\""),
+        ["result.judgeNoData"] = ("此成绩没有逐音符数据，无法换算判定", "No per-note data — cannot convert judgement"),
+        ["result.playJudge"] = ("原判定", "Played"),
+        ["result.convertedTag"] = ("换算预览", "Converted"),
 
         // ===== 难度算法（双算法） =====
         ["settings.difficulty"] = ("难度算法", "Difficulty"),

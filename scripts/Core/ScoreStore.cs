@@ -8,6 +8,40 @@ using System.Text.Json;
 
 namespace HelloVSRG.Core;
 
+/// <summary>
+/// 一段逐音符的判定原料：只记录「打出了什么」，不记录「判成几档」。
+///
+/// 有了它，同一个成绩可以在任意判定集下重新换算（判定档位、分数、准确率、连击），
+/// 这就是「切换判定集时历史成绩/结算成绩跟着换算」的数据基础。
+/// 参考 YAVSRG：把每个音符的时间误差当作不可变事实，判定规则只是对事实的再解释。
+/// </summary>
+public sealed class NoteVerdict
+{
+    /// <summary>是否长条。</summary>
+    public bool Hold { get; set; }
+
+    /// <summary>是否命中（false = 完全没打到，即漏接）。</summary>
+    public bool Hit { get; set; }
+
+    /// <summary>面头 / 单点的命中误差（毫秒，正 = 偏晚）。</summary>
+    public double Head { get; set; }
+
+    /// <summary>长条面尾松手误差（毫秒，正 = 偏晚）。仅长条有意义。</summary>
+    public double Tail { get; set; }
+
+    /// <summary>长条是否中途松手（头尾结合机制用）。</summary>
+    public bool Dropped { get; set; }
+
+    /// <summary>长条是否按过头。</summary>
+    public bool Overheld { get; set; }
+
+    /// <summary>头尾分开机制下，这条判定来自「面尾单独判定」。</summary>
+    public bool SeparateTail { get; set; }
+
+    /// <summary>当时实际判成的档位索引（换回原判定集时直接复用，保证与原始成绩一致）。</summary>
+    public int Judge { get; set; }
+}
+
 /// <summary>一次游玩的成绩记录。</summary>
 public sealed class ScoreRecord
 {
@@ -47,6 +81,24 @@ public sealed class ScoreRecord
 
     /// <summary>游玩时的谱面评级（等级），用于统计与成绩展示。</summary>
     public double ChartLevel { get; set; }
+
+    /// <summary>游玩时的谱面 OD（用于把历史成绩换算到其它判定集时解析「跟随谱面」）。旧档为 0。</summary>
+    public double ChartOd { get; set; }
+
+    /// <summary>本局参与判定的音符总数（长条按 1 个算）。旧档为 0。</summary>
+    public int NoteCount { get; set; }
+
+    /// <summary>
+    /// 逐音符判定原料（用于切换判定集时重新换算）。旧档为空 = 无法换算，
+    /// 此时任何换算界面都会回退到原始存储值。
+    /// </summary>
+    public List<NoteVerdict> NoteVerdicts { get; set; } = new();
+
+    /// <summary>是否携带足够的逐音符数据用于换算。</summary>
+    public bool CanConvert => NoteVerdicts is { Count: > 0 };
+
+    /// <summary>浅拷贝一份用于「换算预览」，不修改原记录（只替换聚合标量字段）。</summary>
+    public ScoreRecord CloneForDisplay() => (ScoreRecord)MemberwiseClone();
 
     /// <summary>
     /// 打击误差直方图：41 个桶，覆盖 -200ms ~ +200ms，每桶 10ms。

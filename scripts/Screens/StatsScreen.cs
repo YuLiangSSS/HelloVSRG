@@ -56,6 +56,7 @@ public sealed partial class StatsScreen : Screen
                 var best = ScoreStore.BestOverall(chart.ChartPath);
                 if (best != null)
                 {
+                    best = ScoreRecalc.ConvertToGlobal(best); // 按全局判定换算
                     totalScore += best.Score;
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
 
@@ -68,7 +69,7 @@ public sealed partial class StatsScreen : Screen
                 foreach (var rec in history)
                 {
                     if (!rec.Ranked) continue;
-                    recent.Add((rec.AtUtc, chart, song, rec));
+                    recent.Add((rec.AtUtc, chart, song, ScoreRecalc.ConvertToGlobal(rec)));
                 }
             }
         }

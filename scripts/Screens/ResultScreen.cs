@@ -26,7 +26,35 @@ public sealed partial class ResultScreen : Screen
     private ScoreRecord _record = null!;
     private ScoreRecord? _previousBest;
     private bool _isNewBest;
-    private JudgeSet _judgeSet = JudgeDefaults.OsuMania(8);
+
+    /// <summary>本局实际使用的判定集（存档里的原始判定）。</summary>
+    private JudgeSet _playedSet = JudgeDefaults.OsuMania(8);
+
+    /// <summary>结算页当前预览的判定集（默认等于原始判定，可临时切换换算）。</summary>
+    private JudgeSet _viewSet = JudgeDefaults.OsuMania(8);
+
+    /// <summary>下拉框当前选中的判定集 id（空串 = 跟随谱面 OD）。</summary>
+    private string _viewSelectionId = "";
+
+    /// <summary>是否具备逐音符数据可换算（旧成绩 / 自动回放没有）。</summary>
+    private bool _canConvert;
+
+    // 当前用于显示的换算后聚合值
+    private int _dScore;
+    private double _dAcc;
+    private int _dMaxCombo;
+    private int[] _dCounts = Array.Empty<int>();
+
+    // 需要在切换判定集后刷新的控件引用
+    private OptionButton? _judgePicker;
+    private Label? _judgeNameLabel;
+    private Label? _accValueLabel;
+    private Label? _comboValueLabel;
+    private CenterContainer? _gradeHolder;
+    private VBoxContainer? _judgeBarsHost;
+    private HBoxContainer? _ppHost;
+    private VBoxContainer? _cmpHost;
+    private Label? _convertHint;
 
     private double _scoreAnimTimer;
     private const double ScoreAnimDuration = 0.75;
@@ -39,14 +67,46 @@ public sealed partial class ResultScreen : Screen
         _record = record;
         _previousBest = previousBest;
         _isNewBest = isNewBest;
-        _judgeSet = JudgeSets.ResolveById(record.JudgeSetId, chart.OverallDifficulty);
+
+        _playedSet = JudgeSets.ResolveById(record.JudgeSetId, chart.OverallDifficulty);
+        _viewSet = _playedSet;
+        _viewSelectionId = record.JudgeSetId;
+        _canConvert = record.CanConvert;
+        ComputeDisplay();
     }
+
+    /// <summary>按当前预览判定集，从逐音符原料重算显示用聚合值；无数据时回退原记录。</summary>
+    private void ComputeDisplay()
+    {
+        if (_canConvert && _record.NoteVerdicts is { Count: > 0 })
+        {
+            bool same = string.Equals(_viewSet.Id, _record.JudgeSetId, StringComparison.Ordinal);
+            var rr = ScoreRecalc.Aggregate(_record.NoteVerdicts, _viewSet, same);
+            if (rr.Valid)
+            {
+                _dScore = rr.Score;
+                _dAcc = rr.Accuracy;
+                _dMaxCombo = rr.MaxCombo;
+                _dCounts = rr.Counts;
+                return;
+            }
+        }
+
+        _dScore = _record.Score;
+        _dAcc = _record.Accuracy;
+        _dMaxCombo = _record.MaxCombo;
+        _dCounts = _record.JudgeCounts;
+    }
+
+    /// <summary>当前预览集是否就是原始判定集（用于提示「临时换算」与否）。</summary>
+    private bool ViewIsOriginal
+        => string.Equals(_viewSet.Id, _record.JudgeSetId, StringComparison.Ordinal);
 
     // ---------- 评级 ----------
 
     private string Grade()
     {
-        double acc = _record.Accuracy * 100;
+        double acc = _dAcc * 100;
         if (_record.Autoplay) return "AUTO";
         if (_record.Practice) return "PRAC";
         int misses = LastJudgeCount();
@@ -72,7 +132,7 @@ public sealed partial class ResultScreen : Screen
     };
 
     private int LastJudgeCount()
-        => _record.JudgeCounts.Length == 0 ? 0 : _record.JudgeCounts[^1];
+        => _dCounts.Length == 0 ? 0 : _dCounts[^1];
 
     protected override void Build()
     {
@@ -160,20 +220,19 @@ public sealed partial class ResultScreen : Screen
         infoRow.AddThemeConstantOverride("separation", 12);
         root.AddChild(infoRow);
 
-        var judgeName = Ui.MakeLabel(_judgeSet.Name, 14, Ui.TextDim);
-        judgeName.VerticalAlignment = VerticalAlignment.Center;
-        infoRow.AddChild(judgeName);
+        _judgeNameLabel = Ui.MakeLabel(_viewSet.Name, 14, Ui.TextDim);
+        _judgeNameLabel.VerticalAlignment = VerticalAlignment.Center;
+        infoRow.AddChild(_judgeNameLabel);
 
         var resultMods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
         var resultStar = ChartDifficulty.For(_chart, resultMods);
         HelloVSRG.UI.StarChips.AddTo(infoRow, resultStar, 13);
-        if (Settings.ShowPp)
-        {
-            int judgeHits = _record.JudgeCounts.Length > 0 ? _record.JudgeCounts.Sum() : 0;
-            int hits = judgeHits > 0 ? judgeHits : (resultStar.NoteCount > 0 ? resultStar.NoteCount : _chart.Notes.Length);
-            double pp = ManiaPerformance.Pp(resultStar.Osu, hits, _record.Accuracy);
-            infoRow.AddChild(Ui.MakeChip(ManiaPerformance.Format(pp), new Color("ffe066"), 13));
-        }
+
+        // PP 图标放在可刷新的小容器里（换算后准确率/命中数变化，PP 也要跟着变）
+        _ppHost = new HBoxContainer();
+        _ppHost.AddThemeConstantOverride("separation", 8);
+        infoRow.AddChild(_ppHost);
+        RebuildPpChip(resultStar);
 
         if (_record.ModsLabel.Length > 0)
             infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));
@@ -203,6 +262,9 @@ public sealed partial class ResultScreen : Screen
             }
         }
 
+        // ---- 判定集换算条（临时预览本局在其它判定集下会是什么成绩）----
+        root.AddChild(BuildJudgeConvertBar());
+
         // ---- 核心区 ----
         var heroRow = new HBoxContainer();
         heroRow.AddThemeConstantOverride("separation", 36);
@@ -229,38 +291,31 @@ public sealed partial class ResultScreen : Screen
         pair.AddThemeConstantOverride("separation", 20);
         pair.Alignment = BoxContainer.AlignmentMode.Center;
         statsCol.AddChild(pair);
-        pair.AddChild(Stat(Ui.T("result.accuracy"), $"{_record.Accuracy * 100:0.00}%", 30, Ui.Accent, 250));
-        pair.AddChild(Stat(Ui.T("result.maxCombo"), _record.MaxCombo.ToString(), 30,
-            _record.MaxCombo > 0 ? Ui.Pink : Ui.TextDim, 250));
 
-        // 与最佳对比
-        if (_record.Ranked && _previousBest != null)
-        {
-            var cmp = new HBoxContainer();
-            cmp.Alignment = BoxContainer.AlignmentMode.Center;
-            cmp.AddThemeConstantOverride("separation", 18);
-            root.AddChild(cmp);
+        var accStat = Stat(Ui.T("result.accuracy"), $"{_dAcc * 100:0.00}%", 30, Ui.Accent, 250);
+        _accValueLabel = (Label)accStat.GetChild(0);
+        pair.AddChild(accStat);
 
-            cmp.AddChild(DiffChip(Ui.T("result.prevBest"), $"{_previousBest.Score:0000000}", Ui.TextDim));
+        var comboStat = Stat(Ui.T("result.maxCombo"), _dMaxCombo.ToString(), 30,
+            _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim, 250);
+        _comboValueLabel = (Label)comboStat.GetChild(0);
+        pair.AddChild(comboStat);
 
-            int delta = _record.Score - _previousBest.Score;
-            if (delta > 0)
-                cmp.AddChild(DiffChip(Ui.T("result.plusScore"), $"+{delta}", Ui.Accent));
-            else if (delta < 0)
-                cmp.AddChild(DiffChip(Ui.T("result.minusScore"), $"{delta}", Ui.Danger));
-            else
-                cmp.AddChild(DiffChip(Ui.T("result.tie"), "±0", Ui.TextDim));
-
-            double accDelta = (_record.Accuracy - _previousBest.Accuracy) * 100;
-            cmp.AddChild(DiffChip(Ui.T("result.plusAcc"),
-                $"{accDelta:+0.00;-0.00;0.00}%", accDelta >= 0 ? Ui.Accent : Ui.Danger));
-        }
+        // 与最佳对比（换算后分数/准确率会变，放进可重建容器里随判定集刷新）
+        _cmpHost = new VBoxContainer();
+        _cmpHost.AddThemeConstantOverride("separation", 2);
+        root.AddChild(_cmpHost);
+        RebuildCompare();
 
         // ---- 图表区：打击误差 + 准确率/连击曲线 ----
         root.AddChild(BuildGraphRow());
 
         // ---- 判定分布 ----
-        root.AddChild(BuildJudgeBars());
+        _judgeBarsHost = new VBoxContainer { CustomMinimumSize = new Vector2(820, 0) };
+        _judgeBarsHost.AddThemeConstantOverride("separation", 3);
+        _judgeBarsHost.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        root.AddChild(_judgeBarsHost);
+        RebuildJudgeBars();
 
         // ---- 技巧分析雷达 ----
         root.AddChild(BuildSkillsetRow());
@@ -441,11 +496,24 @@ public sealed partial class ResultScreen : Screen
 
     private Control BuildGradeBadge()
     {
-        var color = GradeColor();
-        var holder = new CenterContainer { CustomMinimumSize = new Vector2(170, 170) };
+        _gradeHolder = new CenterContainer { CustomMinimumSize = new Vector2(170, 170) };
+        FillGradeBadge();
+        return _gradeHolder;
+    }
 
+    private void RefreshGrade()
+    {
+        if (_gradeHolder == null) return;
+        foreach (var child in _gradeHolder.GetChildren()) { _gradeHolder.RemoveChild(child); child.QueueFree(); }
+        FillGradeBadge();
+    }
+
+    private void FillGradeBadge()
+    {
+        if (_gradeHolder == null) return;
+        var color = GradeColor();
         var disc = new GradeDisc { Color = color, CustomMinimumSize = new Vector2(160, 160) };
-        holder.AddChild(disc);
+        _gradeHolder.AddChild(disc);
 
         string text = Grade();
         var grade = Ui.MakeLabel(text, text.Length > 2 ? 30 : 64, color);
@@ -453,30 +521,29 @@ public sealed partial class ResultScreen : Screen
         grade.VerticalAlignment = VerticalAlignment.Center;
         grade.SetAnchorsPreset(LayoutPreset.FullRect);
         grade.MouseFilter = MouseFilterEnum.Ignore;
-        holder.AddChild(grade);
-        return holder;
+        _gradeHolder.AddChild(grade);
     }
 
-    private Control BuildJudgeBars()
+    /// <summary>重画判定分布条（使用当前预览判定集的档位与换算后计数）。</summary>
+    private void RebuildJudgeBars()
     {
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(820, 0) };
-        box.AddThemeConstantOverride("separation", 3);
-        box.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        if (_judgeBarsHost == null) return;
+        foreach (var child in _judgeBarsHost.GetChildren()) { _judgeBarsHost.RemoveChild(child); child.QueueFree(); }
 
         int total = 0;
-        foreach (int c in _record.JudgeCounts) total += Math.Max(0, c);
+        foreach (int c in _dCounts) total += Math.Max(0, c);
         if (total == 0) total = 1;
 
-        int count = _judgeSet.Windows.Count;
+        int count = _viewSet.Windows.Count;
         for (int i = 0; i < count; i++)
         {
-            int hits = i < _record.JudgeCounts.Length ? Math.Max(0, _record.JudgeCounts[i]) : 0;
+            int hits = i < _dCounts.Length ? Math.Max(0, _dCounts[i]) : 0;
             double ratio = hits / (double)total;
 
             var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 20) };
             row.AddThemeConstantOverride("separation", 10);
 
-            var name = Ui.MakeLabel(_judgeSet.NameOf(i), 13, _judgeSet.ColorOf(i));
+            var name = Ui.MakeLabel(_viewSet.NameOf(i), 13, _viewSet.ColorOf(i));
             name.CustomMinimumSize = new Vector2(84, 0);
             name.VerticalAlignment = VerticalAlignment.Center;
             name.HorizontalAlignment = HorizontalAlignment.Right;
@@ -485,7 +552,7 @@ public sealed partial class ResultScreen : Screen
             row.AddChild(new JudgeBar
             {
                 Ratio = ratio,
-                FillColor = _judgeSet.ColorOf(i),
+                FillColor = _viewSet.ColorOf(i),
                 CustomMinimumSize = new Vector2(600, 11),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             });
@@ -495,9 +562,190 @@ public sealed partial class ResultScreen : Screen
             num.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(num);
 
-            box.AddChild(row);
+            _judgeBarsHost.AddChild(row);
         }
-        return box;
+    }
+
+    /// <summary>结算页顶部的判定集换算条：选判定集即临时换算本局成绩。</summary>
+    private Control BuildJudgeConvertBar()
+    {
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
+        panel.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        panel.CustomMinimumSize = new Vector2(820, 0);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(row);
+
+        var cap = Ui.MakeLabel(Ui.T("result.judgeConvert"), 15, Ui.Accent);
+        cap.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(cap);
+
+        _judgePicker = Ui.MakeOption(15);
+        _judgePicker.CustomMinimumSize = new Vector2(320, 40);
+        _judgePicker.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        row.AddChild(_judgePicker);
+        PopulateJudgePicker();
+        _judgePicker.Disabled = !_canConvert;
+        _judgePicker.ItemSelected += OnJudgePickerSelected;
+
+        _convertHint = Ui.MakeLabel("", 13, TextDim);
+        _convertHint.VerticalAlignment = VerticalAlignment.Center;
+        _convertHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _convertHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        row.AddChild(_convertHint);
+
+        var apply = Ui.MakeButton(Ui.T("result.applyJudgeGlobal"), ApplyViewJudgeToGlobal, 14);
+        apply.CustomMinimumSize = new Vector2(0, 36);
+        apply.Disabled = !_canConvert;
+        row.AddChild(apply);
+
+        UpdateConvertHint();
+        return panel;
+    }
+
+    /// <summary>填充判定集下拉（第一项是「跟随谱面 OD」）。</summary>
+    private void PopulateJudgePicker()
+    {
+        if (_judgePicker == null) return;
+        var sets = JudgeSets.All();
+        _judgePicker.Clear();
+        double od = _chart.OverallDifficulty;
+        foreach (var set in sets)
+        {
+            string label = set.Id.Length == 0
+                ? Ui.T("result.judgeFollow", od > 0 ? $"{od:0.0}" : "8.0")
+                : set.Name;
+            _judgePicker.AddItem(label);
+        }
+
+        int index = sets.FindIndex(s => s.Id == _viewSelectionId);
+        if (index < 0) index = 0; // 找不到就落到「跟随谱面」
+        _judgePicker.Selected = index;
+    }
+
+    private void OnJudgePickerSelected(long index)
+    {
+        if (!_canConvert) return;
+        var sets = JudgeSets.All();
+        if (index < 0 || index >= sets.Count) return;
+
+        var sel = sets[(int)index];
+        _viewSelectionId = sel.Id;
+        _viewSet = sel.Id.Length == 0
+            ? JudgeDefaults.OsuMania(_chart.OverallDifficulty > 0 ? _chart.OverallDifficulty : 8.0)
+            : sel;
+
+        // 设置里开启「同步到全局」时，结算页切换即写入全局判定集
+        if (Settings.ResultJudgeSyncGlobal)
+            Settings.SetJudgeSetId(_viewSelectionId);
+
+        ComputeDisplay();
+        RefreshConverted();
+    }
+
+    /// <summary>把当前预览的判定集写为全局判定（方便玩完直接换判定继续玩）。</summary>
+    private void ApplyViewJudgeToGlobal()
+    {
+        Settings.SetJudgeSetId(_viewSelectionId);
+        Game.Instance?.Notify(Ui.T("result.judgeApplied", _viewSet.Name), "success");
+        UpdateConvertHint();
+    }
+
+    private void UpdateConvertHint()
+    {
+        if (_convertHint == null) return;
+        if (!_canConvert)
+        {
+            _convertHint.Text = Ui.T("result.judgeNoData");
+            _convertHint.AddThemeColorOverride("font_color", Ui.TextDim);
+            return;
+        }
+        if (Settings.ResultJudgeSyncGlobal)
+        {
+            _convertHint.Text = Ui.T("result.judgeConvertHintSync");
+            _convertHint.AddThemeColorOverride("font_color", Ui.Accent);
+        }
+        else if (ViewIsOriginal)
+        {
+            _convertHint.Text = "";
+        }
+        else
+        {
+            _convertHint.Text = Ui.T("result.judgeConvertHint");
+            _convertHint.AddThemeColorOverride("font_color", Ui.Pink);
+        }
+    }
+
+    /// <summary>切换判定集后刷新所有随成绩变化的界面元素。</summary>
+    private void RefreshConverted()
+    {
+        if (_judgeNameLabel != null) _judgeNameLabel.Text = _viewSet.Name;
+        if (_accValueLabel != null) _accValueLabel.Text = $"{_dAcc * 100:0.00}%";
+        if (_comboValueLabel != null)
+        {
+            _comboValueLabel.Text = _dMaxCombo.ToString();
+            _comboValueLabel.AddThemeColorOverride("font_color", _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim);
+        }
+
+        // 分数重播一次滚动动画
+        _scoreAnimating = true;
+        _scoreAnimTimer = 0;
+        if (_scoreLabel != null) _scoreLabel.Text = "0";
+
+        var mods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
+        RebuildPpChip(ChartDifficulty.For(_chart, mods));
+
+        RefreshGrade();
+        RebuildJudgeBars();
+        RebuildCompare();
+        UpdateConvertHint();
+    }
+
+    private void RebuildPpChip(ChartStar resultStar)
+    {
+        if (_ppHost == null) return;
+        foreach (var child in _ppHost.GetChildren()) { _ppHost.RemoveChild(child); child.QueueFree(); }
+        if (!Settings.ShowPp) return;
+
+        int judgeHits = _dCounts.Length > 0 ? _dCounts.Sum() : 0;
+        int hits = judgeHits > 0 ? judgeHits : (resultStar.NoteCount > 0 ? resultStar.NoteCount : _chart.Notes.Length);
+        double pp = ManiaPerformance.Pp(resultStar.Osu, hits, _dAcc);
+        _ppHost.AddChild(Ui.MakeChip(ManiaPerformance.Format(pp), new Color("ffe066"), 13));
+    }
+
+    /// <summary>与最佳成绩的对比行（换算后分数一起刷新）。</summary>
+    private void RebuildCompare()
+    {
+        if (_cmpHost == null) return;
+        foreach (var child in _cmpHost.GetChildren()) { _cmpHost.RemoveChild(child); child.QueueFree(); }
+
+        if (!_record.Ranked || _previousBest == null) return;
+
+        var cmp = new HBoxContainer();
+        cmp.Alignment = BoxContainer.AlignmentMode.Center;
+        cmp.AddThemeConstantOverride("separation", 18);
+        _cmpHost.AddChild(cmp);
+
+        // 把此前最佳也换算到当前预览判定集（有逐音符数据时），保证对比口径一致
+        var prev = ScoreRecalc.Convert(_previousBest, _viewSet);
+        int prevScore = prev?.Score ?? _previousBest.Score;
+        double prevAcc = prev?.Accuracy ?? _previousBest.Accuracy;
+        bool converted = !ReferenceEquals(prev, _previousBest);
+
+        string prevLabel = converted
+            ? $"{Ui.T("result.prevBest")} · {Ui.T("result.convertedTag")}"
+            : Ui.T("result.prevBest");
+        cmp.AddChild(DiffChip(prevLabel, $"{prevScore:0000000}", Ui.TextDim));
+
+        int delta = _dScore - prevScore;
+        if (delta > 0) cmp.AddChild(DiffChip(Ui.T("result.plusScore"), $"+{delta}", Ui.Accent));
+        else if (delta < 0) cmp.AddChild(DiffChip(Ui.T("result.minusScore"), $"{delta}", Ui.Danger));
+        else cmp.AddChild(DiffChip(Ui.T("result.tie"), "±0", Ui.TextDim));
+
+        double accDelta = (_dAcc - prevAcc) * 100;
+        cmp.AddChild(DiffChip(Ui.T("result.plusAcc"),
+            $"{accDelta:+0.00;-0.00;0.00}%", accDelta >= 0 ? Ui.Accent : Ui.Danger));
     }
 
     private void OnWatchReplay()
@@ -518,11 +766,11 @@ public sealed partial class ResultScreen : Screen
         _scoreAnimTimer += delta;
         double t = Math.Clamp(_scoreAnimTimer / ScoreAnimDuration, 0, 1);
         double eased = 1 - Math.Pow(1 - t, 3);
-        _scoreLabel.Text = $"{(int)Math.Round(_record.Score * eased):0000000}";
+        _scoreLabel.Text = $"{(int)Math.Round(_dScore * eased):0000000}";
         if (t >= 1)
         {
             _scoreAnimating = false;
-            _scoreLabel.Text = $"{_record.Score:0000000}";
+            _scoreLabel.Text = $"{_dScore:0000000}";
         }
     }
 
