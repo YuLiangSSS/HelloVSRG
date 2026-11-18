@@ -165,7 +165,15 @@ public sealed partial class ResultScreen : Screen
         infoRow.AddChild(judgeName);
 
         var resultMods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
-        HelloVSRG.UI.StarChips.AddTo(infoRow, ChartDifficulty.For(_chart, resultMods), 13);
+        var resultStar = ChartDifficulty.For(_chart, resultMods);
+        HelloVSRG.UI.StarChips.AddTo(infoRow, resultStar, 13);
+        if (Settings.ShowPp)
+        {
+            int judgeHits = _record.JudgeCounts.Length > 0 ? _record.JudgeCounts.Sum() : 0;
+            int hits = judgeHits > 0 ? judgeHits : (resultStar.NoteCount > 0 ? resultStar.NoteCount : _chart.Notes.Length);
+            double pp = ManiaPerformance.Pp(resultStar.Osu, hits, _record.Accuracy);
+            infoRow.AddChild(Ui.MakeChip(ManiaPerformance.Format(pp), new Color("ffe066"), 13));
+        }
 
         if (_record.ModsLabel.Length > 0)
             infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));

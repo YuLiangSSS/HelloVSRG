@@ -208,6 +208,10 @@ public static class ChartDifficulty
     public static int OsuStarInt(ChartInfo chart, GameMods? mods = null)
         => (int)Math.Round(GetOrCreateBase(chart, mods ?? new GameMods()).Osu);
 
+    /// <summary>只算 osu 星（不触发 Sunny，很快）。</summary>
+    public static double OsuStar(ChartInfo chart, GameMods? mods = null)
+        => GetOrCreateBase(chart, mods ?? new GameMods()).Osu;
+
     // ---- 显示格式化 ----
 
     public static string FormatOsu(double v) => $"{v:0.00}🌙";

@@ -1263,6 +1263,7 @@ public static class Loc
         ["skill.stamina"] = ("耐力", "Stamina"),
         ["settings.analysisSection"] = ("谱面分析（技巧雷达）", "Chart Analysis (Skill Radar)"),
         ["settings.showAnalysis"] = ("在选歌界面显示「分析」按钮", "Show \"Analyze\" button in Song Select"),
+        ["settings.showPp"] = ("显示 PP（⚡，谱面满表现分）", "Show PP (⚡, chart max performance)"),
         ["settings.analysisNote"] = ("分析页展示 RC / LN 两套 6 轴技巧雷达与综合评分（本地启发式）。",
             "The analysis page shows RC/LN 6-axis skill radars and an overall rating (local heuristic)."),
         ["settings.radarMax"] = ("雷达数值上限", "Radar max value"),

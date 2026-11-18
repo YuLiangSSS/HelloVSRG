@@ -1164,6 +1164,24 @@ public sealed partial class SongSelectScreen : Screen
             row.Segments.Add(("  ·  ", Ui.TextDim));
         }
 
+        // PP（各难度取最大满 PP）
+        if (Settings.ShowPp)
+        {
+            double maxPp = 0;
+            foreach (var c in song.Charts)
+            {
+                var st = ChartDifficulty.TryPeek(c, _mods);
+                if (st == null) continue;
+                int hits = st.NoteCount > 0 ? st.NoteCount : c.Notes.Length;
+                maxPp = Math.Max(maxPp, ManiaPerformance.Pp(st.Osu, hits, 1.0));
+            }
+            if (maxPp > 0)
+            {
+                row.Segments.Add(($"⚡{maxPp:0}", new Color("ffe066")));
+                row.Segments.Add(("  ·  ", Ui.TextDim));
+            }
+        }
+
         string rest = BuildSongRestText(song);
         if (rest.Length > 0) row.Segments.Add((rest, Ui.Text));
 
@@ -1199,8 +1217,14 @@ public sealed partial class SongSelectScreen : Screen
     private string ChartLineWithStars(ChartInfo chart)
     {
         string text = $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}";
-        string stars = ChartDifficulty.FormatStars(ChartDifficulty.For(chart, _mods));
+        var star = ChartDifficulty.For(chart, _mods);
+        string stars = ChartDifficulty.FormatStars(star);
         if (stars.Length > 0) text += $"   {stars}";
+        if (Settings.ShowPp)
+        {
+            int hits = star.NoteCount > 0 ? star.NoteCount : chart.Notes.Length;
+            text += $"   ⚡{(int)Math.Round(ManiaPerformance.Pp(star.Osu, hits, 1.0))}";
+        }
         if (chart.AudioLength > 0) text += $"   {TimeText(chart.AudioLength)}";
         return text;
     }
@@ -1732,7 +1756,15 @@ public sealed partial class SongSelectScreen : Screen
         if (path.Length == 0 || _song == null || _song.Charts.Count == 0) return;
 
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        StarChips.AddTo(_starChips, ChartDifficulty.For(_song.Charts[index], _mods), 13);
+        var chart = _song.Charts[index];
+        var star = ChartDifficulty.For(chart, _mods);
+        StarChips.AddTo(_starChips, star, 13);
+        if (Settings.ShowPp)
+        {
+            int hits = star.NoteCount > 0 ? star.NoteCount : chart.Notes.Length;
+            double pp = ManiaPerformance.Pp(star.Osu, hits, 1.0);
+            _starChips.AddChild(Ui.MakeChip(ManiaPerformance.Format(pp), new Color("ffe066"), 13));
+        }
     }
 
     /// <summary>切换当前歌曲收藏。</summary>

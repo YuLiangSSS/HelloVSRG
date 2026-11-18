@@ -370,6 +370,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.globalPlayback"] = new[] { "playback", "music", "global", "播放", "音乐" },
         ["settings.analysisSection"] = new[] { "analysis", "radar", "skill", "分析", "雷达", "技巧" },
         ["settings.showAnalysis"] = new[] { "analysis", "radar", "analyze", "分析", "雷达" },
+        ["settings.showPp"] = new[] { "pp", "performance", "points", "⚡", "表现分", "分数" },
         ["settings.radarMax"] = new[] { "analysis", "radar", "scale", "max", "分析", "雷达", "上限" },
     };
 
@@ -1486,6 +1487,14 @@ public sealed partial class SettingsScreen : Screen
         };
         analysisToggle.Toggled += on => Settings.SetShowAnalysis(on);
         box.AddChild(analysisToggle);
+
+        var ppToggle = new CheckBox
+        {
+            Text = Ui.T("settings.showPp"),
+            ButtonPressed = Settings.ShowPp,
+        };
+        ppToggle.Toggled += on => Settings.SetShowPp(on);
+        box.AddChild(ppToggle);
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.analysisNote"), 14, TextDim, true));
         box.AddChild(Ui.Spacer(4));

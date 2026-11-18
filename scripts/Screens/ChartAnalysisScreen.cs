@@ -38,7 +38,13 @@ public sealed partial class ChartAnalysisScreen : Screen
         column.AddChild(header);
 
         trailing.AddChild(Ui.MakeChip(_chart.DiffTag, Ui.Accent, 14));
-        StarChips.AddTo(trailing, ChartDifficulty.For(_chart, _mods), 14);
+        var hstar = ChartDifficulty.For(_chart, _mods);
+        StarChips.AddTo(trailing, hstar, 14);
+        if (Settings.ShowPp)
+        {
+            int hits = hstar.NoteCount > 0 ? hstar.NoteCount : _chart.Notes.Length;
+            trailing.AddChild(Ui.MakeChip(ManiaPerformance.Format(ManiaPerformance.Pp(hstar.Osu, hits, 1.0)), new Color("ffe066"), 14));
+        }
 
         // 两个雷达
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill };
