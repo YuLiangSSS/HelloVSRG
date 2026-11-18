@@ -164,8 +164,11 @@ public sealed partial class ResultScreen : Screen
         judgeName.VerticalAlignment = VerticalAlignment.Center;
         infoRow.AddChild(judgeName);
 
-        var rating = ChartRating.Peek(_chart.ChartPath) ?? ChartRating.For(_chart);
-        infoRow.AddChild(Ui.MakeChip(Loc.T("rating.shortTag", rating.Level, rating.PrimaryName), Ui.AccentDim, 13));
+        var resultMods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
+        var star = ChartDifficulty.For(_chart, resultMods);
+        string starText = ChartDifficulty.FormatStars(star);
+        if (starText.Length > 0)
+            infoRow.AddChild(Ui.MakeChip(starText, Ui.AccentDim, 13));
 
         if (_record.ModsLabel.Length > 0)
             infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));

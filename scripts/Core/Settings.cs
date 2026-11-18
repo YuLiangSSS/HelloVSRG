@@ -139,6 +139,114 @@ public static class Settings
         Save();
     }
 
+    // ---------- 难度算法（Sunny Star + osu!mania Star） ----------
+
+    /// <summary>难度计算用 OD 的来源。</summary>
+    public enum DiffOdSource
+    {
+        /// <summary>用谱面自带 OD。</summary>
+        Chart = 0,
+        /// <summary>用当前判定集对应的 OD（非 osu 判定时回退到谱面 OD）。</summary>
+        Judge = 1,
+        /// <summary>手动指定一个 OD（强制覆盖，不参考谱面/判定）。</summary>
+        Custom = 2,
+    }
+
+    private static DiffOdSource _diffOdSource = DiffOdSource.Chart;
+    private static double _diffCustomOd = 8.0;
+    private static bool _showSunnyStar = true;
+    private static bool _showOsuStar = true;
+
+    // Sunny Star 可调参数（对应算法里的魔数，默认值 = 原论文）
+    private static double _sunnyHighThreshold = 9.0;      // rescale_high 阈值
+    private static double _sunnyHighFactor = 1.0 / 1.2;   // rescale_high 斜率
+    private static double _sunnyFinalScale = 0.975;       // 最终系数
+    private static double _sunnyLengthBonus = 60.0;       // 长度补偿常数
+
+    public static DiffOdSource DifficultyOdSource => _diffOdSource;
+    public static double DifficultyCustomOd => _diffCustomOd;
+    public static bool ShowSunnyStar => _showSunnyStar;
+    public static bool ShowOsuStar => _showOsuStar;
+    public static double SunnyHighThreshold => _sunnyHighThreshold;
+    public static double SunnyHighFactor => _sunnyHighFactor;
+    public static double SunnyFinalScale => _sunnyFinalScale;
+    public static double SunnyLengthBonus => _sunnyLengthBonus;
+
+    public const double MinCustomOd = 0.0;
+    public const double MaxCustomOd = 10.0;
+    public const double MinSunnyThreshold = 4.0;
+    public const double MaxSunnyThreshold = 16.0;
+    public const double MinSunnyFactor = 0.4;
+    public const double MaxSunnyFactor = 1.0;
+    public const double MinSunnyFinalScale = 0.5;
+    public const double MaxSunnyFinalScale = 1.5;
+    public const double MinSunnyLengthBonus = 0.0;
+    public const double MaxSunnyLengthBonus = 300.0;
+
+    public static void SetDifficultyOdSource(DiffOdSource source)
+    {
+        _diffOdSource = source is >= DiffOdSource.Chart and <= DiffOdSource.Custom ? source : DiffOdSource.Chart;
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetDifficultyCustomOd(double od)
+    {
+        _diffCustomOd = Math.Clamp(od, MinCustomOd, MaxCustomOd);
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetShowSunnyStar(bool on)
+    {
+        _showSunnyStar = on;
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetShowOsuStar(bool on)
+    {
+        _showOsuStar = on;
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetSunnyHighThreshold(double value)
+    {
+        _sunnyHighThreshold = Math.Clamp(value, MinSunnyThreshold, MaxSunnyThreshold);
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetSunnyHighFactor(double value)
+    {
+        _sunnyHighFactor = Math.Clamp(value, MinSunnyFactor, MaxSunnyFactor);
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetSunnyFinalScale(double value)
+    {
+        _sunnyFinalScale = Math.Clamp(value, MinSunnyFinalScale, MaxSunnyFinalScale);
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetSunnyLengthBonus(double value)
+    {
+        _sunnyLengthBonus = Math.Clamp(value, MinSunnyLengthBonus, MaxSunnyLengthBonus);
+        ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
     // ---------- Mod 菜单右侧面板 ----------
 
     /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
@@ -588,6 +696,17 @@ public static class Settings
         _themeAccent = (string)config.GetValue(Section, "theme_accent", "4fd6ff");
         if (_themeAccent.Length != 6) _themeAccent = "4fd6ff";
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
+
+        int odSource = (int)config.GetValue(Section, "diff_od_source", (int)DiffOdSource.Chart);
+        _diffOdSource = odSource is >= 0 and <= 2 ? (DiffOdSource)odSource : DiffOdSource.Chart;
+        _diffCustomOd = Math.Clamp((double)config.GetValue(Section, "diff_custom_od", 8.0), MinCustomOd, MaxCustomOd);
+        _showSunnyStar = (bool)config.GetValue(Section, "diff_show_sunny", true);
+        _showOsuStar = (bool)config.GetValue(Section, "diff_show_osu", true);
+        _sunnyHighThreshold = Math.Clamp((double)config.GetValue(Section, "sunny_high_threshold", 9.0), MinSunnyThreshold, MaxSunnyThreshold);
+        _sunnyHighFactor = Math.Clamp((double)config.GetValue(Section, "sunny_high_factor", 1.0 / 1.2), MinSunnyFactor, MaxSunnyFactor);
+        _sunnyFinalScale = Math.Clamp((double)config.GetValue(Section, "sunny_final_scale", 0.975), MinSunnyFinalScale, MaxSunnyFinalScale);
+        _sunnyLengthBonus = Math.Clamp((double)config.GetValue(Section, "sunny_length_bonus", 60.0), MinSunnyLengthBonus, MaxSunnyLengthBonus);
+
         _slant = Math.Clamp((float)(double)config.GetValue(Section, "slant", 0.0), MinSlant, MaxSlant);
         int kpsMode = (int)config.GetValue(Section, "kps_mode", (int)KpsDisplayMode.Total);
         _kpsMode = kpsMode is >= 0 and <= 2 ? (KpsDisplayMode)kpsMode : KpsDisplayMode.Total;
@@ -697,6 +816,14 @@ public static class Settings
         _uiScale = 1.0f;
         _themeAccent = "4fd6ff";
         _pacemaker = true;
+        _diffOdSource = DiffOdSource.Chart;
+        _diffCustomOd = 8.0;
+        _showSunnyStar = true;
+        _showOsuStar = true;
+        _sunnyHighThreshold = 9.0;
+        _sunnyHighFactor = 1.0 / 1.2;
+        _sunnyFinalScale = 0.975;
+        _sunnyLengthBonus = 60.0;
         _slant = 0f;
         _kpsMode = KpsDisplayMode.Total;
         _modRate = 1.0;
@@ -752,6 +879,14 @@ public static class Settings
         config.SetValue(Section, "ui_scale", (double)_uiScale);
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
+        config.SetValue(Section, "diff_od_source", (int)_diffOdSource);
+        config.SetValue(Section, "diff_custom_od", _diffCustomOd);
+        config.SetValue(Section, "diff_show_sunny", _showSunnyStar);
+        config.SetValue(Section, "diff_show_osu", _showOsuStar);
+        config.SetValue(Section, "sunny_high_threshold", _sunnyHighThreshold);
+        config.SetValue(Section, "sunny_high_factor", _sunnyHighFactor);
+        config.SetValue(Section, "sunny_final_scale", _sunnyFinalScale);
+        config.SetValue(Section, "sunny_length_bonus", _sunnyLengthBonus);
         config.SetValue(Section, "slant", (double)_slant);
         config.SetValue(Section, "kps_mode", (int)_kpsMode);
         config.SetValue(Section, "mod_rate", _modRate);

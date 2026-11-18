@@ -38,6 +38,22 @@ public sealed partial class ValueSlider : Control
     /// <summary>本次滚轮/按键调整一次所走的步长；&lt;=0 时自动用 (Max-Min)/100 或 1。</summary>
     public double NudgeStep { get; set; }
 
+    /// <summary>
+    /// 组件的默认值。设置后：当当前值 ≠ 默认值时，右上角会显示「恢复默认」旋转提示，
+    /// 右键双击（或点该提示）即可恢复默认值。为 null 表示不启用。
+    /// </summary>
+    public double? DefaultValue { get; set; }
+
+    public bool HasDefault => DefaultValue.HasValue;
+
+    public bool IsAtDefault => HasDefault && Math.Abs(_value - DefaultValue!.Value) < 0.000001;
+
+    /// <summary>最近一次右键按下时刻（用于识别「右键双击」）。</summary>
+    private ulong _lastRightClickMs;
+
+    /// <summary>右上角「恢复默认」提示的点击区域。</summary>
+    private Rect2 ResetIconRect => new(Size.X - 20, 2, 16, 16);
+
     private bool _disabled;
 
     /// <summary>禁用后不响应输入，绘制也变暗。</summary>
@@ -93,6 +109,26 @@ public sealed partial class ValueSlider : Control
         if (Step > 0) clamped = Math.Round(clamped / Step) * Step;
         _value = clamped;
         QueueRedraw();
+    }
+
+    /// <summary>便捷：设置默认值（初始化时按出厂值调用一次）。会自动对齐到步长网格，避免与显示值不一致。</summary>
+    public ValueSlider WithDefault(double defaultValue)
+    {
+        DefaultValue = Step > 0 ? Math.Round(defaultValue / Step) * Step : defaultValue;
+        QueueRedraw();
+        return this;
+    }
+
+    /// <summary>恢复到默认值，并触发一次 ValueChanged（供外部持久化）。</summary>
+    public void ResetToDefault()
+    {
+        if (!HasDefault) return;
+        double clamped = Math.Clamp(DefaultValue!.Value, MinValue, MaxValue);
+        if (Step > 0) clamped = Math.Round(clamped / Step) * Step;
+        if (Math.Abs(clamped - _value) < 0.000001) return;
+        _value = clamped;
+        QueueRedraw();
+        ValueChanged?.Invoke(_value);
     }
 
     private float TrackLeft => GrabberRadius + FramePad;
@@ -184,10 +220,35 @@ public sealed partial class ValueSlider : Control
                 return;
             }
 
+            if (mb.ButtonIndex == MouseButton.Right)
+            {
+                // 右键双击 = 恢复默认值
+                if (mb.Pressed && HasDefault && !IsAtDefault)
+                {
+                    ulong now = Time.GetTicksMsec();
+                    if (now - _lastRightClickMs <= 400)
+                    {
+                        _lastRightClickMs = 0;
+                        ResetToDefault();
+                    }
+                    else _lastRightClickMs = now;
+                }
+                AcceptEvent();
+                return;
+            }
+
             if (mb.ButtonIndex == MouseButton.Left)
             {
                 if (mb.Pressed)
                 {
+                    // 点击右上角「恢复默认」提示
+                    if (HasDefault && !IsAtDefault && ResetIconRect.HasPoint(mb.Position))
+                    {
+                        ResetToDefault();
+                        AcceptEvent();
+                        return;
+                    }
+
                     if (!IsSelected)
                     {
                         // 第一次点击：只选中，不改数值（避免误触）
@@ -291,5 +352,22 @@ public sealed partial class ValueSlider : Control
         // 两端小刻度，让范围更直观
         DrawRect(new Rect2(left - 1, y - 4, 2, 8), new Color(1, 1, 1, 0.25f));
         DrawRect(new Rect2(right - 1, y - 4, 2, 8), new Color(1, 1, 1, 0.25f));
+
+        // 右上角「恢复默认」旋转提示：仅当值 ≠ 默认值时显示
+        if (HasDefault && !IsAtDefault)
+        {
+            Rect2 r = ResetIconRect;
+            Vector2 center = r.Position + new Vector2(r.Size.X * 0.5f, r.Size.Y * 0.5f);
+            Color color = Ui.Accent;
+            DrawCircle(center, r.Size.X * 0.5f, new Color(Ui.Bg.R, Ui.Bg.G, Ui.Bg.B, 0.85f));
+
+            float radius = r.Size.X * 0.30f;
+            DrawArc(center, radius, Mathf.DegToRad(-55), Mathf.DegToRad(235), 20, color, 1.8f, true);
+
+            float endRad = Mathf.DegToRad(-55);
+            Vector2 tip = center + new Vector2(Mathf.Cos(endRad) * radius, Mathf.Sin(endRad) * radius);
+            DrawLine(tip + new Vector2(-3, 0), tip + new Vector2(2.5f, -3.5f), color, 1.8f, true);
+            DrawLine(tip + new Vector2(-3, 0), tip + new Vector2(1.5f, 3.5f), color, 1.8f, true);
+        }
     }
 }

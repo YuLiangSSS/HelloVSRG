@@ -248,14 +248,14 @@ public sealed class SongFilterEngine : IDisposable
         _ => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
     };
 
-    /// <summary>一首歌里最难难度的评级等级（无谱面返回 0）。</summary>
-    private static int SongMaxLevel(SongSet song)
+    /// <summary>一首歌里最难难度的 osu 星级（无缓存返回 0）。</summary>
+    private static double SongMaxLevel(SongSet song)
     {
-        int max = 0;
+        double max = 0;
         foreach (var c in song.Charts)
         {
-            var cached = ChartRating.Peek(c.ChartPath);
-            if (cached != null) max = Math.Max(max, cached.Level);
+            var cached = ChartDifficulty.TryPeek(c, ChartDifficulty.SortMods);
+            if (cached != null) max = Math.Max(max, cached.Osu);
         }
         return max;
     }

@@ -1,0 +1,184 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace HelloVSRG.Core;
+
+/// <summary>一首谱面的双算法星级结果。</summary>
+public sealed class ChartStar
+{
+    /// <summary>Sunny Star（0 表示不可用，例如键数 &gt; 10）。</summary>
+    public double Sunny;
+
+    /// <summary>osu!mania Star。</summary>
+    public double Osu;
+
+    /// <summary>是否有 Sunny 结果（键数 &lt;= 10 才有）。</summary>
+    public bool HasSunny;
+
+    /// <summary>该结果对应的键数（含转谱 Mod）。</summary>
+    public int Keys;
+
+    /// <summary>计算时使用的 OD。</summary>
+    public double Od;
+
+    /// <summary>普通音符数。</summary>
+    public int NoteCount;
+}
+
+/// <summary>
+/// 双难度算法（Sunny Star + osu!mania Star）的统一入口：按谱面 + 当前 Mod 计算，
+/// 结果带缓存（键含 mtime / 倍率 / 键数 / OD / 难度设置），供选歌列表与难度列表显示。
+/// </summary>
+public static class ChartDifficulty
+{
+    private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object Gate = new();
+
+    /// <summary>缓存版本号：设置变化 / 主动失效时递增，UI 可据此刷新。</summary>
+    public static int Revision { get; private set; }
+
+    /// <summary>排序/推荐用的当前 Mod 快照（SongSelect 在筛选前写入）。</summary>
+    public static GameMods SortMods = new();
+
+    private sealed class CacheEntry
+    {
+        public long Mtime;
+        public ChartStar Value = new();
+    }
+
+    /// <summary>清空缓存（难度设置变化或重新扫描曲库时调用）。</summary>
+    public static void Invalidate()
+    {
+        lock (Gate) Cache.Clear();
+        Revision++;
+    }
+
+    /// <summary>计算（或取缓存）一首谱面的双星。线程安全。</summary>
+    public static ChartStar For(ChartInfo chart, GameMods mods)
+    {
+        string key = BuildKey(chart, mods, out long mtime);
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime)
+                return entry.Value;
+        }
+
+        var value = Compute(chart, mods);
+        lock (Gate) Cache[key] = new CacheEntry { Mtime = mtime, Value = value };
+        return value;
+    }
+
+    /// <summary>只读缓存（不触发计算）。没有缓存返回 null。</summary>
+    public static ChartStar? TryPeek(ChartInfo chart, GameMods mods)
+    {
+        string key = BuildKey(chart, mods, out long mtime);
+        lock (Gate)
+            return Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime ? entry.Value : null;
+    }
+
+    private static string BuildKey(ChartInfo chart, GameMods mods, out long mtime)
+    {
+        mtime = 0;
+        try { if (File.Exists(chart.ChartPath)) mtime = File.GetLastWriteTimeUtc(chart.ChartPath).Ticks; }
+        catch { /* ignore */ }
+
+        // 难度设置摘要（任何一项变化都直接换 key，省去手动失效）
+        string sig = $"{Settings.DifficultyOdSource}|{Settings.DifficultyCustomOd:0.###}|" +
+                     $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
+                     $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
+
+        return $"{chart.ChartPath}|{mtime}|{mods.Rate:0.####}|{mods.StorageLabel()}|{sig}";
+    }
+
+    /// <summary>核心计算。</summary>
+    public static ChartStar Compute(ChartInfo chart, GameMods mods)
+    {
+        var result = new ChartStar();
+
+        var notes = chart.Notes;
+        if (notes.Length == 0)
+        {
+            result.Keys = chart.KeyCount;
+            result.Od = ResolveOd(chart);
+            return result;
+        }
+
+        // 应用 Mod（转谱 / 长条 / 列重排等会改变实际键数与音符）
+        ChartNote[] applied = notes;
+        int outKeys = chart.KeyCount;
+        try
+        {
+            applied = mods.Apply(chart, notes, out outKeys);
+        }
+        catch
+        {
+            applied = notes;
+            outKeys = chart.KeyCount;
+        }
+
+        int keys = Math.Max(1, outKeys);
+        double rate = mods.Rate > 0 ? mods.Rate : 1.0;
+        double od = ResolveOd(chart);
+
+        result.Keys = keys;
+        result.Od = od;
+        result.NoteCount = applied.Length;
+
+        result.Osu = ManiaStarRating.Compute(applied, keys, rate);
+
+        if (Settings.ShowSunnyStar && keys <= SunnyStarRating.MaxKeys)
+        {
+            var opt = new SunnyStarRating.Options
+            {
+                Od = od,
+                HighRescaleThreshold = Settings.SunnyHighThreshold,
+                HighRescaleFactor = Settings.SunnyHighFactor,
+                FinalScale = Settings.SunnyFinalScale,
+                LengthBonus = Settings.SunnyLengthBonus,
+            };
+            result.Sunny = SunnyStarRating.Compute(applied, keys, rate, opt);
+            result.HasSunny = true;
+        }
+
+        return result;
+    }
+
+    /// <summary>按设置解析用于难度计算的 OD。</summary>
+    public static double ResolveOd(ChartInfo chart)
+    {
+        double chartOd = chart.OverallDifficulty > 0 ? chart.OverallDifficulty : 8.0;
+
+        switch (Settings.DifficultyOdSource)
+        {
+            case Settings.DiffOdSource.Judge:
+            {
+                var set = JudgeSets.Resolve(chartOd);
+                return set.SourceOd >= 0 ? set.SourceOd : chartOd;
+            }
+            case Settings.DiffOdSource.Custom:
+                return Math.Clamp(Settings.DifficultyCustomOd, 0, 10);
+            default:
+                return chartOd;
+        }
+    }
+
+    /// <summary>便捷：osu 星（四舍五入为整数，供旧 UI 复用）。</summary>
+    public static int OsuStarInt(ChartInfo chart, GameMods? mods = null)
+        => (int)Math.Round(For(chart, mods ?? new GameMods()).Osu);
+
+    // ---- 显示格式化 ----
+
+    public static string FormatOsu(double v) => $"{v:0.00}🌙";
+    public static string FormatSunny(double v) => $"{v:0.00}☀️";
+
+    /// <summary>谱面行里的双星文本（键数 &gt;10 或关闭 Sunny 时只显示 osu）。</summary>
+    public static string FormatStars(ChartStar star)
+    {
+        if (!Settings.ShowOsuStar && !star.HasSunny) return "";
+        var parts = new List<string>(2);
+        if (star.HasSunny && Settings.ShowSunnyStar) parts.Add(FormatSunny(star.Sunny));
+        if (Settings.ShowOsuStar) parts.Add(FormatOsu(star.Osu));
+        return string.Join("  ", parts);
+    }
+}

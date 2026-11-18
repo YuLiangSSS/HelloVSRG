@@ -314,6 +314,14 @@ theme.SetConstant("slider_width", "HSlider", 8);
         return label;
     }
 
+    /// <summary>带自动换行的标签（长说明用）。</summary>
+    public static Label MakeLabel(string text, int fontSize, Color? color, bool autowrap)
+    {
+        var label = MakeLabel(text, fontSize, color);
+        if (autowrap) label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        return label;
+    }
+
     public static Button MakeButton(string text, Action onPressed, int fontSize = 20)
     {
         var button = new Button { Text = text, CustomMinimumSize = new Vector2(0, 48) };

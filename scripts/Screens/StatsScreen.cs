@@ -59,8 +59,8 @@ public sealed partial class StatsScreen : Screen
                     totalScore += best.Score;
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
 
-                    // 表现值 = 谱面等级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
-                    double level = ChartRating.For(chart).Level;
+                    // 表现值 = 谱面 osu 星级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
+                    double level = ChartDifficulty.For(chart, new GameMods()).Osu;
                     double perf = level * (0.5 + 0.5 * Math.Clamp(best.Accuracy, 0, 1));
                     performances.Add((perf, chart, song, best));
                 }
@@ -139,8 +139,8 @@ public sealed partial class StatsScreen : Screen
 
                 row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 12));
 
-                var lv = Ui.MakeLabel($"LV {ChartRating.For(chart).Level}", 13, Ui.Accent);
-                lv.CustomMinimumSize = new Vector2(64, 0);
+                var lv = Ui.MakeLabel(ChartDifficulty.FormatStars(ChartDifficulty.For(chart, new GameMods())), 13, Ui.Accent);
+                lv.CustomMinimumSize = new Vector2(96, 0);
                 lv.HorizontalAlignment = HorizontalAlignment.Right;
                 lv.VerticalAlignment = VerticalAlignment.Center;
                 row.AddChild(lv);

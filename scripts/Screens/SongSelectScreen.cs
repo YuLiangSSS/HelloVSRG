@@ -64,6 +64,12 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前 Mod（速率/镜像/随机），与设置同步。</summary>
     private GameMods _mods = new();
 
+    /// <summary>后台难度预计算（把整库双星算进缓存，供左侧列表显示区间）。</summary>
+    private System.Threading.Tasks.Task? _starJob;
+    private System.Threading.CancellationTokenSource? _starCts;
+    private string _starPrefillKey = "";
+    private int _lastDiffRevision = -1;
+
     /// <summary>只看收藏。</summary>
     private static bool _favoritesOnly;
 
@@ -142,6 +148,8 @@ public sealed partial class SongSelectScreen : Screen
         // 成绩变化（游玩归来）时刷新最佳成绩显示
         ScoreStore.Changed += OnScoresChanged;
         Collections.Changed += OnCollectionsChanged;
+
+        _lastDiffRevision = ChartDifficulty.Revision;
     }
 
     private void OnCollectionsChanged()
@@ -184,7 +192,7 @@ public sealed partial class SongSelectScreen : Screen
             var chart = _song.Charts[i];
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
-            _chartList.SetItemText(i, ChartLine(chart) + suffix);
+            _chartList.SetItemText(i, ChartLineWithStars(chart) + suffix);
         }
         if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
     }
@@ -685,6 +693,51 @@ public sealed partial class SongSelectScreen : Screen
 
         RefreshBestScore();
         if (_song != null) RefreshChartListScores();
+        StartStarPrefill();
+    }
+
+    /// <summary>后台预计算整库双星（供左侧列表显示 ☀️/🌙 区间）。同速率/Mod 已在跑则跳过。</summary>
+    private void StartStarPrefill()
+    {
+        if (_songs.Count == 0) return;
+
+        string key = _mods.StorageLabel() + "|" + _mods.Rate.ToString("0.####") + "|" + ChartDifficulty.Revision;
+        if (_starJob != null && !_starJob.IsCompleted && key == _starPrefillKey) return;
+
+        _starCts?.Cancel();
+        _starCts?.Dispose();
+        _starCts = new System.Threading.CancellationTokenSource();
+        var token = _starCts.Token;
+        _starPrefillKey = key;
+
+        var snapshot = new List<SongSet>(_songs);
+        var mods = _mods.Clone();
+        _starJob = System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var song in snapshot)
+            {
+                if (token.IsCancellationRequested) return;
+                foreach (var chart in song.Charts)
+                {
+                    if (token.IsCancellationRequested) return;
+                    try { ChartDifficulty.For(chart, mods); }
+                    catch { /* 单张失败不影响其它 */ }
+                }
+            }
+        }, token);
+    }
+
+    /// <summary>把左侧列表每一项的文字按当前缓存重刷（预计算完成后调用）。</summary>
+    private void RefreshSongItemTexts()
+    {
+        if (_songList == null) return;
+        int seen = 0;
+        for (int i = 0; i < _songList.ItemCount; i++)
+        {
+            if (IsHeaderRow(i)) continue;
+            if (seen < _visible.Count) _songList.SetItemText(i, BuildSongLine(_visible[seen]));
+            seen++;
+        }
     }
 
     private void OnEditSkinPressed()
@@ -926,19 +979,14 @@ public sealed partial class SongSelectScreen : Screen
     private static string SongLine(SongSet song)
         => string.IsNullOrEmpty(song.Artist) ? song.Title : $"{song.Artist} - {song.Title}";
 
-    /// <summary>按设置拼出一条列表项文字：键数 / 曲名 / 艺术家 / 时长（后两者可关）。</summary>
-    private static string BuildSongLine(SongSet song)
+    /// <summary>按设置拼出一条列表项文字：星级区间 / 键数 / 曲名 / 艺术家 / 时长。</summary>
+    private string BuildSongLine(SongSet song)
     {
-        var parts = new List<string>(4);
+        var parts = new List<string>(5);
 
-        // 难度等级（若已算过；未算过不阻塞列表）
-        int level = 0;
-        foreach (var c in song.Charts)
-        {
-            var cached = ChartRating.Peek(c.ChartPath);
-            if (cached != null) level = Math.Max(level, cached.Level);
-        }
-        if (level > 0) parts.Add($"LV {level}");
+        // 双算法星级区间（☀️ min~max  🌙 min~max；仅显示已缓存的，未算完不阻塞列表）
+        string stars = BuildSongStarRange(song);
+        if (stars.Length > 0) parts.Add(stars);
 
         // 已游玩标记：一眼区分新谱与老谱
         if (song.Charts.Exists(c => ScoreStore.HasPlayed(c.ChartPath))) parts.Add("✓");
@@ -962,6 +1010,44 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         return string.Join("  ·  ", parts);
+    }
+
+    /// <summary>一首歌里各难度的星级区间：☀️ min~max（仅 ≤10K）与 🌙 min~max。</summary>
+    private string BuildSongStarRange(SongSet song)
+    {
+        double osuMin = double.MaxValue, osuMax = double.MinValue;
+        double sunMin = double.MaxValue, sunMax = double.MinValue;
+        bool hasOsu = false, hasSunny = false;
+
+        foreach (var c in song.Charts)
+        {
+            var st = ChartDifficulty.TryPeek(c, _mods);
+            if (st == null) continue;
+
+            if (Settings.ShowOsuStar)
+            {
+                osuMin = Math.Min(osuMin, st.Osu);
+                osuMax = Math.Max(osuMax, st.Osu);
+                hasOsu = true;
+            }
+            if (st.HasSunny && Settings.ShowSunnyStar)
+            {
+                sunMin = Math.Min(sunMin, st.Sunny);
+                sunMax = Math.Max(sunMax, st.Sunny);
+                hasSunny = true;
+            }
+        }
+
+        var parts = new List<string>(2);
+        if (hasSunny)
+            parts.Add(Math.Abs(sunMax - sunMin) < 0.005
+                ? $"☀️{sunMax:0.00}"
+                : $"☀️{sunMin:0.00}~{sunMax:0.00}");
+        if (hasOsu)
+            parts.Add(Math.Abs(osuMax - osuMin) < 0.005
+                ? $"🌙{osuMax:0.00}"
+                : $"🌙{osuMin:0.00}~{osuMax:0.00}");
+        return string.Join("  ", parts);
     }
 
     /// <summary>键数标签：单个 "[4K]"，多个 "[5K, 8K]"；无难度返回空串。</summary>
@@ -989,10 +1075,12 @@ public sealed partial class SongSelectScreen : Screen
         return $"{s / 60}:{s % 60:00}";
     }
 
-    /// <summary>难度行文字：键数 + 难度名 + OD +（有时长时）时长。</summary>
-    private static string ChartLine(ChartInfo chart)
+    /// <summary>难度行文字：键数 + 难度名 + OD + 双算法星级 +（有时长时）时长。</summary>
+    private string ChartLineWithStars(ChartInfo chart)
     {
         string text = $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}";
+        string stars = ChartDifficulty.FormatStars(ChartDifficulty.For(chart, _mods));
+        if (stars.Length > 0) text += $"   {stars}";
         if (chart.AudioLength > 0) text += $"   {TimeText(chart.AudioLength)}";
         return text;
     }
@@ -1198,18 +1286,18 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_visible.Count == 0) return;
 
-        int currentLevel = _song == null ? 0 : SongLevel(_song);
-        if (currentLevel == 0 && _song != null)
+        double currentLevel = _song == null ? 0 : SongLevel(_song);
+        if (currentLevel <= 0.001 && _song != null)
         {
-            // 还没算过评级：为当前曲目算一次（缓存），推荐才有依据
-            foreach (var c in _song.Charts) currentLevel = Math.Max(currentLevel, ChartRating.For(c).Level);
+            // 还没算过星级：为当前曲目算一次（缓存），推荐才有依据
+            foreach (var c in _song.Charts) currentLevel = Math.Max(currentLevel, ChartDifficulty.For(c, _mods).Osu);
         }
         var candidates = new List<int>();
         for (int i = 0; i < _visible.Count; i++)
         {
             if (_visible[i] == _song) continue;
-            int lv = SongLevel(_visible[i]);
-            if (currentLevel > 0 && lv > 0 && Math.Abs(lv - currentLevel) <= 3)
+            double lv = SongLevel(_visible[i]);
+            if (currentLevel > 0 && lv > 0 && Math.Abs(lv - currentLevel) <= 2.0)
                 candidates.Add(i);
         }
 
@@ -1224,14 +1312,14 @@ public sealed partial class SongSelectScreen : Screen
         Game.Instance?.Notify(Ui.T("select.suggestPicked", _visible[pick].DisplayName), "info", 2.5);
     }
 
-    private static int SongLevel(SongSet? song)
+    private double SongLevel(SongSet? song)
     {
         if (song == null) return 0;
-        int level = 0;
+        double level = 0;
         foreach (var c in song.Charts)
         {
-            var cached = ChartRating.Peek(c.ChartPath);
-            if (cached != null) level = Math.Max(level, cached.Level);
+            var cached = ChartDifficulty.TryPeek(c, _mods);
+            if (cached != null) level = Math.Max(level, cached.Osu);
         }
         return level;
     }
@@ -1276,12 +1364,13 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_filter == null) return;
 
-        // 按评级排序前，先把所有谱面的评级算出来（结果有磁盘缓存，第二次很快）
+        // 按星级排序前，先把所有谱面的 osu 星算出来（结果有内存缓存，第二次很快）
+        ChartDifficulty.SortMods = _mods;
         if (_sort is SongSort.Rating or SongSort.Level)
         {
             foreach (var song in _songs)
                 foreach (var chart in song.Charts)
-                    ChartRating.For(chart);
+                    ChartDifficulty.For(chart, _mods);
         }
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
@@ -1457,7 +1546,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
-            _chartList.AddItem(ChartLine(chart) + suffix);
+            _chartList.AddItem(ChartLineWithStars(chart) + suffix);
         }
         if (_song.Charts.Count > 0) _chartList.Select(0);
 
@@ -1509,7 +1598,7 @@ public sealed partial class SongSelectScreen : Screen
         _favButton.AddThemeColorOverride("font_color", fav ? new Color("ffe066") : TextDim);
     }
 
-    /// <summary>刷新谱面评级标签（会按需解析一次谱面，缓存后很快）。</summary>
+    /// <summary>刷新谱面星级标签（会按需解析一次谱面，缓存后很快）。</summary>
     private void RefreshRatingLabel()
     {
         if (_ratingLabel == null) return;
@@ -1520,8 +1609,8 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        var data = ChartRating.For(_song.Charts[index]);
-        _ratingLabel.Text = "  ·  " + Loc.T("rating.shortTag", data.Level, data.PrimaryName);
+        string stars = ChartDifficulty.FormatStars(ChartDifficulty.For(_song.Charts[index], _mods));
+        _ratingLabel.Text = stars.Length > 0 ? "  ·  " + stars : "";
         _ratingLabel.AddThemeColorOverride("font_color", Ui.AccentDim);
     }
 
@@ -2091,6 +2180,22 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _Process(double delta)
     {
+        // 难度设置变化（缓存已失效）→ 重算当前难度并重启整库预计算
+        if (ChartDifficulty.Revision != _lastDiffRevision)
+        {
+            _lastDiffRevision = ChartDifficulty.Revision;
+            if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
+            StartStarPrefill();
+        }
+
+        // 整库双星预计算完成 → 刷新左侧列表区间文字
+        if (_starJob != null && _starJob.IsCompleted)
+        {
+            _starJob = null;
+            RefreshSongItemTexts();
+            if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
+        }
+
         // 搜索延迟计时
         if (_searchPending)
         {

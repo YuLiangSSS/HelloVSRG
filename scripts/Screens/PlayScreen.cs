@@ -2980,7 +2980,7 @@ public sealed partial class PlayScreen : Screen
             Mirrored = _mods.Mirror,
             Randomized = _mods.Random,
             Practice = _practice.Enabled,
-            ChartLevel = ChartRating.For(_chart).Level,
+            ChartLevel = Math.Round(ChartDifficulty.For(_chart, _mods).Osu),
             ModsText = _mods.ShortLabel(),
             ModsStorage = _mods.StorageLabel(),
             HitHistogram = (int[])_hitHistogram.Clone(),

@@ -63,8 +63,10 @@ public sealed partial class ChartPreviewScreen : Screen
         if (best != null)
             trailing.AddChild(Ui.MakeChip("★ " + $"{best.Score:0000000}", Ui.Pink, 13));
 
-        var rating = ChartRating.For(_chart);
-        trailing.AddChild(Ui.MakeChip(Loc.T("rating.shortTag", rating.Level, rating.PrimaryName), Ui.AccentDim, 13));
+        var star = ChartDifficulty.For(_chart, new GameMods());
+        string starText = ChartDifficulty.FormatStars(star);
+        if (starText.Length > 0)
+            trailing.AddChild(Ui.MakeChip(starText, Ui.AccentDim, 13));
 
         if (_chart.HasSv)
             trailing.AddChild(Ui.MakeChip(Ui.T("preview.svChip", _chart.ScrollVelocities.Length), Ui.Pink, 13));

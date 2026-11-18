@@ -27,6 +27,7 @@ public sealed partial class SettingsScreen : Screen
         Display,
         Audio,
         Gameplay,
+        Difficulty,
         Interface,
         Keys,
         Lanes,
@@ -74,6 +75,7 @@ public sealed partial class SettingsScreen : Screen
         AddNav(nav, Section.Display, "settings.display");
         AddNav(nav, Section.Audio, "settings.audio");
         AddNav(nav, Section.Gameplay, "settings.gameplay");
+        AddNav(nav, Section.Difficulty, "settings.difficulty");
         AddNav(nav, Section.Interface, "settings.interface");
         AddNav(nav, Section.Keys, "settings.keys");
         AddNav(nav, Section.Lanes, "settings.lanes");
@@ -143,6 +145,9 @@ public sealed partial class SettingsScreen : Screen
                 break;
             case Section.Gameplay:
                 _content.AddChild(MakeGameplayPanel());
+                break;
+            case Section.Difficulty:
+                _content.AddChild(MakeDifficultyPanel());
                 break;
             case Section.Interface:
                 _content.AddChild(MakeInterfacePanel());
@@ -326,23 +331,23 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(6));
 
         box.AddChild(MakeVolumeRow("settings.volumeMaster",
-            Settings.VolumeMaster, Settings.SetVolumeMaster, null));
+            Settings.VolumeMaster, Settings.SetVolumeMaster, 0.8, null));
 
         box.AddChild(MakeVolumeRow("settings.volumeMusic",
-            Settings.VolumeMusic, Settings.SetVolumeMusic, null));
+            Settings.VolumeMusic, Settings.SetVolumeMusic, 0.8, null));
 
         box.AddChild(MakeVolumeRow("settings.volumeSfx",
-            Settings.VolumeSfx, Settings.SetVolumeSfx, UiSounds.Click));
+            Settings.VolumeSfx, Settings.SetVolumeSfx, 0.8, UiSounds.Click));
 
         box.AddChild(MakeVolumeRow("settings.volumeHit",
-            Settings.VolumeHitSound, Settings.SetVolumeHitSound, UiSounds.Switch));
+            Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.8, UiSounds.Switch));
 
         return panel;
     }
 
     /// <summary>一行音量：标题 + 滑条 + 百分比 + 试听按钮。</summary>
     private static HBoxContainer MakeVolumeRow(string titleKey, float initial,
-        Action<float> setter, Action? preview)
+        Action<float> setter, double defaultVal, Action? preview)
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
         row.AddThemeConstantOverride("separation", 12);
@@ -361,6 +366,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         slider.SetValueSilent(initial);
+        slider.WithDefault(defaultVal);
         row.AddChild(slider);
 
         var value = Ui.MakeLabel($"{initial * 100:0}%", 17, Ui.Accent);
@@ -402,6 +408,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         scrollBar.SetValueSilent(Settings.ScrollMs);
+        scrollBar.WithDefault(700);
 
         var scrollValue = Ui.MakeLabel($"{Settings.ScrollMs:0} ms", 19, Accent);
         scrollValue.CustomMinimumSize = new Vector2(110, 0);
@@ -456,6 +463,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         offsetBar.SetValueSilent(Settings.GlobalOffsetMs);
+        offsetBar.WithDefault(0);
 
         var offsetValue = Ui.MakeLabel(FormatOffset(Settings.GlobalOffsetMs), 19, Accent);
         offsetValue.CustomMinimumSize = new Vector2(110, 0);
@@ -550,6 +558,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         slantBar.SetValueSilent(Settings.Slant);
+        slantBar.WithDefault(0);
 
         var slantValue = Ui.MakeLabel($"{Settings.Slant:0}", 19, Accent);
         slantValue.CustomMinimumSize = new Vector2(110, 0);
@@ -613,6 +622,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         delaySlider.SetValueSilent(Settings.SearchDelaySeconds);
+        delaySlider.WithDefault(0.25);
         delaySlider.Enabled = Settings.SearchDelayEnabled;
         delayRow.AddChild(delaySlider);
 
@@ -755,6 +765,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         restBar.SetValueSilent(Settings.RestSkipThresholdSec);
+        restBar.WithDefault(5);
         restRow.AddChild(restBar);
 
         var restVal = Ui.MakeLabel($"{Settings.RestSkipThresholdSec:0} s", 19, Accent);
@@ -781,6 +792,7 @@ public sealed partial class SettingsScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         leadBar.SetValueSilent(Settings.SkipLeadMs);
+        leadBar.WithDefault(1500);
         leadRow.AddChild(leadBar);
 
         var leadVal = Ui.MakeLabel($"{Settings.SkipLeadMs:0} ms", 19, Accent);
@@ -1153,6 +1165,148 @@ public sealed partial class SettingsScreen : Screen
         }
 
         return panel;
+    }
+
+    // ---------- 难度算法 ----------
+
+    private PanelContainer MakeDifficultyPanel()
+    {
+        var (panel, box) = MakeSection(Ui.T("settings.difficulty"));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffIntro"), 15, TextDim, true));
+        box.AddChild(Ui.Spacer(8));
+
+        // 显示哪些算法
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffShowSection"), 19, Accent));
+        box.AddChild(Ui.Spacer(2));
+
+        var sunnyToggle = new CheckBox
+        {
+            Text = Ui.T("settings.diffShowSunny"),
+            ButtonPressed = Settings.ShowSunnyStar,
+        };
+        sunnyToggle.Toggled += on => { Settings.SetShowSunnyStar(on); };
+        box.AddChild(sunnyToggle);
+
+        var osuToggle = new CheckBox
+        {
+            Text = Ui.T("settings.diffShowOsu"),
+            ButtonPressed = Settings.ShowOsuStar,
+        };
+        osuToggle.Toggled += on => Settings.SetShowOsuStar(on);
+        box.AddChild(osuToggle);
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffShowNote"), 14, TextDim, true));
+
+        box.AddChild(Ui.Spacer(10));
+
+        // OD 来源
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffOdSection"), 19, Accent));
+        box.AddChild(Ui.Spacer(2));
+
+        var odOption = Ui.MakeOption();
+        Ui.FillOption(odOption,
+            Ui.T("settings.diffOdChart"),
+            Ui.T("settings.diffOdJudge"),
+            Ui.T("settings.diffOdCustom"));
+        odOption.Selected = (int)Settings.DifficultyOdSource;
+        odOption.ItemSelected += index =>
+        {
+            Settings.SetDifficultyOdSource((Settings.DiffOdSource)Mathf.Clamp((int)index, 0, 2));
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.diffOdSource"), odOption));
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffOdNote"), 14, TextDim, true));
+
+        // 自定义 OD
+        box.AddChild(MakeSettingSlider(
+            "settings.diffCustomOd",
+            Settings.MinCustomOd, Settings.MaxCustomOd, 0.1,
+            Settings.DifficultyCustomOd, 8.0,
+            v => $"{v:0.0}",
+            v => Settings.SetDifficultyCustomOd(v)));
+
+        var customNote = Ui.MakeLabel(Ui.T("settings.diffCustomOdNote"), 14, TextDim, true);
+        box.AddChild(customNote);
+
+        box.AddChild(Ui.Spacer(10));
+
+        // Sunny Star 可调参数
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.sunnyParamsSection"), 19, Accent));
+        box.AddChild(Ui.Spacer(2));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.sunnyParamsNote"), 14, TextDim, true));
+        box.AddChild(Ui.Spacer(4));
+
+        box.AddChild(MakeSettingSlider(
+            "settings.sunnyHighThreshold",
+            Settings.MinSunnyThreshold, Settings.MaxSunnyThreshold, 0.1,
+            Settings.SunnyHighThreshold, 9.0,
+            v => $"{v:0.0}",
+            v => Settings.SetSunnyHighThreshold(v)));
+
+        box.AddChild(MakeSettingSlider(
+            "settings.sunnyHighFactor",
+            Settings.MinSunnyFactor, Settings.MaxSunnyFactor, 0.01,
+            Settings.SunnyHighFactor, 1.0 / 1.2,
+            v => $"{v:0.000}",
+            v => Settings.SetSunnyHighFactor(v)));
+
+        box.AddChild(MakeSettingSlider(
+            "settings.sunnyFinalScale",
+            Settings.MinSunnyFinalScale, Settings.MaxSunnyFinalScale, 0.005,
+            Settings.SunnyFinalScale, 0.975,
+            v => $"{v:0.000}",
+            v => Settings.SetSunnyFinalScale(v)));
+
+        box.AddChild(MakeSettingSlider(
+            "settings.sunnyLengthBonus",
+            Settings.MinSunnyLengthBonus, Settings.MaxSunnyLengthBonus, 1,
+            Settings.SunnyLengthBonus, 60.0,
+            v => $"{v:0}",
+            v => Settings.SetSunnyLengthBonus(v)));
+
+        return panel;
+    }
+
+    /// <summary>通用「标题 + 滑条 + 数值」一行，带默认值恢复提示。</summary>
+    private static HBoxContainer MakeSettingSlider(string labelKey, double min, double max, double step,
+        double value, double defaultValue, Func<double, string> format, Action<double> setter)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+        row.AddThemeConstantOverride("separation", 12);
+
+        var label = Ui.MakeLabel(Ui.T(labelKey), 19, Ui.Text);
+        label.CustomMinimumSize = new Vector2(240, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var slider = new ValueSlider
+        {
+            MinValue = min,
+            MaxValue = max,
+            Step = step,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        slider.SetValueSilent(value);
+        slider.WithDefault(defaultValue);
+        row.AddChild(slider);
+
+        double shown = slider.Value;
+        var valueLabel = Ui.MakeLabel(format(shown), 19, Accent);
+        valueLabel.CustomMinimumSize = new Vector2(96, 0);
+        valueLabel.VerticalAlignment = VerticalAlignment.Center;
+        valueLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        row.AddChild(valueLabel);
+
+        slider.ValueChanged += v =>
+        {
+            setter(v);
+            valueLabel.Text = format(v);
+        };
+
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        return row;
     }
 
     // ---------- 曲库设置 ----------
