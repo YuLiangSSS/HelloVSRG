@@ -1288,6 +1288,22 @@ public sealed partial class SettingsScreen : Screen
         vizDan.Toggled += on => Settings.SetVizShowDan(on);
         box.AddChild(vizDan);
 
+        // 各键型段位表来源（4/6/7K 任选；按 Sunny SR 换算，段位图随表）
+        box.AddChild(Ui.Spacer(6));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.danTableSection"), 17, Accent));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.danTableNote"), 13, TextDim, true));
+        for (int k = 4; k <= 10; k++)
+        {
+            int key = k;
+            var opt = Ui.MakeOption(14);
+            Ui.FillOption(opt, "4K", "6K", "7K");
+            int cur = Settings.DanTableFor(key);
+            opt.Selected = cur == 4 ? 0 : cur == 6 ? 1 : 2;
+            opt.ItemSelected += idx =>
+                Settings.SetDanTableFor(key, (int)idx == 0 ? 4 : (int)idx == 1 ? 6 : 7);
+            box.AddChild(Ui.MakeSettingRow(Ui.T("settings.danTableFor", key), opt));
+        }
+
         return panel;
     }
 

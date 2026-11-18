@@ -51,6 +51,13 @@ public static class ChartDan
 
     public static bool SupportsKeyCount(int k) => k is 4 or 6 or 7;
 
+    /// <summary>把任意表键规整到 4 / 6 / 7（就近借用：奇数借 7，偶数借 6）。</summary>
+    public static int NormalizeTable(int k)
+    {
+        if (k is 4 or 6 or 7) return k;
+        return k % 2 == 1 ? 7 : 6;
+    }
+
     private static (double, double, string)[]? Table(int keyCount, bool ln) => keyCount switch
     {
         4 => ln ? DanIntervalTables.Ln4K : DanIntervalTables.Rc4K,
@@ -59,13 +66,13 @@ public static class ChartDan
         _ => null,
     };
 
-    /// <summary>计算段位；keyCount 非 4/6/7 时借 4K 同侧。sunnySR 用 Sunny Star 值。</summary>
-    public static bool TryLookup(int keyCount, bool ln, double sunnySR, out Result result)
+    /// <summary>计算段位；<paramref name="tableKey"/> 决定用哪套区间表（4/6/7K）。sunnySR 用该谱的 Sunny Star 值。</summary>
+    public static bool TryLookup(int tableKey, bool ln, double sunnySR, out Result result)
     {
         result = new Result();
         if (!double.IsFinite(sunnySR) || sunnySR <= 0) return false;
 
-        int kc = SupportsKeyCount(keyCount) ? keyCount : 4;
+        int kc = NormalizeTable(tableKey);
         var table = Table(kc, ln);
         if (table == null || table.Length == 0) return false;
 
@@ -181,11 +188,11 @@ public static class ChartDan
 
     private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
 
-    /// <summary>取段位图片；找不到返回 null（调用方可只显示文字）。</summary>
-    public static Texture2D? Texture(int keyCount, bool ln, string bare)
+    /// <summary>取段位图片；<paramref name="tableKey"/> 决定用 4/6/7K 哪套图；找不到返回 null。</summary>
+    public static Texture2D? Texture(int tableKey, bool ln, string bare)
     {
         if (string.IsNullOrEmpty(bare)) return null;
-        int kc = SupportsKeyCount(keyCount) ? keyCount : 4;
+        int kc = NormalizeTable(tableKey);
 
         string rel = kc switch
         {

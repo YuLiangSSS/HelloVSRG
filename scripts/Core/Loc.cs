@@ -1424,6 +1424,10 @@ public static class Loc
         ["settings.vizKps"] = ("KPS 折线", "KPS graph"),
         ["settings.vizRadar"] = ("技巧雷达", "Skill radar"),
         ["settings.vizDan"] = ("谱面段位难度", "Chart dan"),
+        ["settings.danTableSection"] = ("段位表来源（每键型）", "Dan Table per Keymode"),
+        ["settings.danTableNote"] = ("段位由 Sunny SR 换算，4/6/7K 各有区间表。可把某键型指定用另一套表/图（如 4K 用 6K、8K 用 7K）。默认为自身，5K→7K、8K→6K 这类奇偶就近借用。",
+            "Dan is derived from Sunny SR; 4/6/7K have tables. Any keymode can use another set (e.g. 4K→6K, 8K→7K). Defaults: own, else odd→7K, even→6K."),
+        ["settings.danTableFor"] = ("{0}K 使用", "{0}K uses"),
 
         // ===== 听歌模式 =====
         ["menu.listen"] = ("听歌模式", "Listening Mode"),

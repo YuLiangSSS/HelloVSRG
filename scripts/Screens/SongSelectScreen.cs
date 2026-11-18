@@ -2537,10 +2537,11 @@ public sealed partial class SongSelectScreen : Screen
         row.AddThemeConstantOverride("separation", 8);
         box.AddChild(row);
 
-        bool hasDan = ChartDan.TryLookup(keys, ln, sunnySR, out var dan);
+        int tableKey = Settings.DanTableFor(keys);
+        bool hasDan = ChartDan.TryLookup(tableKey, ln, sunnySR, out var dan);
         if (hasDan)
         {
-            var tex = ChartDan.Texture(keys, ln, dan.Bare);
+            var tex = ChartDan.Texture(tableKey, ln, dan.Bare);
             if (tex != null)
             {
                 row.AddChild(new TextureRect

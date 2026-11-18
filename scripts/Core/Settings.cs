@@ -352,6 +352,31 @@ public static class Settings
     public static void SetVizShowRadar(bool on) { _vizShowRadar = on; MarkModified(); Save(); }
     public static void SetVizShowDan(bool on) { _vizShowDan = on; MarkModified(); Save(); }
 
+    // ---------- 每键型段位表来源 ----------
+
+    private static readonly int[] _danTable = new int[19];
+
+    /// <summary>默认：4/6/7K 用自身；其它奇数借 7K、偶数借 6K。</summary>
+    private static void ResetDanTableDefaults()
+    {
+        for (int k = 0; k < _danTable.Length; k++)
+            _danTable[k] = (k is 4 or 6 or 7) ? k : (k % 2 == 1 ? 7 : 6);
+    }
+
+    private static int ClampTable(int v) => v is 4 or 6 or 7 ? v : ChartDan.NormalizeTable(v);
+
+    /// <summary>某键型算段位时使用哪套 4/6/7K 表与图片。</summary>
+    public static int DanTableFor(int key)
+        => key >= 0 && key < _danTable.Length && _danTable[key] >= 4 ? _danTable[key] : ChartDan.NormalizeTable(key);
+
+    public static void SetDanTableFor(int key, int table)
+    {
+        if (key < 0 || key >= _danTable.Length) return;
+        _danTable[key] = ClampTable(table);
+        MarkModified();
+        Save();
+    }
+
     // ---------- Mod 菜单右侧面板 ----------
 
     /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
@@ -841,6 +866,9 @@ public static class Settings
         _vizShowKps = (bool)config.GetValue(Section, "viz_kps", true);
         _vizShowRadar = (bool)config.GetValue(Section, "viz_radar", true);
         _vizShowDan = (bool)config.GetValue(Section, "viz_dan", true);
+
+        for (int k = 4; k <= 10; k++)
+            _danTable[k] = ClampTable((int)config.GetValue(Section, "dan_table_" + k, _danTable[k]));
         _showScore = (bool)config.GetValue(Section, "show_score", true);
         _comboAffectsScore = (bool)config.GetValue(Section, "combo_affects_score", true);
         int ratingDiff = (int)config.GetValue(Section, "rating_difficulty", (int)RatingDifficultySource.Sun);
@@ -972,6 +1000,7 @@ public static class Settings
         _vizShowKps = true;
         _vizShowRadar = true;
         _vizShowDan = true;
+        ResetDanTableDefaults();
         _showScore = true;
         _comboAffectsScore = true;
         _ratingDifficulty = RatingDifficultySource.Sun;
@@ -1047,6 +1076,8 @@ public static class Settings
         config.SetValue(Section, "viz_kps", _vizShowKps);
         config.SetValue(Section, "viz_radar", _vizShowRadar);
         config.SetValue(Section, "viz_dan", _vizShowDan);
+        for (int k = 4; k <= 10; k++)
+            config.SetValue(Section, "dan_table_" + k, DanTableFor(k));
         config.SetValue(Section, "show_score", _showScore);
         config.SetValue(Section, "combo_affects_score", _comboAffectsScore);
         config.SetValue(Section, "rating_difficulty", (int)_ratingDifficulty);
