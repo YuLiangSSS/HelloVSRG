@@ -2202,24 +2202,24 @@ public sealed partial class SongSelectScreen : Screen
         Ui.Fill(_historyRoot);
         AddChild(_historyRoot);
 
-        // 滑出卡片本体（先加，绘制在下层）
-        _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
-        _historyPanel.MouseFilter = MouseFilterEnum.Stop;
-        _historyPanel.Visible = false;
-        _historyRoot.AddChild(_historyPanel);
-
-        // 卡片右边缘的「书脊」：与卡片同底色、同高度，贴在一起看起来是一整块
+        // 小标签：贴在卡片左边缘靠上，是卡片本体的一部分（先加，后加的面板盖住它的右接缝）
         _historyTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 8, 6, 10);
-        tabStyle.CornerRadiusTopLeft = 0;
-        tabStyle.CornerRadiusBottomLeft = 0;
-        tabStyle.BorderWidthLeft = 0;
+        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 10, 12, 8);
+        tabStyle.CornerRadiusTopRight = 0;
+        tabStyle.CornerRadiusBottomRight = 0;
+        tabStyle.BorderWidthRight = 0;
         _historyTab.AddThemeStyleboxOverride("panel", tabStyle);
-        var tabLabel = Ui.MakeLabel(Ui.T("scores.tab"), 14, Ui.Accent);
+        var tabLabel = Ui.MakeLabel(Ui.T("scores.tab"), 15, Ui.Accent);
         tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
         tabLabel.VerticalAlignment = VerticalAlignment.Center;
         _historyTab.AddChild(tabLabel);
         _historyRoot.AddChild(_historyTab);
+
+        // 滑出卡片本体（后加，绘制在标签之上，盖住标签右接缝）
+        _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
+        _historyPanel.MouseFilter = MouseFilterEnum.Stop;
+        _historyPanel.Visible = false;
+        _historyRoot.AddChild(_historyPanel);
 
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
@@ -2240,7 +2240,7 @@ public sealed partial class SongSelectScreen : Screen
         scroll.AddChild(_historyRows);
     }
 
-    /// <summary>按窗口尺寸摆放边缘「书脊」与滑出面板（两者同高、同底色，贴合成一体）。</summary>
+    /// <summary>按窗口尺寸摆放「小标签 + 滑出卡片」：标签卡在卡片左上角、是卡片的一部分。</summary>
     private void LayoutHistoryDrawer()
     {
         if (_historyRoot == null || _historyPanel == null || _historyTab == null) return;
@@ -2248,22 +2248,24 @@ public sealed partial class SongSelectScreen : Screen
         var size = Size;
         if (size.X < 80) size = GetViewportRect().Size;
 
-        const float tabW = 30f, margin = 14f;
-        float panelW = Mathf.Min(400f, size.X * 0.32f);
+        const float tabW = 64f, tabH = 92f, margin = 14f;
+        float panelW = Mathf.Min(440f, size.X * 0.34f);
         float panelH = size.Y - 2 * margin;
 
         _historyPanel.Size = new Vector2(panelW, panelH);
 
-        // 展开时面板右缘压到书脊下面 2px，消除接缝
-        float openX = size.X - tabW - panelW + 2f;
-        float closedX = size.X + 6f;
+        // 收起时面板几乎完全在屏幕外（只留 2px 接缝给标签），展开时整张卡片滑进来
+        float openX = size.X - panelW;
+        float closedX = size.X - 2f;
         float t = _historyOpenT * _historyOpenT * (3f - 2f * _historyOpenT); // smoothstep
-        _historyPanel.Position = new Vector2(Mathf.Lerp(closedX, openX, t), margin);
-        _historyPanel.Visible = _historyOpenT > 0.01f;
+        float px = Mathf.Lerp(closedX, openX, t);
+        _historyPanel.Position = new Vector2(px, margin);
+        _historyPanel.Visible = _historyOpenT > 0.005f;
 
-        // 书脊固定在右边缘，和面板同高
-        _historyTab.Size = new Vector2(tabW, panelH);
-        _historyTab.Position = new Vector2(size.X - tabW, margin);
+        // 标签贴在卡片左边缘靠上，右缘压进卡片 2px，看起来和卡片是一体的
+        _historyTab.Size = new Vector2(tabW, tabH);
+        float tabY = Mathf.Max(margin + 8f, size.Y * 0.09f);
+        _historyTab.Position = new Vector2(px - tabW + 2f, tabY);
     }
 
     /// <summary>每帧：检测鼠标是否在「边缘标签 / 滑出面板」上，驱动展开/收起动画。</summary>
