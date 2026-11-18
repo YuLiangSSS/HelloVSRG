@@ -191,6 +191,7 @@ public sealed partial class Game : Control
         if (type == typeof(JudgeEditorScreen)) return new JudgeEditorScreen();
         if (type == typeof(ColorEditorScreen)) return new ColorEditorScreen();
         if (type == typeof(CalibrationScreen)) return new CalibrationScreen();
+        if (type == typeof(ChartAnalysisScreen)) return new ChartAnalysisScreen();
         return null;
     }
 
@@ -230,6 +231,14 @@ public sealed partial class Game : Control
     {
         var screen = new ChartPreviewScreen { OnBack = onBack ?? GoBack };
         screen.Setup(chart);
+        Swap(screen, pushHistory: true);
+    }
+
+    /// <summary>打开谱面技巧分析（雷达 + 评分）。</summary>
+    public void ShowChartAnalysis(ChartInfo chart, GameMods? mods = null)
+    {
+        var screen = new ChartAnalysisScreen();
+        screen.Setup(chart, mods ?? Settings.CurrentMods());
         Swap(screen, pushHistory: true);
     }
 

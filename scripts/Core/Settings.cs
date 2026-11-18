@@ -247,6 +247,31 @@ public static class Settings
         Save();
     }
 
+    // ---------- 谱面分析（技巧雷达） ----------
+
+    private static bool _showAnalysis = true;
+    private static double _analysisRadarMax = 10.0;
+
+    public static bool ShowAnalysis => _showAnalysis;
+    public static double AnalysisRadarMax => _analysisRadarMax;
+
+    public const double MinAnalysisRadarMax = 5.0;
+    public const double MaxAnalysisRadarMax = 16.0;
+
+    public static void SetShowAnalysis(bool on)
+    {
+        _showAnalysis = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetAnalysisRadarMax(double value)
+    {
+        _analysisRadarMax = Math.Clamp(value, MinAnalysisRadarMax, MaxAnalysisRadarMax);
+        MarkModified();
+        Save();
+    }
+
     // ---------- Mod 菜单右侧面板 ----------
 
     /// <summary>右侧面板是否堆叠显示所有已启用 Mod 的参数（否则只显示当前选中的 Mod）。</summary>
@@ -707,6 +732,9 @@ public static class Settings
         _sunnyFinalScale = Math.Clamp((double)config.GetValue(Section, "sunny_final_scale", 0.975), MinSunnyFinalScale, MaxSunnyFinalScale);
         _sunnyLengthBonus = Math.Clamp((double)config.GetValue(Section, "sunny_length_bonus", 60.0), MinSunnyLengthBonus, MaxSunnyLengthBonus);
 
+        _showAnalysis = (bool)config.GetValue(Section, "show_analysis", true);
+        _analysisRadarMax = Math.Clamp((double)config.GetValue(Section, "analysis_radar_max", 10.0), MinAnalysisRadarMax, MaxAnalysisRadarMax);
+
         _slant = Math.Clamp((float)(double)config.GetValue(Section, "slant", 0.0), MinSlant, MaxSlant);
         int kpsMode = (int)config.GetValue(Section, "kps_mode", (int)KpsDisplayMode.Total);
         _kpsMode = kpsMode is >= 0 and <= 2 ? (KpsDisplayMode)kpsMode : KpsDisplayMode.Total;
@@ -824,6 +852,8 @@ public static class Settings
         _sunnyHighFactor = 1.0 / 1.2;
         _sunnyFinalScale = 0.975;
         _sunnyLengthBonus = 60.0;
+        _showAnalysis = true;
+        _analysisRadarMax = 10.0;
         _slant = 0f;
         _kpsMode = KpsDisplayMode.Total;
         _modRate = 1.0;
@@ -887,6 +917,8 @@ public static class Settings
         config.SetValue(Section, "sunny_high_factor", _sunnyHighFactor);
         config.SetValue(Section, "sunny_final_scale", _sunnyFinalScale);
         config.SetValue(Section, "sunny_length_bonus", _sunnyLengthBonus);
+        config.SetValue(Section, "show_analysis", _showAnalysis);
+        config.SetValue(Section, "analysis_radar_max", _analysisRadarMax);
         config.SetValue(Section, "slant", (double)_slant);
         config.SetValue(Section, "kps_mode", (int)_kpsMode);
         config.SetValue(Section, "mod_rate", _modRate);

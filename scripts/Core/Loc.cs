@@ -1240,6 +1240,32 @@ public static class Loc
         ["colorEditor.hexHint"] = ("RRGGBB 或 RRGGBBAA", "RRGGBB or RRGGBBAA"),
         ["help.altWheelKey"] = ("Alt + 滚轮", "Alt + Wheel"),
         ["kps.total"] = ("KPS {0:0.0}   ·   本曲 {1}", "KPS {0:0.0}   ·   Song {1}"),
+
+        // ===== 谱面分析 / 技巧雷达 =====
+        ["analysis.title"] = ("谱面分析", "Chart Analysis"),
+        ["analysis.open"] = ("分析", "Analyze"),
+        ["analysis.rc"] = ("RC 技巧", "RC Skills"),
+        ["analysis.ln"] = ("LN 技巧", "LN Skills"),
+        ["analysis.rating"] = ("Rating", "Rating"),
+        ["analysis.note"] = ("本地启发式技巧分析（参考 Ez2Lazer 雷达布局，非其 MinaCalc 逐位一致）。数值随键数/Mod/倍率变化。",
+            "Local heuristic skillset analysis (Ez2Lazer-style radar layout, not a bit-exact MinaCalc port). Values reflect keys/mods/rate."),
+        ["analysis.info"] = ("{0}K · 平均 {1:0.0} NPS · {2} 音符", "{0}K · avg {1:0.0} NPS · {2} notes"),
+        ["skill.bracket"] = ("权", "Bracket"),
+        ["skill.jack"] = ("叠", "Jack"),
+        ["skill.burst"] = ("爆发", "Burst"),
+        ["skill.lnhold"] = ("长按按住", "LN Hold"),
+        ["skill.lnrelease"] = ("放手", "Release"),
+        ["skill.anchor"] = ("锚点", "Anchor"),
+        ["skill.stream"] = ("切", "Stream"),
+        ["skill.jumpstream"] = ("滑切", "Jumpstream"),
+        ["skill.chordjack"] = ("大叠", "Chordjack"),
+        ["skill.handstream"] = ("多切", "Handstream"),
+        ["skill.stamina"] = ("耐力", "Stamina"),
+        ["settings.analysisSection"] = ("谱面分析（技巧雷达）", "Chart Analysis (Skill Radar)"),
+        ["settings.showAnalysis"] = ("在选歌界面显示「分析」按钮", "Show \"Analyze\" button in Song Select"),
+        ["settings.analysisNote"] = ("分析页展示 RC / LN 两套 6 轴技巧雷达与综合评分（本地启发式）。",
+            "The analysis page shows RC/LN 6-axis skill radars and an overall rating (local heuristic)."),
+        ["settings.radarMax"] = ("雷达数值上限", "Radar max value"),
     };
 
     public static void SetLanguage(string locale)

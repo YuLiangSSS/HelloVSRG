@@ -465,6 +465,12 @@ public sealed partial class SongSelectScreen : Screen
         autoplayBtn.CustomMinimumSize = new Vector2(0, 36);
         previewRow.AddChild(autoplayBtn);
 
+        // 技巧分析（雷达 + 评分）
+        var analysisBtn = Ui.MakeButton(Ui.T("analysis.open"), OnAnalysisPressed, 15);
+        analysisBtn.CustomMinimumSize = new Vector2(0, 36);
+        analysisBtn.Visible = Settings.ShowAnalysis;
+        previewRow.AddChild(analysisBtn);
+
         previewRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         // 谱面设置区（以后加 mod / 倍速都往这里放）
@@ -782,6 +788,13 @@ public sealed partial class SongSelectScreen : Screen
         StopPreview();
         _modOverlay.Load(_mods);
         _modOverlay.Open();
+    }
+
+    private void OnAnalysisPressed()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        Game.Instance?.ShowChartAnalysis(_song.Charts[index], _mods);
     }
 
     /// <summary>打开当前难度的全谱预览覆盖页。</summary>

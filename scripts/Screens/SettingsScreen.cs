@@ -368,6 +368,9 @@ public sealed partial class SettingsScreen : Screen
         ["settings.skipLead"] = new[] { "skip", "lead", "跳段", "提前量" },
         ["settings.playEndLabel"] = new[] { "playback", "loop", "shuffle", "播放" },
         ["settings.globalPlayback"] = new[] { "playback", "music", "global", "播放", "音乐" },
+        ["settings.analysisSection"] = new[] { "analysis", "radar", "skill", "分析", "雷达", "技巧" },
+        ["settings.showAnalysis"] = new[] { "analysis", "radar", "analyze", "分析", "雷达" },
+        ["settings.radarMax"] = new[] { "analysis", "radar", "scale", "max", "分析", "雷达", "上限" },
     };
 
 
@@ -1469,6 +1472,30 @@ public sealed partial class SettingsScreen : Screen
             Settings.SunnyLengthBonus, 60.0,
             v => $"{v:0}",
             v => Settings.SetSunnyLengthBonus(v)));
+
+        box.AddChild(Ui.Spacer(10));
+
+        // 谱面分析（技巧雷达）
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.analysisSection"), 19, Accent));
+        box.AddChild(Ui.Spacer(2));
+
+        var analysisToggle = new CheckBox
+        {
+            Text = Ui.T("settings.showAnalysis"),
+            ButtonPressed = Settings.ShowAnalysis,
+        };
+        analysisToggle.Toggled += on => Settings.SetShowAnalysis(on);
+        box.AddChild(analysisToggle);
+
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.analysisNote"), 14, TextDim, true));
+        box.AddChild(Ui.Spacer(4));
+
+        box.AddChild(MakeSettingSlider(
+            "settings.radarMax",
+            Settings.MinAnalysisRadarMax, Settings.MaxAnalysisRadarMax, 0.5,
+            Settings.AnalysisRadarMax, 10.0,
+            v => $"{v:0.0}",
+            v => Settings.SetAnalysisRadarMax(v)));
 
         return panel;
     }
