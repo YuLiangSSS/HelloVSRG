@@ -510,15 +510,15 @@ public sealed partial class SongSelectScreen : Screen
         _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vizBox.AddChild(_kpsGraph);
 
-        // 雷达（RC / LN）放在 KPS 下方
+        // 雷达（LN / RC）放在 KPS 下方
         _radarRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _radarRow.AddThemeConstantOverride("separation", 10);
         vizBox.AddChild(_radarRow);
 
-        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 168), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 168), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarRow.AddChild(MakeRadarBox("analysis.rc", _radarRc, new Color("ff9f6b")));
-        _radarRow.AddChild(MakeRadarBox("analysis.ln", _radarLn, new Color("6fb2ff")));
+        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 200), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 200), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRow.AddChild(MakeRadarBox("viz.ln", _radarLn, new Color("ffa51f")));
+        _radarRow.AddChild(MakeRadarBox("viz.rc", _radarRc, new Color("4fa3ff")));
 
         // 段位（RC / LN）放在雷达下方
         _danRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 64) };
@@ -2505,6 +2505,7 @@ public sealed partial class SongSelectScreen : Screen
         var t = Ui.MakeLabel(Ui.T(titleKey), 13, color);
         t.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(t);
+        radar.Accent = color;
         box.AddChild(radar);
         return box;
     }
@@ -2529,7 +2530,7 @@ public sealed partial class SongSelectScreen : Screen
         int keys = Math.Max(1, chart.KeyCount);
         int tableKey = Settings.DanTableFor(keys);
 
-        _danRow.AddChild(MakeDanPanel("analysis.rc", false, tableKey, sunnySR, new Color("4fa3ff")));
+        _danRow.AddChild(MakeDanPanel("viz.rc", false, tableKey, sunnySR, new Color("4fa3ff")));
 
         // LN 占比低于阈值 → 不算 LN，直接空着
         var (rice, noodle, _) = ChartDensity.RiceNoodle(chart, _mods);
@@ -2539,7 +2540,7 @@ public sealed partial class SongSelectScreen : Screen
         double lnPct = total > 0 ? noodleTotal * 100.0 / total : 0;
 
         if (lnPct >= Settings.DanLnThresholdPercent)
-            _danRow.AddChild(MakeDanPanel("analysis.ln", true, tableKey, sunnySR, new Color("ffa51f")));
+            _danRow.AddChild(MakeDanPanel("viz.ln", true, tableKey, sunnySR, new Color("ffa51f")));
         else
             _danRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
     }
@@ -2563,17 +2564,9 @@ public sealed partial class SongSelectScreen : Screen
         var tagCol = MakeDanTags(ln);
         var badge = MakeDanBadge(tableKey, ln, sunnySR, color);
 
-        // 图1：RC 标签在左、段位在右；LN 段位在左、标签在右（镜像）
-        if (ln)
-        {
-            content.AddChild(badge);
-            content.AddChild(tagCol);
-        }
-        else
-        {
-            content.AddChild(tagCol);
-            content.AddChild(badge);
-        }
+        // 图1：标签在左、段位在右
+        content.AddChild(tagCol);
+        content.AddChild(badge);
 
         return card;
     }
@@ -2582,7 +2575,7 @@ public sealed partial class SongSelectScreen : Screen
     private static VBoxContainer MakeDanTags(bool ln)
     {
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 3);
+        col.AddThemeConstantOverride("separation", 8);
 
         (string Key, string Hex)[] tags = ln
             ? new[] { ("tag.general", "#ff6b6b"), ("tag.tech", "#83cf6b"), ("tag.inverse", "#c59a5c"), ("tag.release", "#4fd6c0") }

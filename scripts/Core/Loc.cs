@@ -1413,6 +1413,8 @@ public static class Loc
 
         // ===== 谱面概览（KPS / 米面比例） =====
         ["viz.title"] = ("谱面概览", "Overview"),
+        ["viz.rc"] = ("RC", "RC"),
+        ["viz.ln"] = ("LN", "LN"),
         ["viz.riceNoodle"] = ("米/面", "Rice/LN"),
         ["viz.rnValue"] = ("米 {0} · 面 {1}", "Rice {0} · LN {1}"),
         ["viz.noData"] = ("无密度数据", "No density data"),
