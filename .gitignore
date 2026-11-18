@@ -40,3 +40,6 @@ obj/
 # HUD 资源包（运行时数据，不入库）
 /HudAssets/*
 !/HudAssets/.gdignore
+
+# lazer 导入的独立曲库（运行时数据，不入库）
+/LazerImport/

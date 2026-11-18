@@ -24,6 +24,10 @@ public sealed class LazerImportSummary
     public int Songs;
     public int Charts;
     public int SkippedNotMania;
+
+    /// <summary>本次导入落盘的目标根目录（每个 realm 一个独立曲库目录）。</summary>
+    public string TargetRoot = "";
+
     public readonly List<string> Errors = new();
 
     public string ToMessage()
@@ -99,7 +103,41 @@ public static class LazerImporter
     }
 
     public static Task<LazerImportSummary> ImportAsync(string realmPath, Action<float, string>? onProgress = null)
-        => Task.Run(() => Import(realmPath, onProgress));
+        => Task.Run(() => Import(realmPath, null, onProgress));
+
+    /// <summary>导入到指定曲库根目录（null / 空 = 游戏默认 Mapset）。</summary>
+    public static Task<LazerImportSummary> ImportAsync(string realmPath, string? targetRoot,
+        Action<float, string>? onProgress = null)
+        => Task.Run(() => Import(realmPath, targetRoot, onProgress));
+
+    /// <summary>
+    /// 为一个 realm 生成独立的导入目录。目录名带来源文件夹名与路径短哈希：
+    /// 同一 realm 重复导入会稳定复用同一目录，不同安装不会互相覆盖。
+    /// </summary>
+    public static string TargetRootForRealm(string realmPath)
+    {
+        string full = Path.GetFullPath(realmPath);
+        string dataDir = Path.GetDirectoryName(full) ?? "";
+        string parent = Path.GetFileName(dataDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(parent)) parent = "lazer";
+
+        string readable = Sanitize($"{parent}-{Path.GetFileNameWithoutExtension(full)}");
+        if (readable.Length > 60) readable = readable[..60].TrimEnd();
+        string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(full));
+        if (hash.Length > 6) hash = hash[..6];
+
+        return Path.Combine(AppPaths.LazerImportPath, $"{readable}-{hash}");
+    }
+
+    /// <summary>给界面显示的来源名，例如 “osu / client.realm”。</summary>
+    public static string DisplayNameForRealm(string realmPath)
+    {
+        string full = Path.GetFullPath(realmPath);
+        string dataDir = Path.GetDirectoryName(full) ?? "";
+        string parent = Path.GetFileName(dataDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(parent)) parent = "lazer";
+        return $"{parent} / {Path.GetFileName(full)}";
+    }
 
     private sealed class ChartEntry
     {
@@ -118,9 +156,11 @@ public static class LazerImporter
         public readonly List<ChartEntry> Charts = new();
     }
 
-    private static LazerImportSummary Import(string realmPath, Action<float, string>? onProgress)
+    private static LazerImportSummary Import(string realmPath, string? targetRoot, Action<float, string>? onProgress)
     {
         var summary = new LazerImportSummary();
+        string importRoot = string.IsNullOrWhiteSpace(targetRoot) ? ChartLibrary.MapsetPath : targetRoot!;
+        summary.TargetRoot = importRoot;
         onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(realmPath)));
 
         string dataDir = Path.GetDirectoryName(Path.GetFullPath(realmPath)) ?? "";
@@ -266,7 +306,7 @@ public static class LazerImporter
                 Loc.T("import.groupProgress", Path.GetFileName(realmPath), done + 1, groups.Count));
             try
             {
-                if (ImportGroup(group, filesDir, nameCounts, summary))
+                if (ImportGroup(group, filesDir, nameCounts, importRoot, summary))
                 {
                     summary.Songs++;
                     summary.Charts += group.Charts.Count;
@@ -288,9 +328,8 @@ public static class LazerImporter
 
     /// <summary>把一个音频分组落成一个歌曲文件夹；返回是否实际导入（false = 已存在跳过）。</summary>
     private static bool ImportGroup(SongGroup group, string filesDir,
-        IReadOnlyDictionary<string, int> nameCounts, LazerImportSummary summary)
+        IReadOnlyDictionary<string, int> nameCounts, string root, LazerImportSummary summary)
     {
-        string root = ChartLibrary.MapsetPath;
         Directory.CreateDirectory(root);
 
         string baseName = BaseName(group);

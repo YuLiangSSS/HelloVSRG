@@ -23,6 +23,9 @@ public static class AppPaths
     /// <summary>HUD 资源包根目录（导出的 exe 同级 / 编辑器项目根）。</summary>
     public static string HudAssetsPath => Path.Combine(DataRoot, "HudAssets");
 
+    /// <summary>lazer 数据导入后的独立曲库根目录（每个 realm 一个子目录，可单独勾选）。</summary>
+    public static string LazerImportPath => Path.Combine(DataRoot, "LazerImport");
+
     /// <summary>HUD 图片资源目录：文本/图片 HUD 组件用的图片、动图放这里。</summary>
     public static string PicturePath => Path.Combine(HudAssetsPath, "picture");
 
@@ -32,6 +35,7 @@ public static class AppPaths
         bool ok = true;
         ok &= EnsureDirectory(ChartLibrary.MapsetPath);
         ok &= EnsureDirectory(SkinLibrary.SkinPath);
+        ok &= EnsureDirectory(LazerImportPath);
         ok &= EnsureDirectory(HudAssetsPath);
         ok &= EnsureDirectory(PicturePath);
         return ok;

@@ -52,19 +52,28 @@ public static class ChartLibrary
         string root = MapsetPath;
         Directory.CreateDirectory(root);
 
-        foreach (var folder in Directory.GetDirectories(root))
+        // 默认谱面目录也要尊重勾选：取消勾选后暂时从曲库组合里移除
+        if (SongFolders.MapsetEnabled)
         {
-            var song = LoadSong(folder);
-            if (song != null && song.Charts.Count > 0) songs.Add(song);
+            foreach (var folder in Directory.GetDirectories(root))
+            {
+                var song = LoadSong(folder);
+                if (song != null && song.Charts.Count > 0)
+                {
+                    song.SourceRoot = root;
+                    songs.Add(song);
+                }
+            }
         }
 
         // 外部注册的谱面文件夹（beatoraja/Rizu 风格的歌曲文件夹系统）
         foreach (var reg in SongFolders.All)
         {
+            if (!reg.Enabled) continue;
             if (!SongFolders.IsSupported(reg.Type)) continue;
             if (!Directory.Exists(reg.Path)) continue;
 
-            ScanExternal(songs, reg.Path, reg.Type);
+            ScanExternal(songs, reg.Path, reg.Type, reg.DisplayName);
         }
 
         DisambiguateNames(songs);
@@ -77,9 +86,10 @@ public static class ChartLibrary
     /// 扫描外部注册的文件夹。
     /// osu 类型：既支持「Songs/xxx/yyy.osu」的Songs 结构，也支持直接的子文件夹结构。
     /// </summary>
-    private static void ScanExternal(List<SongSet> songs, string root, SongFolderType type)
+    private static void ScanExternal(List<SongSet> songs, string root, SongFolderType type, string sourceName)
     {
         var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string source = string.IsNullOrWhiteSpace(sourceName) ? root : sourceName;
 
         try
         {
@@ -94,8 +104,8 @@ public static class ChartLibrary
                     var song = LoadSong(folder);
                     if (song != null && song.Charts.Count > 0)
                     {
-                        // 分组用：标记来源根目录
-                        song.SourceRoot = root;
+                        // 分组用：标记来源根目录（优先用注册时给的易读名称）
+                        song.SourceRoot = source;
                         songs.Add(song);
                     }
                     continue;
@@ -108,7 +118,7 @@ public static class ChartLibrary
                     var song = LoadSong(sub);
                     if (song != null && song.Charts.Count > 0)
                     {
-                        song.SourceRoot = root;
+                        song.SourceRoot = source;
                         songs.Add(song);
                     }
                 }
@@ -118,7 +128,11 @@ public static class ChartLibrary
             if (Directory.GetFiles(root, "*.osu", SearchOption.TopDirectoryOnly).Length > 0)
             {
                 var song = LoadSong(root);
-                if (song != null && song.Charts.Count > 0) songs.Add(song);
+                if (song != null && song.Charts.Count > 0)
+                {
+                    song.SourceRoot = source;
+                    songs.Add(song);
+                }
             }
         }
         catch (Exception e)
@@ -185,10 +199,9 @@ public static class ChartLibrary
         if (song.BackgroundPath.Length == 0)
             song.BackgroundPath = FindFirstImage(folder);
 
-        // 元数据：最近游玩 / 导入时间 / 来源根目录 / 音频时长
+        // 元数据：最近游玩 / 导入时间 / 音频时长（来源根目录由扫描入口按注册项填入）
         song.LastPlayedUtc = LibraryMeta.GetLastPlayed(folder);
         song.AddedUtc = LibraryMeta.GetAdded(folder);
-        song.SourceRoot = AppPaths.DataRoot;
 
         // 音频时长：只读第一首的音频（同一首歌的难度共用音频）
         if (song.Charts.Count > 0 && song.Charts[0].AudioLength <= 0)

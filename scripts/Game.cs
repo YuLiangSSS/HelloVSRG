@@ -45,6 +45,8 @@ public sealed partial class Game : Control
 
         // 先确保数据目录存在，再读设置、建主题
         AppPaths.EnsureDataDirectories();
+        // 歌曲文件夹注册表要在任何一次 ChartLibrary.Scan() 之前载入（启动音乐就会扫曲库）
+        SongFolders.Load();
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();

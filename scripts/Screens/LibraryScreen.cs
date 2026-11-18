@@ -28,10 +28,14 @@ public sealed partial class LibraryScreen : Screen
     private Label? _realmTip;
     private List<string> _pendingRealms = new();
 
-    private ItemList _folderList = null!;
-    private Button _removeFolderButton = null!;
+    private VBoxContainer _folderRows = null!;
     private readonly List<string> _lines = new();
     private bool _busy;
+
+    // 后台 lazer 任务观察状态
+    private int _jobVersionSeen = -1;
+    private int _jobRunSeen = -1;
+    private int _jobLogCount;
 
     protected override void Build()
     {
@@ -113,31 +117,38 @@ public sealed partial class LibraryScreen : Screen
         folderNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(folderNote);
 
-        _folderList = new ItemList
+        var folderPanel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(0, 108),
+            CustomMinimumSize = new Vector2(0, 128),
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            AutoHeight = false,
         };
-        _folderList.ItemSelected += _ => RefreshRemoveButton();
-        var folderWrap = ListFactory.Wrap(_folderList, 10);
-        folderWrap.SizeFlagsVertical = SizeFlags.ExpandFill;
-        column.AddChild(folderWrap);
+        folderPanel.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color("10141b"), new Color(1, 1, 1, 0.07f), 1, 10, 0, 0));
+        column.AddChild(folderPanel);
 
-        var removeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
-        removeRow.AddThemeConstantOverride("separation", 10);
-        column.AddChild(removeRow);
+        var folderMargin = new MarginContainer();
+        folderMargin.AddThemeConstantOverride("margin_left", 10);
+        folderMargin.AddThemeConstantOverride("margin_right", 10);
+        folderMargin.AddThemeConstantOverride("margin_top", 8);
+        folderMargin.AddThemeConstantOverride("margin_bottom", 8);
+        folderPanel.AddChild(folderMargin);
 
-        _removeFolderButton = Ui.MakeButton(Ui.T("folders.remove"), OnRemoveFolderPressed, 14);
-        _removeFolderButton.CustomMinimumSize = new Vector2(0, 36);
-        _removeFolderButton.Disabled = true;
-        removeRow.AddChild(_removeFolderButton);
+        var folderScroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        folderMargin.AddChild(folderScroll);
+
+        _folderRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _folderRows.AddThemeConstantOverride("separation", 4);
+        folderScroll.AddChild(_folderRows);
 
         var folderHint = Ui.MakeLabel(Ui.T("folders.unsupportedNote"), 13, TextDim);
         folderHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         folderHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        folderHint.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        removeRow.AddChild(folderHint);
+        column.AddChild(folderHint);
 
         // 类型选择弹窗（新建用）
         _addDialog = MakeTypeDialog();
@@ -224,7 +235,7 @@ public sealed partial class LibraryScreen : Screen
         {
             int idx = _realmOption?.Selected ?? -1;
             if (idx >= 0 && idx < _pendingRealms.Count)
-                _ = RunLazerImportAsync(_pendingRealms[idx]);
+                StartLazerImport(_pendingRealms[idx]);
         };
 
         return dialog;
@@ -233,12 +244,23 @@ public sealed partial class LibraryScreen : Screen
     private void OnImportLazerPressed()
     {
         if (_busy) return;
+        if (LazerImportJob.IsRunning)
+        {
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+            return;
+        }
         _lazerFolderPicker?.PopupCentered(new Vector2I(1100, 700));
     }
 
     private void OnLazerFolderSelected(string path)
     {
         if (_busy) return;
+        if (LazerImportJob.IsRunning)
+        {
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+            return;
+        }
+
         var realms = LazerImporter.FindRealms(path);
         if (realms.Count == 0)
         {
@@ -248,7 +270,7 @@ public sealed partial class LibraryScreen : Screen
 
         if (realms.Count == 1)
         {
-            _ = RunLazerImportAsync(realms[0]);
+            StartLazerImport(realms[0]);
             return;
         }
 
@@ -269,53 +291,70 @@ public sealed partial class LibraryScreen : Screen
         _realmDialog?.PopupCentered();
     }
 
-    private async System.Threading.Tasks.Task RunLazerImportAsync(string realmPath)
+    /// <summary>启动常驻后台任务；页面关掉也不会中断。</summary>
+    private void StartLazerImport(string realmPath)
     {
-        if (_busy) return;
-        _busy = true;
-        _pickButton.Disabled = true;
-        _lazerButton.Disabled = true;
-        _backButton.Disabled = true;
-        _progress.Value = 0;
-        _log.Text = "";
-
-        string name = Path.GetFileName(realmPath);
-        AppendLog($"== lazer: {name}");
-        _status.Text = Ui.T("library.progress", 1, 1, name);
-
-        var summary = await LazerImporter.ImportAsync(realmPath, (ratio, detail) =>
+        if (LazerImportJob.IsRunning)
         {
-            CallDeferred(nameof(ApplyImportProgress), ratio, detail ?? "");
-        });
-
-        foreach (var line in summary.ToMessage().Split('\n')) AppendLog(line);
-
-        if (summary.Songs > 0)
-            Game.Instance?.Notify(Ui.T("notify.songImported", summary.Songs, summary.Charts), "success");
-        else
-            Game.Instance?.Notify(Ui.T("notify.songFailed", name), "error");
-
-        _busy = false;
-        _pickButton.Disabled = false;
-        _lazerButton.Disabled = false;
-        _backButton.Disabled = false;
-
-        _status.Text = summary.Errors.Count > 0
-            ? Ui.T("library.doneWithErrors", summary.Songs, summary.Charts, summary.Errors.Count)
-            : Ui.T("library.done", summary.Songs, summary.Charts);
-
-        if (summary.Songs > 0)
-        {
-            ChartLibrary.InvalidateCache();
-            AppendLog(Ui.T("library.goSelect"));
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+            return;
         }
+
+        if (!LazerImportJob.Start(realmPath))
+        {
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+            return;
+        }
+
+        _lines.Clear();
+        _log.Text = "";
+        _progress.Value = 0;
+        _jobVersionSeen = -1;
+        _jobRunSeen = -1;
+        _jobLogCount = 0;
+        SyncLazerJob();
     }
 
-    /// <summary>后台导入线程通过 CallDeferred 回到主线程更新进度。</summary>
-    public void ApplyImportProgress(double ratio, string detail)
+    /// <summary>把后台任务的状态同步到当前页面（离开期间完成的也会补上日志）。</summary>
+    private void SyncLazerJob()
     {
-        if (ratio >= 0.0) _progress.Value = ratio;
-        if (!string.IsNullOrEmpty(detail)) _status.Text = detail;
+        int version = LazerImportJob.Version;
+        if (version == _jobVersionSeen) return;
+
+        var state = LazerImportJob.Snapshot();
+        if (state.RunId != _jobRunSeen)
+        {
+            _jobRunSeen = state.RunId;
+            _jobLogCount = 0;
+        }
+        if (_jobLogCount > state.Lines.Length) _jobLogCount = 0;
+
+        for (int i = _jobLogCount; i < state.Lines.Length; i++)
+            AppendLog(state.Lines[i]);
+        _jobLogCount = state.Lines.Length;
+
+        if (state.Running)
+        {
+            _progress.Value = state.Progress;
+            if (!string.IsNullOrWhiteSpace(state.Status)) _status.Text = state.Status;
+        }
+        else if (state.Summary != null)
+        {
+            var summary = state.Summary;
+            _progress.Value = 1;
+            _status.Text = summary.Errors.Count > 0
+                ? Ui.T("library.doneWithErrors", summary.Songs, summary.Charts, summary.Errors.Count)
+                : Ui.T("library.done", summary.Songs, summary.Charts);
+            // 读取完成后目标目录已注册，刷新歌曲文件夹列表
+            RefreshFolderList();
+        }
+        else if (!string.IsNullOrWhiteSpace(state.Status))
+        {
+            _status.Text = state.Status;
+        }
+
+        _jobVersionSeen = version;
+        UpdateActionButtons();
     }
 
     public override void _Ready()
@@ -324,6 +363,13 @@ public sealed partial class LibraryScreen : Screen
         GetWindow().FilesDropped += OnFilesDropped;
         SongFolders.Load();
         RefreshFolderList();
+        SyncLazerJob();
+    }
+
+    public override void _Process(double delta)
+    {
+        base._Process(delta);
+        SyncLazerJob();
     }
 
     public override void _ExitTree()
@@ -370,10 +416,10 @@ public sealed partial class LibraryScreen : Screen
         }
 
         _busy = true;
-        _pickButton.Disabled = true;
-        _backButton.Disabled = true;
+        UpdateActionButtons();
         _progress.Value = 0;
         _log.Text = "";
+        _lines.Clear();
 
         int songs = 0;
         int charts = 0;
@@ -425,8 +471,7 @@ public sealed partial class LibraryScreen : Screen
         }
 
         _busy = false;
-        _pickButton.Disabled = false;
-        _backButton.Disabled = false;
+        UpdateActionButtons();
 
         _status.Text = errors.Count > 0
             ? Ui.T("library.doneWithErrors", songs, charts, errors.Count)
@@ -535,42 +580,131 @@ public sealed partial class LibraryScreen : Screen
         _addDialog.PopupCentered();
     }
 
-    private void OnRemoveFolderPressed()
+    private void OnFolderToggled(SongFolder folder, bool enabled)
     {
-        var selected = _folderList.GetSelectedItems();
-        if (selected.Length == 0) return;
-        int index = selected[0];
-        if (index < 0 || index >= SongFolders.All.Count) return;
+        if (!SongFolders.SetEnabled(folder, enabled)) return;
 
-        var folder = SongFolders.All[index];
-        if (SongFolders.Remove(folder))
-        {
-            RefreshFolderList();
-            TriggerRescan();
-            Game.Instance?.Notify(Ui.T("folders.removed", System.IO.Path.GetFileName(folder.Path)), "success");
-        }
+        ChartLibrary.InvalidateCache();
+        TriggerRescan();
+        RefreshFolderList();
+    }
+
+    private void OnRemoveFolder(SongFolder folder)
+    {
+        if (folder.IsDefault) return;
+        if (!SongFolders.Remove(folder)) return;
+
+        RefreshFolderList();
+        TriggerRescan();
+        Game.Instance?.Notify(Ui.T("folders.removed", System.IO.Path.GetFileName(folder.Path)), "success");
     }
 
     private void RefreshFolderList()
     {
-        if (_folderList == null) return;
-        _folderList.Clear();
+        if (_folderRows == null) return;
 
-        foreach (var f in SongFolders.All)
+        foreach (var child in _folderRows.GetChildren())
         {
-            string status = SongFolders.IsSupported(f.Type)
-                ? (Directory.Exists(f.Path) ? "" : Ui.T("folders.missing"))
-                : Ui.T("folders.unimplementedSuffix");
-            string line = $"[{f.TypeLabel}] {f.Path}" + (status.Length > 0 ? $"  ({status})" : "");
-            _folderList.AddItem(line);
+            _folderRows.RemoveChild(child);
+            child.QueueFree();
         }
 
-        RefreshRemoveButton();
+        foreach (var folder in SongFolders.Entries)
+            _folderRows.AddChild(MakeFolderRow(folder));
     }
 
-    private void RefreshRemoveButton()
+    /// <summary>一行歌曲文件夹：勾选开关 + 类型 + 名称/路径 + 移除（默认目录没有移除按钮）。</summary>
+    private Control MakeFolderRow(SongFolder folder)
     {
-        _removeFolderButton.Disabled = _folderList.GetSelectedItems().Length == 0;
+        bool missing = SongFolders.IsSupported(folder.Type) && !Directory.Exists(folder.Path);
+        bool unsupported = !SongFolders.IsSupported(folder.Type);
+
+        var row = new PanelContainer { CustomMinimumSize = new Vector2(0, 48) };
+        row.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color(1, 1, 1, folder.Enabled ? 0.035f : 0.012f),
+                new Color(0, 0, 0, 0), 0, 8, 10, 4));
+
+        var box = new HBoxContainer();
+        box.AddThemeConstantOverride("separation", 10);
+        row.AddChild(box);
+
+        var check = new CheckBox
+        {
+            ButtonPressed = folder.Enabled,
+            Text = "",
+            CustomMinimumSize = new Vector2(26, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            TooltipText = Ui.T("folders.checkHint"),
+        };
+        check.Toggled += pressed => OnFolderToggled(folder, pressed);
+        box.AddChild(check);
+
+        var typeChip = Ui.MakeChip(folder.TypeLabel, folder.Enabled ? Accent : TextDim, 12);
+        typeChip.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        box.AddChild(typeChip);
+
+        var textBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        textBox.AddThemeConstantOverride("separation", 1);
+        textBox.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        box.AddChild(textBox);
+
+        string title = folder.IsDefault
+            ? Ui.T("folders.defaultTitle")
+            : string.IsNullOrWhiteSpace(folder.Name) ? folder.Path : folder.Name;
+
+        var titleLabel = Ui.MakeLabel(title, 15, folder.Enabled ? TextColor : TextDim);
+        titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        textBox.AddChild(titleLabel);
+
+        string subtitle = folder.IsDefault || !string.IsNullOrWhiteSpace(folder.Name) ? folder.Path : "";
+        if (subtitle.Length > 0)
+        {
+            var pathLabel = Ui.MakeLabel(subtitle, 12, TextDim);
+            pathLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            pathLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            textBox.AddChild(pathLabel);
+        }
+
+        if (missing || unsupported)
+        {
+            var status = Ui.MakeChip(unsupported ? Ui.T("folders.unimplementedSuffix").Trim()
+                : Ui.T("folders.missing"), Ui.Danger, 11);
+            status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            box.AddChild(status);
+        }
+
+        if (folder.IsDefault)
+        {
+            var badge = Ui.MakeChip(Ui.T("folders.defaultBadge"), Ui.AccentDim, 11);
+            badge.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            box.AddChild(badge);
+        }
+        else
+        {
+            var remove = new Button
+            {
+                Text = Ui.T("folders.removeOne"),
+                Flat = true,
+                CustomMinimumSize = new Vector2(64, 30),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            };
+            remove.AddThemeFontSizeOverride("font_size", 13);
+            remove.AddThemeColorOverride("font_color", TextDim);
+            remove.AddThemeColorOverride("font_hover_color", Ui.Danger);
+            remove.Pressed += () => OnRemoveFolder(folder);
+            box.AddChild(remove);
+        }
+
+        return row;
+    }
+
+    private void UpdateActionButtons()
+    {
+        if (_pickButton == null || _lazerButton == null || _backButton == null) return;
+        _pickButton.Disabled = _busy;
+        _backButton.Disabled = _busy;
+        _lazerButton.Disabled = _busy || LazerImportJob.IsRunning;
     }
 
     /// <summary>重新扫描并更新状态行。</summary>
