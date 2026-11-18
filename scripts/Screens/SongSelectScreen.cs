@@ -41,6 +41,10 @@ public sealed partial class SongSelectScreen : Screen
     private Control _jacketHolder = null!;
     private Control _chartSection = null!;
     private PanelContainer _chartPanel = null!;
+    private PanelContainer _vizPanel = null!;
+    private KpsGraph _kpsGraph = null!;
+    private RiceNoodleBar _riceNoodle = null!;
+    private Label _rnValue = null!;
     private PanelContainer _judgePanel = null!;
     private OptionButton _judgePicker = null!;
     private VBoxContainer _judgePreview = null!;
@@ -426,9 +430,37 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 60),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); };
+        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
+
+        // 谱面概览：KPS 密度折线 + 米/面 比例胶囊
+        _vizPanel = Ui.MakePanel(null, 14);
+        _vizPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        info.AddChild(_vizPanel);
+
+        var vizBox = new VBoxContainer();
+        vizBox.AddThemeConstantOverride("separation", 4);
+        _vizPanel.AddChild(vizBox);
+
+        var vizHead = new HBoxContainer();
+        vizHead.AddThemeConstantOverride("separation", 8);
+        vizBox.AddChild(vizHead);
+        vizHead.AddChild(Ui.MakeLabel(Ui.T("viz.title"), 15, Accent));
+
+        var rnLabel = Ui.MakeLabel(Ui.T("viz.riceNoodle"), 13, TextDim);
+        rnLabel.VerticalAlignment = VerticalAlignment.Center;
+        vizHead.AddChild(rnLabel);
+
+        _riceNoodle = new RiceNoodleBar { CustomMinimumSize = new Vector2(180, 16), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        vizHead.AddChild(_riceNoodle);
+
+        _rnValue = Ui.MakeLabel("", 13, TextDim);
+        _rnValue.VerticalAlignment = VerticalAlignment.Center;
+        vizHead.AddChild(_rnValue);
+
+        _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        vizBox.AddChild(_kpsGraph);
 
         // 预览进度条：显示并控制歌曲预览的播放进度
         var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
@@ -1310,6 +1342,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_statsRow != null) _statsRow.Visible = false;
         _chartSection.Visible = false;
         _chartPanel.Visible = false;
+        if (_vizPanel != null) _vizPanel.Visible = false;
         _playButton.Disabled = true;
     }
 
@@ -1696,6 +1729,7 @@ public sealed partial class SongSelectScreen : Screen
         RefreshBestScore();
         RefreshRatingLabel();
         RefreshChartStats();
+        RefreshViz();
         RefreshStartButton();
         RefreshChartPanel();
         RefreshModsPanel();
@@ -2276,6 +2310,32 @@ public sealed partial class SongSelectScreen : Screen
         return selected.Length > 0 ? selected[0] : 0;
     }
 
+    /// <summary>刷新谱面概览：KPS 密度折线与米/面比例。</summary>
+    private void RefreshViz()
+    {
+        if (_vizPanel == null) return;
+
+        if (_song == null || _song.Charts.Count == 0)
+        {
+            _vizPanel.Visible = false;
+            return;
+        }
+
+        _vizPanel.Visible = true;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        var chart = _song.Charts[index];
+
+        var (kps, len) = ChartDensity.Kps(chart, _mods);
+        _kpsGraph.SetData(kps, len);
+
+        var (rice, noodle, keys) = ChartDensity.RiceNoodle(chart, _mods);
+        _riceNoodle.SetData(rice, noodle, keys);
+        int tr = 0, tn = 0;
+        foreach (var v in rice) tr += v;
+        foreach (var v in noodle) tn += v;
+        _rnValue.Text = Ui.T("viz.rnValue", tr, tn);
+    }
+
     private void StartSelected()
     {
         if (_song == null || _song.Charts.Count == 0) return;
@@ -2350,6 +2410,7 @@ public sealed partial class SongSelectScreen : Screen
                 _starDirty = false;
                 if (_song != null) RefreshChartListScores();
                 RefreshRatingLabel();
+                RefreshViz();
                 StartStarPrefill();
             }
         }

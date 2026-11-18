@@ -1267,6 +1267,15 @@ public static class Loc
         ["settings.analysisNote"] = ("分析页展示 RC / LN 两套 6 轴技巧雷达与综合评分（本地启发式）。",
             "The analysis page shows RC/LN 6-axis skill radars and an overall rating (local heuristic)."),
         ["settings.radarMax"] = ("雷达数值上限", "Radar max value"),
+
+        // ===== 谱面概览（KPS / 米面比例） =====
+        ["viz.title"] = ("谱面概览", "Overview"),
+        ["viz.riceNoodle"] = ("米/面", "Rice/LN"),
+        ["viz.rnValue"] = ("米 {0} · 面 {1}", "Rice {0} · LN {1}"),
+        ["viz.noData"] = ("无密度数据", "No density data"),
+        ["viz.kpsTip"] = ("峰值 {0} KPS", "peak {0} KPS"),
+        ["viz.laneHeader"] = ("单轨   米 / 面", "Lane   Rice / LN"),
+        ["viz.laneCount"] = ("N{0}   米 {1}   面 {2}", "N{0}   Rice {1}   LN {2}"),
     };
 
     public static void SetLanguage(string locale)
