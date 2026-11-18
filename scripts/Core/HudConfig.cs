@@ -104,6 +104,9 @@ public sealed class HudConfig
     public int FastSlowLower { get; set; } = 1;
     public int FastSlowUpper { get; set; } = 18;
 
+    /// <summary>最低显示的判定档（judge 索引，0=最好；默认 8 表示全部都显示）。</summary>
+    public int FastSlowMinJudge { get; set; } = 8;
+
     /// <summary>字体：0=默认 1=Inter。</summary>
     public int FastSlowFont { get; set; } = 0;
 

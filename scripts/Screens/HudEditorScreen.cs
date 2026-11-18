@@ -400,6 +400,8 @@ public sealed partial class HudEditorScreen : Screen
                     v => { _config.FastSlowFastTextLn = v; Apply(); }));
                 _propBox.AddChild(TextRow(Ui.T("hud.fastSlowSlowTextLn"), _config.FastSlowSlowTextLn,
                     v => { _config.FastSlowSlowTextLn = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.fastSlowMinJudge"), 0, 8,
+                    _config.FastSlowMinJudge, v => { _config.FastSlowMinJudge = (int)v; Apply(); }));
                 _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowTest"), _config.FastSlowTest,
                     v => { _config.FastSlowTest = v; Apply(); }));
                 _propBox.AddChild(TextRow(Ui.T("hud.fastSlowTestText"), _config.FastSlowTestText,

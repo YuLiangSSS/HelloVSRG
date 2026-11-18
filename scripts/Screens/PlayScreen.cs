@@ -2123,11 +2123,11 @@ public sealed partial class PlayScreen : Screen
             _hud?.Push(off, judge);
             RecordHitError(off, judge);
             if (source != null)
-                _fastSlow?.Report(off < 0, off, source.Data.Column, _keyCount, source.Hit, source.Data.IsHold);
+                _fastSlow?.Report(off < 0, off, source.Data.Column, _keyCount, source.Hit, judge, source.Data.IsHold);
         }
         else if (_fastSlow != null && _hudConfig.FastSlowShowMiss)
         {
-            _fastSlow.Report(false, 0, source?.Data.Column ?? -1, _keyCount, false, source?.Data.IsHold ?? false);
+            _fastSlow.Report(false, 0, source?.Data.Column ?? -1, _keyCount, false, judge, source?.Data.IsHold ?? false);
         }
 
         if (verdict != null) _verdicts.Add(verdict);

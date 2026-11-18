@@ -445,6 +445,7 @@ public static class Loc
         ["hud.fastSlowFastTextLn"] = ("快文本 (长条)", "Fast text (LN)"),
         ["hud.fastSlowSlowTextLn"] = ("慢文本 (长条)", "Slow text (LN)"),
         ["hud.fastSlowTest"] = ("测试预览", "Test preview"),
+        ["hud.fastSlowMinJudge"] = ("最低判定档(0最好/8全部)", "Min judgement (0 best / 8 all)"),
         ["hud.fastSlowTestText"] = ("测试文本", "Test text"),
         ["hud.colorStyle.single"] = ("单色", "Single"),
         ["hud.colorStyle.horizontal"] = ("水平渐变", "Horizontal"),

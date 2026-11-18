@@ -60,6 +60,7 @@ void fragment() {
     private int _columnMode;
     private int _lower = 1;
     private int _upper = 18;
+    private int _minJudge = 8;
     private int _fontChoice;
     private int _keys = 4;
 
@@ -119,6 +120,7 @@ void fragment() {
         _columnMode = Mathf.Clamp(cfg.FastSlowColumnMode, 0, 3);
         _lower = cfg.FastSlowLower;
         _upper = cfg.FastSlowUpper;
+        _minJudge = cfg.FastSlowMinJudge;
         _fontChoice = cfg.FastSlowFont;
         _keys = Math.Max(1, keys);
         Visible = _show;
@@ -236,11 +238,12 @@ void fragment() {
         }
     }
 
-    /// <summary>报告一次判定。early=偏早；column0 为 0 基列号（-1 未知）；hit=false 表示未击打；isLn=长条尾部。</summary>
-    public void Report(bool early, double offset, int column0, int keys, bool hit, bool isLn = false)
+    /// <summary>报告一次判定。early=偏早；column0 为 0 基列号（-1 未知）；hit=false 表示未击打；judge=判定档索引(0最好)；isLn=长条尾部。</summary>
+    public void Report(bool early, double offset, int column0, int keys, bool hit, int judge, bool isLn = false)
     {
         if (!_show) return;
         if (!hit && !_showMiss) return;
+        if (judge > _minJudge) return; // 仅显示达到阈值档位的判定（8=全部）
         if (column0 >= 0 && !ColumnAllowed(column0 + 1, Math.Max(1, keys))) return;
         if (!hit) early = false; // 未击打统一按偏晚
 
