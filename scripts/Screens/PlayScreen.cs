@@ -268,6 +268,20 @@ public sealed partial class PlayScreen : Screen
     private float _vibIntensity;          // 平滑后的震动强度 0..1
     private float _vibPhase;
 
+    // ---------- 变色 Mod ----------
+    private bool _cfxEnabled;
+    private bool _cfxRainbow;
+    private bool _cfxScreen;              // true = 整屏；false = 只 note / 长条
+    private Color _cfxColorA = new("ff5fa2");
+    private Color _cfxColorB = new("4fd6ff");
+    private double _cfxFade = 0.9;
+    private double _cfxHold = 1.1;
+    private double _cfxSpeed = 0.25;
+    private double _cfxSat = 0.85;
+    private double _cfxVal = 1.0;
+    private float _cfxScreenAlpha = 0.22f;
+    private ColorRect? _cfxOverlay;
+
     // ---------- 斜轨 / KPS ----------
     private float _slantSlope;            // 斜轨错切斜率（0 = 不倾斜）
     private KpsOverlay? _kps;
@@ -672,6 +686,37 @@ public sealed partial class PlayScreen : Screen
             _uwAll = _mods.GetText("underwater", "scope", "all")
                 .Equals("all", StringComparison.OrdinalIgnoreCase);
             if (!_uwAll) CreateUnderwater();
+        }
+
+        // 变色 Mod：读取参数；整屏模式建立一个全屏染色层（放在独立 CanvasLayer，盖住 HUD）
+        if (_mods.IsActive("colorfx"))
+        {
+            _cfxEnabled = true;
+            _cfxRainbow = _mods.GetText("colorfx", "mode", "gradient")
+                .Equals("rainbow", StringComparison.OrdinalIgnoreCase);
+            _cfxScreen = _mods.GetText("colorfx", "scope", "notes")
+                .Equals("screen", StringComparison.OrdinalIgnoreCase);
+            _cfxColorA = ParseModColor(_mods.GetText("colorfx", "colorA", "#ff5fa2"));
+            _cfxColorB = ParseModColor(_mods.GetText("colorfx", "colorB", "#4fd6ff"));
+            _cfxFade = Math.Max(0, _mods.GetFloat("colorfx", "fade", 0.9));
+            _cfxHold = Math.Max(0, _mods.GetFloat("colorfx", "hold", 1.1));
+            _cfxSpeed = _mods.GetFloat("colorfx", "speed", 0.25);
+            _cfxSat = Math.Clamp(_mods.GetInt("colorfx", "saturation", 85) / 100.0, 0, 1);
+            _cfxVal = Math.Clamp(_mods.GetInt("colorfx", "value", 100) / 100.0, 0, 1);
+            _cfxScreenAlpha = Mathf.Clamp(_mods.GetInt("colorfx", "screenAlpha", 22) / 100f, 0f, 1f);
+
+            if (_cfxScreen)
+            {
+                var cfxLayer = new CanvasLayer { Layer = 5 };
+                AddChild(cfxLayer);
+                _cfxOverlay = new ColorRect
+                {
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    Color = new Color(1, 1, 1, 0),
+                };
+                Ui.Fill(_cfxOverlay);
+                cfxLayer.AddChild(_cfxOverlay);
+            }
         }
 
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
@@ -1292,6 +1337,8 @@ public sealed partial class PlayScreen : Screen
     public override void _Process(double delta)
     {
         if (_paused) return;
+
+        UpdateColorFx();
 
         if (_autoplay != null)
         {
@@ -2289,6 +2336,25 @@ public sealed partial class PlayScreen : Screen
         catch { return new Color(1f, 0.85f, 0.66f); }
     }
 
+    /// <summary>变色 Mod 是否正在给「音符/长条」上色（scope = notes）。</summary>
+    public bool ColorFxNotesActive => _cfxEnabled && !_cfxScreen;
+
+    /// <summary>变色 Mod 当前应使用的颜色（按歌曲时间计算）。</summary>
+    public Color ColorFxColor()
+    {
+        double t = _songTime / 1000.0;
+        return ColorFx.Compute(t, _cfxRainbow, _cfxColorA, _cfxColorB,
+            _cfxFade, _cfxHold, _cfxSpeed, _cfxSat, _cfxVal);
+    }
+
+    /// <summary>每帧刷新整屏染色层的颜色（仅 scope = screen 时）。</summary>
+    private void UpdateColorFx()
+    {
+        if (_cfxOverlay == null) return;
+        var c = ColorFxColor();
+        _cfxOverlay.Color = new Color(c.R, c.G, c.B, _cfxScreenAlpha);
+    }
+
     /// <summary>按当前连击推进热浪覆盖高度（连击 / 满屏连击；满屏连击 = 0 时恒为整屏）。</summary>
     private void UpdateHeatWave(double delta)
     {
@@ -3022,6 +3088,7 @@ public sealed partial class PlayScreen : Screen
         _heatWave?.Freeze();
         ResetShake();
         _weatherAudio?.SetPaused(true);
+        if (_cfxOverlay != null) _cfxOverlay.Visible = false; // 整屏染色别盖住暂停菜单
         RefreshPauseInfo();
     }
 
@@ -3031,6 +3098,7 @@ public sealed partial class PlayScreen : Screen
         _pauseLayer.Visible = false;
         _weatherAudio?.SetPaused(false);
         if (_audio.Stream != null && _started) _audio.StreamPaused = false;
+        if (_cfxOverlay != null) _cfxOverlay.Visible = true;
     }
 
     /// <summary>练习循环：回到段落起点并清空本段成绩状态。</summary>
@@ -3828,15 +3896,22 @@ public sealed partial class PlayScreen : Screen
         /// <summary>闪电白闪时音符是否画成纯黑（高对比便于读谱）。</summary>
         private bool NoteBlack => _game.NoteFlashBlackActive;
 
-        /// <summary>音符填充色：平时是列色，白闪时可切换成纯黑。</summary>
+        /// <summary>音符基础颜色：变色 Mod（仅 note 范围）启用时用当前变色，否则用列色。</summary>
+        private Color BaseNoteColor(int column)
+            => _game.ColorFxNotesActive ? _game.ColorFxColor() : ColumnColor(column);
+
+        /// <summary>音符填充色：平时是列色/变色，白闪时可切换成纯黑。</summary>
         private Color NoteColor(int column, float alpha)
             => NoteBlack ? new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f))
-                         : ColumnColor(column) with { A = Mathf.Clamp(alpha, 0f, 1f) };
+                         : BaseNoteColor(column) with { A = Mathf.Clamp(alpha, 0f, 1f) };
 
-        /// <summary>皮肤音符贴图的调制色：平时白色（原色），白闪时黑色（剪影）。</summary>
+        /// <summary>皮肤音符贴图的调制色：平时白色（原色）/变色，白闪时黑色（剪影）。</summary>
         private Color NoteTint(float alpha)
-            => NoteBlack ? new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f))
-                         : new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+        {
+            if (NoteBlack) return new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f));
+            var tint = _game.ColorFxNotesActive ? _game.ColorFxColor() : Colors.White;
+            return tint with { A = Mathf.Clamp(alpha, 0f, 1f) };
+        }
 
         /// <summary>内置音符样式（无皮肤时）：实心块 + 顶部高光。</summary>
         private void DrawFallbackNote(int column, float x, float w, float y, float alpha = 1f)
@@ -3847,7 +3922,7 @@ public sealed partial class PlayScreen : Screen
             if (!NoteBlack)
             {
                 DrawRect(new Rect2(x, y - 8, w, 3), new Color(1, 1, 1, 0.5f * alpha));
-                DrawRect(new Rect2(x, y + 5, w, 3), ColumnColor(column) with { A = 0.55f * alpha });
+                DrawRect(new Rect2(x, y + 5, w, 3), BaseNoteColor(column) with { A = 0.55f * alpha });
             }
         }
 

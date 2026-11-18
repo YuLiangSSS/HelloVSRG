@@ -324,12 +324,12 @@ public sealed partial class Game : Control
         Swap(play);
     }
 
-    /// <summary>打开独立结算页面。</summary>
-    public void ShowResult(ChartInfo chart, ScoreRecord record, ScoreRecord? previousBest, bool isNewBest)
+    /// <summary>打开独立结算页面。onBack 指定返回目标（为空则回选歌）。</summary>
+    public void ShowResult(ChartInfo chart, ScoreRecord record, ScoreRecord? previousBest, bool isNewBest, Action? onBack = null)
     {
-        var screen = new ResultScreen();
+        var screen = new ResultScreen { OnBack = onBack };
         screen.Setup(chart, record, previousBest, isNewBest);
-        // 结算页「返回」回到选歌
+        // 结算页「返回」回到打开前的界面（默认选歌）
         Swap(screen);
     }
 

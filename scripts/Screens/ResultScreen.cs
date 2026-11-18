@@ -27,6 +27,9 @@ public sealed partial class ResultScreen : Screen
     private ScoreRecord? _previousBest;
     private bool _isNewBest;
 
+    /// <summary>「返回」时要回哪个界面（为空则回选歌）。从统计页/历史成绩打开时可指定。</summary>
+    public Action? OnBack;
+
     /// <summary>本局实际使用的判定集（存档里的原始判定）。</summary>
     private JudgeSet _playedSet = JudgeDefaults.OsuMania(8);
 
@@ -356,7 +359,7 @@ public sealed partial class ResultScreen : Screen
         retry.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(retry);
 
-        var back = Ui.MakeButton(Ui.T("result.back"), () => Game.Instance?.ShowSongSelect());
+        var back = Ui.MakeButton(Ui.T("result.back"), GoBackToOrigin);
         back.CustomMinimumSize = new Vector2(0, 50);
         back.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(back);
@@ -843,6 +846,13 @@ public sealed partial class ResultScreen : Screen
         return box;
     }
 
+    /// <summary>返回到打开结算页之前的界面：优先用 OnBack，否则回到选歌。</summary>
+    public void GoBackToOrigin()
+    {
+        if (OnBack != null) OnBack();
+        else Game.Instance?.ShowSongSelect();
+    }
+
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
@@ -853,7 +863,7 @@ public sealed partial class ResultScreen : Screen
         }
         else if (key.Keycode == Key.Escape)
         {
-            Game.Instance?.ShowSongSelect();
+            GoBackToOrigin();
             AcceptEvent();
         }
     }

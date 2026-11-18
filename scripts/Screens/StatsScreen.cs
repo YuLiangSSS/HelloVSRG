@@ -186,12 +186,30 @@ public sealed partial class StatsScreen : Screen
             foreach (var (at, chart, song, rec) in recent
                          .OrderByDescending(t => t.at).Take(60))
             {
-                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+                var chartRef = chart;
+                var recRef = rec;
+
+                // 整行可点击：点最近成绩 -> 打开该局结算（结算页里可看回放），返回回到统计页
+                var rowBtn = new Button
+                {
+                    Flat = true,
+                    CustomMinimumSize = new Vector2(0, 44),
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                    TooltipText = Ui.T("scores.openResult"),
+                };
+                rowBtn.Pressed += () => Game.Instance?.ShowResult(chartRef, recRef, null, false,
+                    () => Game.Instance?.ShowStats());
+
+                var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+                Ui.Fill(row);
                 row.AddThemeConstantOverride("separation", 16);
+                rowBtn.AddChild(row);
 
                 var when = Ui.MakeLabel(at.ToString("MM-dd HH:mm"), 14, TextDim);
                 when.CustomMinimumSize = new Vector2(110, 0);
                 when.VerticalAlignment = VerticalAlignment.Center;
+                when.MouseFilter = Control.MouseFilterEnum.Ignore;
                 row.AddChild(when);
 
                 var name = Ui.MakeLabel($"{song.DisplayName}", 16, Ui.Text);
@@ -199,9 +217,12 @@ public sealed partial class StatsScreen : Screen
                 name.CustomMinimumSize = new Vector2(0, 0);
                 name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
                 name.VerticalAlignment = VerticalAlignment.Center;
+                name.MouseFilter = Control.MouseFilterEnum.Ignore;
                 row.AddChild(name);
 
-                row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 13));
+                var diffChip = Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 13);
+                IgnoreMouseDeep(diffChip);
+                row.AddChild(diffChip);
 
                 var score = Ui.MakeLabel(Settings.ShowScore
                     ? $"{rec.Score:0000000}"
@@ -209,19 +230,19 @@ public sealed partial class StatsScreen : Screen
                 score.CustomMinimumSize = new Vector2(110, 0);
                 score.HorizontalAlignment = HorizontalAlignment.Right;
                 score.VerticalAlignment = VerticalAlignment.Center;
+                score.MouseFilter = Control.MouseFilterEnum.Ignore;
                 row.AddChild(score);
 
                 var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, TextDim);
                 acc.CustomMinimumSize = new Vector2(80, 0);
                 acc.HorizontalAlignment = HorizontalAlignment.Right;
                 acc.VerticalAlignment = VerticalAlignment.Center;
+                acc.MouseFilter = Control.MouseFilterEnum.Ignore;
                 row.AddChild(acc);
 
                 // 有回放时给一个观看按钮
                 if (rec.HasReplay)
                 {
-                    var chartRef = chart;
-                    var recRef = rec;
                     var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
                     {
                         var replay = ReplayStore.Load(recRef.ReplayId);
@@ -236,9 +257,16 @@ public sealed partial class StatsScreen : Screen
                     row.AddChild(watch);
                 }
 
-                rows.AddChild(row);
+                rows.AddChild(rowBtn);
             }
         }
+    }
+
+    /// <summary>把控件（含子节点）设为鼠标穿透，便于整行按钮接收点击。</summary>
+    private static void IgnoreMouseDeep(Node node)
+    {
+        if (node is Control c) c.MouseFilter = Control.MouseFilterEnum.Ignore;
+        foreach (var child in node.GetChildren()) IgnoreMouseDeep(child);
     }
 
     private static Control StatCard(string label, string value, Color color)

@@ -175,6 +175,7 @@ public static class ModRegistry
         Register(new StutterMod());
         Register(new UnderwaterMod());
         Register(new VibrationMod());
+        Register(new ColorFxMod());
         Register(new AutoplayMod());
 
         // 转谱 / LN 系 Mod

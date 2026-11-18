@@ -125,6 +125,9 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
 
+    /// <summary>上次在选歌界面选中的谱面（难度）下标（跨实例记忆，回到选歌界面时恢复）。</summary>
+    private static int _lastSelectedChartIndex = 0;
+
     private static readonly Vector2 JacketSize = new(150, 150);
 
     protected override void Build()
@@ -441,7 +444,7 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 60),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += _ => { RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); };
+        _chartList.ItemSelected += idx => { _lastSelectedChartIndex = (int)idx; RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
@@ -1708,6 +1711,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (index < 0 || index >= _visible.Count) return;
 
+        string folderBefore = _lastSelectedFolder;
         _song = _visible[index];
         _lastSelectedFolder = _song.FolderPath;
 
@@ -1739,7 +1743,15 @@ public sealed partial class SongSelectScreen : Screen
             string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
             _chartList.AddItem(ChartLineWithStars(chart) + suffix);
         }
-        if (_song.Charts.Count > 0) _chartList.Select(0);
+        if (_song.Charts.Count > 0)
+        {
+            // 回到同一首歌时恢复上次选中的难度；换歌则回到第一难度
+            int chartRestore = _song.FolderPath == folderBefore
+                ? Math.Clamp(_lastSelectedChartIndex, 0, _song.Charts.Count - 1)
+                : 0;
+            _chartList.Select(chartRestore);
+            _lastSelectedChartIndex = chartRestore;
+        }
 
         RefreshBestScore();
         RefreshRatingLabel();
