@@ -515,8 +515,8 @@ public sealed partial class SongSelectScreen : Screen
         _radarRow.AddThemeConstantOverride("separation", 10);
         vizBox.AddChild(_radarRow);
 
-        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 260), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 260), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _radarRow.AddChild(MakeRadarBox("viz.rc", _radarLn, new Color("4fa3ff")));
         _radarRow.AddChild(MakeRadarBox("viz.ln", _radarRc, new Color("ffa51f")));
 
@@ -2502,7 +2502,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", 0);
-        var t = Ui.MakeLabel(Ui.T(titleKey), 13, color);
+        var t = Ui.MakeLabel(Ui.T(titleKey), 15, color);
         t.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(t);
         radar.Accent = color;

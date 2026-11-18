@@ -41,11 +41,11 @@ public sealed partial class RadarChart : Control
         if (font == null) return;
 
         var size = Size;
-        float pad = 54f;
+        float pad = 48f;
         var center = new Vector2(size.X * 0.5f, size.Y * 0.5f + 6f);
         float radius = Math.Max(20f, Math.Min(size.X, size.Y) * 0.5f - pad);
 
-        int fs = Mathf.Max(11, Mathf.RoundToInt(Math.Min(size.X, size.Y) / 26f));
+        int fs = Mathf.Max(14, Mathf.RoundToInt(Math.Min(size.X, size.Y) / 21f));
 
         // 网格环
         for (int ring = 1; ring <= 4; ring++)
