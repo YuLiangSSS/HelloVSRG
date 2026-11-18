@@ -66,6 +66,15 @@ public sealed partial class SongSelectScreen : Screen
     private Label _empty = null!;
     private Button _playButton = null!;
 
+    // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
+    private Button _ppPrev = null!;
+    private Button _ppPlay = null!;
+    private Button _ppNext = null!;
+    private CheckBox _listenToggle = null!;
+
+    /// <summary>临时把选歌界面当听歌界面（播完按全局切歌方式、从头播放）。每次进界面默认关闭。</summary>
+    private bool _listenAsPlayer;
+
     private SongSet? _song;
 
     private double _previewTimer;
@@ -261,7 +270,9 @@ public sealed partial class SongSelectScreen : Screen
         actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
         actions.AddChild(Ui.MakeButton(Ui.T("select.playlists"), OnPlaylistsPressed, 17));
 
+        // 顶栏右侧：全局播放控制 + 「当听歌界面」开关（红框区域）
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        header.AddChild(BuildPlayerControls());
 
         // 第二行工具栏：皮肤 / HUD 预设 + 操作提示
         var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
@@ -1753,7 +1764,7 @@ public sealed partial class SongSelectScreen : Screen
     private bool IsHeaderRow(int itemIndex)
         => itemIndex >= 0 && itemIndex < _songList.RowCount && _songList.GetRow(itemIndex).IsHeader;
 
-    private void SelectSong(int index)
+    private void SelectSong(int index, bool autoPreview = true)
     {
         if (index < 0 || index >= _visible.Count) return;
 
@@ -1806,7 +1817,8 @@ public sealed partial class SongSelectScreen : Screen
         RefreshStartButton();
         RefreshChartPanel();
         RefreshModsPanel();
-        StartPreview();
+        if (autoPreview) StartPreview();
+        else if (Game.Instance?.Music is { } m) m.PreviewMode = false;
         RebuildHistoryRows();
     }
 
@@ -2586,6 +2598,91 @@ public sealed partial class SongSelectScreen : Screen
         Game.Instance?.ShowSettings();
     }
 
+    // ---------- 顶栏全局播放控制（上一首 / 播放暂停 / 下一首 + 当听歌界面） ----------
+
+    private Control BuildPlayerControls()
+    {
+        var box = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        box.AddThemeConstantOverride("separation", 6);
+
+        _ppPrev = Ui.MakeButton("|<", () => SwitchSongByButton(-1), 16);
+        _ppPrev.CustomMinimumSize = new Vector2(46, 40);
+        _ppPrev.TooltipText = Ui.T("listen.prev");
+        box.AddChild(_ppPrev);
+
+        _ppPlay = Ui.MakeButton("▶", TogglePlayPause, 16);
+        _ppPlay.CustomMinimumSize = new Vector2(54, 40);
+        _ppPlay.TooltipText = Ui.T("listen.play");
+        box.AddChild(_ppPlay);
+
+        _ppNext = Ui.MakeButton(">|", () => SwitchSongByButton(1), 16);
+        _ppNext.CustomMinimumSize = new Vector2(46, 40);
+        _ppNext.TooltipText = Ui.T("listen.next");
+        box.AddChild(_ppNext);
+
+        _listenToggle = new CheckBox
+        {
+            Text = Ui.T("select.treatAsPlayer"),
+            ButtonPressed = _listenAsPlayer,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        _listenToggle.TooltipText = Ui.T("select.treatAsPlayerTip");
+        _listenToggle.Toggled += OnListenToggle;
+        box.AddChild(_listenToggle);
+
+        return box;
+    }
+
+    /// <summary>
+    /// 顶栏按钮切歌：切到上一/下一首并从头播放；切歌后进入「全局播放」语境，
+    /// 之后歌曲播完会遵循全局切歌设置（随机 / 循环 / 单曲循环）。
+    /// </summary>
+    private void SwitchSongByButton(int delta)
+    {
+        var music = Game.Instance?.Music;
+        if (music == null || _visible.Count == 0) return;
+
+        int cur = -1;
+        if (music.CurrentSong != null)
+            cur = _visible.FindIndex(s => string.Equals(s.FolderPath, music.CurrentSong.FolderPath, StringComparison.OrdinalIgnoreCase));
+        if (cur < 0 && _song != null) cur = _visible.IndexOf(_song);
+        if (cur < 0) cur = 0;
+
+        int target = ((cur + delta) % _visible.Count + _visible.Count) % _visible.Count;
+        SelectSong(target, autoPreview: false);
+        music.PlayFromStart(_visible[target]);
+        music.PreviewMode = false;
+
+        _previewDuration = music.Duration;
+        _previewTimer = 0;
+        _previewBar.DragEnded -= OnPreviewBarDrag;
+        _previewBar.DragEnded += OnPreviewBarDrag;
+    }
+
+    /// <summary>顶栏播放/暂停按钮。</summary>
+    private void TogglePlayPause()
+    {
+        var music = Game.Instance?.Music;
+        if (music == null) return;
+
+        if (music.CurrentSong == null) { StartPreview(); return; }
+        if (music.IsPlaying) music.PauseKeep();
+        else if (music.IsPaused) music.ResumeKeep();
+        else music.PlayFromStart(music.CurrentSong);
+    }
+
+    /// <summary>勾选「当听歌界面」：选歌界面照听歌模式处理，播完按全局切歌方式且从头播放。</summary>
+    private void OnListenToggle(bool on)
+    {
+        _listenAsPlayer = on;
+        var music = Game.Instance?.Music;
+        if (music == null) return;
+
+        // 立即切换当前这首歌播完后的行为：开 = 全局（从头），关 = 循环当前预览
+        music.PreviewMode = !on;
+        if (on && music.CurrentSong == null) StartPreview();
+    }
+
     // ---------- 预览播放（交给全局 MusicManager，跨界面不断） ----------
 
     private void StartPreview()
@@ -2613,12 +2710,13 @@ public sealed partial class SongSelectScreen : Screen
         }
         else
         {
-            // 真正换到另一首歌时，才按谱面预览点开始试听。
-            music.Play(_song, -1);
+            // 换到另一首歌：当听歌界面时从头播，否则按谱面预览点试听
+            if (_listenAsPlayer) music.PlayFromStart(_song);
+            else music.Play(_song, -1);
         }
 
-        // 选歌界面语境：播完循环当前选曲的预览，不跟随全局切歌方式
-        music.PreviewMode = true;
+        // 语境：默认循环当前预览；勾选「当听歌界面」后按全局切歌方式（从头）切歌
+        music.PreviewMode = !_listenAsPlayer;
 
         _previewDuration = music.Duration;
         _previewTimer = 0;
@@ -2683,6 +2781,24 @@ public sealed partial class SongSelectScreen : Screen
 
         // 后台筛选结果回收（主线程）
         _filter?.Poll();
+
+        // 顶栏播放控件状态 + 跟随正在播放的歌（按钮/全局切歌后同步选中项）
+        var mm = Game.Instance?.Music;
+        if (mm != null)
+        {
+            if (_ppPlay != null)
+            {
+                string want = mm.IsPlaying ? "⏸" : "▶";
+                if (_ppPlay.Text != want) _ppPlay.Text = want;
+            }
+
+            if (mm.CurrentSong != null && _visible.Count > 0
+                && (_song == null || !string.Equals(mm.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                int idx = _visible.FindIndex(s => string.Equals(s.FolderPath, mm.CurrentSong.FolderPath, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) SelectSong(idx, autoPreview: false);
+            }
+        }
 
         var music = Game.Instance?.Music;
         if (music == null || !music.IsPlaying) return;
