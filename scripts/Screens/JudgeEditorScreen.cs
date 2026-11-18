@@ -34,6 +34,15 @@ public sealed partial class JudgeEditorScreen : Screen
     /// <summary>新建判定集时选择的类型（0 = 绝对，1 = BPM 关联）。</summary>
     private OptionButton _newType = null!;
 
+    /// <summary>当前选中的谱面（用于按歌曲 BPM 预览判定窗口）；可为空。</summary>
+    public ChartInfo? Chart;
+
+    /// <summary>BPM-关联判定预览选中的 BPM（&lt;=0 表示用主 BPM）。</summary>
+    private double _previewBpm = -1;
+
+    /// <summary>当前歌曲的 BPM 分析缓存（避免每次改参数都重新解析谱面）。</summary>
+    private ChartBpmInfo? _bpmInfo;
+
     private Label _statusLabel = null!;
     private double _statusTimer;
 
@@ -173,6 +182,7 @@ public sealed partial class JudgeEditorScreen : Screen
 
         int index = Math.Clamp(selected[0], 0, _sets.Count - 1);
         _editing = _sets[index];
+        _previewBpm = -1;
 
         // 跟随谱面这一项没有可编辑的档位，直接提示
         RebuildDetail();
@@ -295,6 +305,9 @@ public sealed partial class JudgeEditorScreen : Screen
             var bpmHint = Ui.MakeLabel(Ui.T("judge.bpmHint", $"{_editing.ReferenceBpm:0}"), 13, TextDim);
             bpmHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             _detail.AddChild(bpmHint);
+
+            _detail.AddChild(Ui.Spacer(4));
+            _detail.AddChild(BuildBpmPreview(_editing));
         }
 
         _detail.AddChild(Ui.Spacer(6));
@@ -345,6 +358,116 @@ public sealed partial class JudgeEditorScreen : Screen
         _detail.AddChild(Ui.Spacer(12));
         _detail.AddChild(Ui.MakeLabel(Ui.T("hold.section"), 21, Accent));
         _detail.AddChild(MakeHoldMechanicsPanel(_editing));
+    }
+
+    /// <summary>
+    /// BPM 关联判定的实时窗口预览：按当前选中歌曲的 BPM 显示每档实际 ms 窗口。
+    /// 多 BPM 歌曲：默认显示「主 BPM」（占用时间最多），并可下拉切换查看其它 BPM；另有各 BPM 概览。
+    /// 没有歌曲上下文时按参考 BPM 显示。
+    /// </summary>
+    private Control BuildBpmPreview(JudgeSet set)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 4);
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("judge.bpmPreview"), 16));
+
+        var info = _bpmInfo ??= ChartBpm.Analyze(Chart);
+        double effBpm;
+
+        if (!info.HasChart)
+        {
+            effBpm = set.ReferenceBpm > 0 ? set.ReferenceBpm : 120;
+            var hint = Ui.MakeLabel(Ui.T("judge.noChartBpm", $"{effBpm:0}"), 12, TextDim);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(hint);
+        }
+        else
+        {
+            var bpms = new List<double>();
+            foreach (var sh in info.Shares) bpms.Add(sh.Bpm);
+            if (_previewBpm > 0 && !bpms.Contains(_previewBpm)) bpms.Add(_previewBpm);
+
+            effBpm = _previewBpm > 0 ? _previewBpm : info.DominantBpm;
+
+            var infoLabel = Ui.MakeLabel(
+                Ui.T("judge.songBpm", $"{info.DominantBpm:0.0}", info.DistinctCount, $"{info.MinBpm:0.0}", $"{info.MaxBpm:0.0}"),
+                12, TextDim);
+            infoLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(infoLabel);
+
+            if (bpms.Count > 1)
+            {
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+                row.AddThemeConstantOverride("separation", 10);
+                var lbl = Ui.MakeLabel(Ui.T("judge.previewBpm"), 14, Ui.Text);
+                lbl.CustomMinimumSize = new Vector2(120, 0);
+                lbl.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(lbl);
+
+                var opt = Ui.MakeOption(14);
+                opt.CustomMinimumSize = new Vector2(240, 34);
+                opt.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+                int sel = 0;
+                for (int i = 0; i < bpms.Count; i++)
+                {
+                    double bpm = bpms[i];
+                    opt.AddItem($"{bpm:0.0} BPM" + (Math.Abs(bpm - info.DominantBpm) < 0.01 ? "（主）" : ""));
+                    if (Math.Abs(bpm - effBpm) < 0.01) sel = i;
+                }
+                opt.Selected = sel;
+                opt.ItemSelected += idx =>
+                {
+                    _previewBpm = bpms[(int)Mathf.Clamp((int)idx, 0, bpms.Count - 1)];
+                    RebuildDetail();
+                };
+                row.AddChild(opt);
+                row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+                box.AddChild(row);
+            }
+        }
+
+        // 指定 BPM 下每档的实际 ms 窗口
+        var resolved = set.ResolveForBpm(effBpm);
+        box.AddChild(Ui.MakeLabel(Ui.T("judge.winAtBpm", $"{effBpm:0.0}"), 13, Accent));
+
+        var grid = new GridContainer { Columns = 3 };
+        grid.AddThemeConstantOverride("h_separation", 28);
+        grid.AddThemeConstantOverride("v_separation", 2);
+        box.AddChild(grid);
+        for (int i = 0; i < resolved.Windows.Count; i++)
+        {
+            var w = resolved.Windows[i];
+            grid.AddChild(Ui.MakeLabel(set.NameOf(i), 13, set.ColorOf(i)));
+            grid.AddChild(Ui.MakeLabel($"-{Math.Abs(w.Early):0.#} / +{w.Late:0.#} ms", 13, TextDim));
+            grid.AddChild(Ui.MakeLabel($"×{w.Weight:0.##}", 12, TextDim));
+        }
+
+        // 多 BPM：各 BPM 概览（最好档窗口 / Miss 窗口）
+        if (info.HasChart && info.DistinctCount > 1)
+        {
+            box.AddChild(Ui.Spacer(4));
+            box.AddChild(Ui.MakeLabel(Ui.T("judge.bpmOverview"), 13, Ui.AccentDim));
+            int shown = 0;
+            foreach (var sh in info.Shares)
+            {
+                if (shown >= 8)
+                {
+                    box.AddChild(Ui.MakeLabel(Ui.T("judge.bpmMore", info.DistinctCount - 8), 12, TextDim));
+                    break;
+                }
+                shown++;
+                var r = set.ResolveForBpm(sh.Bpm);
+                double bestSpan = r.Windows.Count > 0 ? Math.Max(Math.Abs(r.Windows[0].Early), r.Windows[0].Late) : 0;
+                double missSpan = r.MaxWindow;
+                bool dom = Math.Abs(sh.Bpm - info.DominantBpm) < 0.01;
+                var line = Ui.MakeLabel(
+                    Ui.T("judge.bpmOverviewLine", $"{sh.Bpm:0.0}", $"{sh.Fraction * 100:0}", $"{bestSpan:0.#}", $"{missSpan:0.#}"),
+                    12, dom ? Accent : TextDim);
+                box.AddChild(line);
+            }
+        }
+
+        return box;
     }
 
     private static Label HeaderCell(string text, float width)

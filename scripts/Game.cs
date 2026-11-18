@@ -218,9 +218,9 @@ public sealed partial class Game : Control
 
     public void ShowKeyStats() => Swap(new KeyStatsScreen(), pushHistory: true);
 
-    /// <summary>打开判定集编辑器。</summary>
-    public void ShowJudgeEditor(Action? onBack = null)
-        => Swap(new JudgeEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+    /// <summary>打开判定集编辑器。chart 用于按当前选中歌曲的 BPM 预览判定窗口。</summary>
+    public void ShowJudgeEditor(Action? onBack = null, ChartInfo? chart = null)
+        => Swap(new JudgeEditorScreen { OnBack = onBack ?? GoBack, Chart = chart }, pushHistory: true);
 
     /// <summary>打开延迟校准向导。</summary>
     public void ShowCalibration()

@@ -1034,7 +1034,10 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnEditJudgePressed()
     {
-        Game.Instance?.ShowJudgeEditor();
+        ChartInfo? chart = null;
+        if (_song != null && _song.Charts.Count > 0)
+            chart = _song.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)];
+        Game.Instance?.ShowJudgeEditor(chart: chart);
     }
 
     /// <summary>当前选中的谱面路径；没有选中时返回空串。</summary>
