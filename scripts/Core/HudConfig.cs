@@ -75,6 +75,23 @@ public sealed class HudConfig
     public string FastSlowFastColor { get; set; } = "#97A5FF";
     public string FastSlowSlowColor { get; set; } = "#D1FF74";
 
+    /// <summary>快/慢颜色风格：0=单色 1=水平渐变 2=垂直渐变。</summary>
+    public int FastSlowFastStyle { get; set; } = 0;
+    public int FastSlowSlowStyle { get; set; } = 0;
+
+    /// <summary>渐变第二色。</summary>
+    public string FastSlowFastColorGrad { get; set; } = "#FFC0CB";
+    public string FastSlowSlowColorGrad { get; set; } = "#E0FFFF";
+
+    /// <summary>长条尾部单独文本开关。</summary>
+    public bool FastSlowLnSwitch { get; set; } = false;
+    public string FastSlowFastTextLn { get; set; } = "Fast";
+    public string FastSlowSlowTextLn { get; set; } = "Slow";
+
+    /// <summary>测试预览：显示 TestText。</summary>
+    public bool FastSlowTest { get; set; } = false;
+    public string FastSlowTestText { get; set; } = "Test";
+
     /// <summary>一次只显示一个文本。</summary>
     public bool FastSlowOnlyOne { get; set; } = false;
 

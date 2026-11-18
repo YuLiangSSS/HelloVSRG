@@ -383,6 +383,27 @@ public sealed partial class HudEditorScreen : Screen
                 _propBox.AddChild(OptionRow(Ui.T("hud.font"),
                     new[] { Ui.T("hud.fontDefault"), Ui.T("hud.fontInter") },
                     _config.FastSlowFont, i => { _config.FastSlowFont = i; Apply(); }));
+
+                _propBox.AddChild(OptionRow(Ui.T("hud.fastSlowFastStyle"),
+                    new[] { Ui.T("hud.colorStyle.single"), Ui.T("hud.colorStyle.horizontal"), Ui.T("hud.colorStyle.vertical") },
+                    _config.FastSlowFastStyle, i => { _config.FastSlowFastStyle = i; Apply(); }));
+                _propBox.AddChild(ColorRow(Ui.T("hud.fastSlowFastGrad"), _config.FastSlowFastColorGrad,
+                    v => { _config.FastSlowFastColorGrad = v; Apply(); }));
+                _propBox.AddChild(OptionRow(Ui.T("hud.fastSlowSlowStyle"),
+                    new[] { Ui.T("hud.colorStyle.single"), Ui.T("hud.colorStyle.horizontal"), Ui.T("hud.colorStyle.vertical") },
+                    _config.FastSlowSlowStyle, i => { _config.FastSlowSlowStyle = i; Apply(); }));
+                _propBox.AddChild(ColorRow(Ui.T("hud.fastSlowSlowGrad"), _config.FastSlowSlowColorGrad,
+                    v => { _config.FastSlowSlowColorGrad = v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowLnSwitch"), _config.FastSlowLnSwitch,
+                    v => { _config.FastSlowLnSwitch = v; Apply(); }));
+                _propBox.AddChild(TextRow(Ui.T("hud.fastSlowFastTextLn"), _config.FastSlowFastTextLn,
+                    v => { _config.FastSlowFastTextLn = v; Apply(); }));
+                _propBox.AddChild(TextRow(Ui.T("hud.fastSlowSlowTextLn"), _config.FastSlowSlowTextLn,
+                    v => { _config.FastSlowSlowTextLn = v; Apply(); }));
+                _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowTest"), _config.FastSlowTest,
+                    v => { _config.FastSlowTest = v; Apply(); }));
+                _propBox.AddChild(TextRow(Ui.T("hud.fastSlowTestText"), _config.FastSlowTestText,
+                    v => { _config.FastSlowTestText = v; Apply(); }));
                 break;
             }
 
