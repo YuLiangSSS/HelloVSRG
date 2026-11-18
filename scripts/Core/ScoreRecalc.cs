@@ -161,6 +161,9 @@ public static class ScoreRecalc
     /// <summary>
     /// 把一组逐音符判定原料聚合成分数 / 准确率 / 最大连击 / 各档计数。
     /// <paramref name="sameSet"/> 为真时直接复用每条原料记录的原档位（保证原集换算无偏差）。
+    ///
+    /// 分数按判定集自带的 <see cref="JudgeSet.ScoreMode"/> 计算（默认 osu!lazer 风格百万分），
+    /// 连击是否参与由 <see cref="Settings.ComboAffectsScore"/> 决定。
     /// </summary>
     public static RecalcResult Aggregate(IReadOnlyList<NoteVerdict> verdicts, JudgeSet set, bool sameSet)
     {
@@ -169,14 +172,17 @@ public static class ScoreRecalc
 
         int count = set.Windows.Count;
         var counts = new int[count];
+        int n = verdicts.Count;
 
-        int score = 0;
         double accSum = 0;
         int accCount = 0;
         int combo = 0;
         int maxCombo = 0;
+        double comboPortion = 0;
 
-        for (int k = 0; k < verdicts.Count; k++)
+        double logCap = Math.Log(400.0, 4.0); // lazer: min(..., log(400, 4))
+
+        for (int k = 0; k < n; k++)
         {
             var v = verdicts[k];
             int judge;
@@ -186,7 +192,6 @@ public static class ScoreRecalc
                 judge = Mathf.Clamp(Rejudge(set, v), 0, count - 1);
 
             counts[judge]++;
-
             var w = set.Windows[judge];
 
             int cd = ComboDelta(set, v, judge);
@@ -195,13 +200,55 @@ public static class ScoreRecalc
             // cd == 0：连击保持不变（面身不计连击的机制）
             if (combo > maxCombo) maxCombo = combo;
 
-            score += (int)Math.Round(w.Weight * set.MaxScorePerNote);
+            // lazer 的 combo 部分：每条按「当前连击」的对数加权累加
+            double comboAfter = Math.Max(1, combo);
+            double factor = Math.Min(Math.Max(0.5, Math.Log(comboAfter, 4)), logCap);
+            comboPortion += 300.0 * Math.Clamp(w.Weight, 0, 1) * factor;
+
             accSum += w.Weight;
             accCount++;
         }
 
         double acc = accCount == 0 ? 0 : accSum / accCount;
-        return new RecalcResult(score, acc, maxCombo, counts, verdicts.Count, true);
+
+        // 满连击时的 combo 部分上限（用于归一化）
+        double maxComboPortion = 0;
+        for (int i = 1; i <= n; i++)
+            maxComboPortion += 300.0 * Math.Min(Math.Max(0.5, Math.Log(i, 4)), logCap);
+
+        double comboProgress = maxComboPortion > 0 ? Math.Clamp(comboPortion / maxComboPortion, 0, 1) : 0;
+
+        int score = ComputeScoreValue(set, acc, comboProgress, Settings.ComboAffectsScore);
+        return new RecalcResult(score, acc, maxCombo, counts, n, true);
+    }
+
+    /// <summary>
+    /// 按判定集的分数算法把「准确率 + 连击进度」折算成 0~1,000,000 的分数。
+    /// - OsuLazer：忠实复刻 osu!lazer mania 的 <c>150000·comboProgress + 850000·Acc^(2+2·Acc)</c>；
+    ///   关闭「连击影响分数」时把 combo 部分并入准确率：<c>1,000,000·Acc^(2+2·Acc)</c>。
+    /// - Custom（自研「精确分」）：更看重准确率，<c>1,000,000·Acc^2.5·(0.8 + 0.2·comboProgress)</c>。
+    /// </summary>
+    public static int ComputeScoreValue(JudgeSet set, double accuracy, double comboProgress, bool comboAffects)
+    {
+        double acc = Math.Clamp(accuracy, 0, 1);
+        comboProgress = Math.Clamp(comboProgress, 0, 1);
+
+        double v;
+        if (set != null && set.ScoreMode == ScoreModeKind.Custom)
+        {
+            double a = Math.Pow(acc, 2.5);
+            v = 1_000_000.0 * a * (comboAffects ? (0.8 + 0.2 * comboProgress) : 1.0);
+        }
+        else
+        {
+            double powAcc = Math.Pow(acc, 2.0 + 2.0 * acc);
+            v = comboAffects
+                ? 150000.0 * comboProgress + 850000.0 * powAcc
+                : 1_000_000.0 * powAcc;
+        }
+
+        if (double.IsNaN(v) || v < 0) v = 0;
+        return (int)Math.Round(Math.Clamp(v, 0, 1_000_000));
     }
 
     /// <summary>

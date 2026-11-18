@@ -202,10 +202,20 @@ public sealed partial class SongSelectScreen : Screen
             var chart = _song.Charts[i];
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
-            string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
+            string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
             _chartList.SetItemText(i, ChartLineWithStars(chart) + suffix);
         }
         if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
+    }
+
+    /// <summary>最佳成绩后缀：显示分数（或隐藏分数时显示 Rating）。</summary>
+    private static string ScoreSuffix(ScoreRecord rec)
+    {
+        if (Settings.ShowScore)
+            return $"★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%";
+        if (rec.Rating > 0)
+            return $"R {rec.Rating:0.0}  {rec.Accuracy * 100:0.00}%";
+        return $"{rec.Accuracy * 100:0.00}%";
     }
 
     private void LoadLibrary()
@@ -1726,7 +1736,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
             if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
-            string suffix = rec != null ? $"   ★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%" : "";
+            string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
             _chartList.AddItem(ChartLineWithStars(chart) + suffix);
         }
         if (_song.Charts.Count > 0) _chartList.Select(0);
@@ -1765,7 +1775,7 @@ public sealed partial class SongSelectScreen : Screen
         }
         else
         {
-            _bestLabel.Text = "  ·  ★ " + $"{rec.Score:0000000}" + $"  {rec.Accuracy * 100:0.00}%" + rateSuffix;
+            _bestLabel.Text = "  ·  " + ScoreSuffix(rec) + rateSuffix;
             _bestLabel.AddThemeColorOverride("font_color", Ui.Accent);
         }
 
@@ -2225,7 +2235,9 @@ public sealed partial class SongSelectScreen : Screen
             when.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(when);
 
-            var score = Ui.MakeLabel($"{rec.Score:0000000}", 15, Ui.Accent);
+            var score = Ui.MakeLabel(Settings.ShowScore
+                ? $"{rec.Score:0000000}"
+                : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"), 15, Ui.Accent);
             score.CustomMinimumSize = new Vector2(96, 0);
             score.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(score);

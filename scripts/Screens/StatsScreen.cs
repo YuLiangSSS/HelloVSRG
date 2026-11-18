@@ -203,7 +203,9 @@ public sealed partial class StatsScreen : Screen
 
                 row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 13));
 
-                var score = Ui.MakeLabel($"{rec.Score:0000000}", 16, Ui.Accent);
+                var score = Ui.MakeLabel(Settings.ShowScore
+                    ? $"{rec.Score:0000000}"
+                    : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"), 16, Ui.Accent);
                 score.CustomMinimumSize = new Vector2(110, 0);
                 score.HorizontalAlignment = HorizontalAlignment.Right;
                 score.VerticalAlignment = VerticalAlignment.Center;

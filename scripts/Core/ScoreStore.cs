@@ -50,6 +50,13 @@ public sealed class ScoreRecord
 
     public int Score { get; set; }
     public double Accuracy { get; set; }
+
+    /// <summary>
+    /// 成绩 Rating（0~100）：综合判定精度、连击与谱面难度得到的可比数值。
+    /// 旧档 / 无逐音符数据时为 0（界面会回退显示其它指标）。
+    /// </summary>
+    public double Rating { get; set; }
+
     public int MaxCombo { get; set; }
 
     /// <summary>是否自动回放打出来的成绩（回放不计入最佳）。</summary>

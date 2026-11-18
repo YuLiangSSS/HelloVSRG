@@ -256,9 +256,29 @@ public static class Settings
     private static double _analysisRadarMax = 10.0;
     private static bool _showPp = true;
 
+    /// <summary>是否显示「分数」（硬核玩家可以完全关掉，用 Rating 替代比较）。</summary>
+    private static bool _showScore = true;
+
+    /// <summary>连击（combo）是否影响分数计算。</summary>
+    private static bool _comboAffectsScore = true;
+
+    /// <summary>成绩 Rating 使用的难度来源（太阳 Sunny / 月亮 osu / 两者）。</summary>
+    private static RatingDifficultySource _ratingDifficulty = RatingDifficultySource.Sun;
+
     public static bool ShowAnalysis => _showAnalysis;
     public static double AnalysisRadarMax => _analysisRadarMax;
     public static bool ShowPp => _showPp;
+    public static bool ShowScore => _showScore;
+    public static bool ComboAffectsScore => _comboAffectsScore;
+    public static RatingDifficultySource RatingDifficulty => _ratingDifficulty;
+
+    /// <summary>Rating 难度来源：太阳 = Sunny Star，月亮 = osu!mania Star，两者 = 取平均。</summary>
+    public enum RatingDifficultySource
+    {
+        Sun = 0,
+        Moon = 1,
+        Both = 2,
+    }
 
     public const double MinAnalysisRadarMax = 5.0;
     public const double MaxAnalysisRadarMax = 16.0;
@@ -273,6 +293,29 @@ public static class Settings
     public static void SetShowPp(bool on)
     {
         _showPp = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetShowScore(bool on)
+    {
+        _showScore = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetComboAffectsScore(bool on)
+    {
+        _comboAffectsScore = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetRatingDifficulty(RatingDifficultySource source)
+    {
+        _ratingDifficulty = source is >= RatingDifficultySource.Sun and <= RatingDifficultySource.Both
+            ? source
+            : RatingDifficultySource.Sun;
         MarkModified();
         Save();
     }
@@ -772,6 +815,10 @@ public static class Settings
         _showAnalysis = (bool)config.GetValue(Section, "show_analysis", true);
         _analysisRadarMax = Math.Clamp((double)config.GetValue(Section, "analysis_radar_max", 10.0), MinAnalysisRadarMax, MaxAnalysisRadarMax);
         _showPp = (bool)config.GetValue(Section, "show_pp", true);
+        _showScore = (bool)config.GetValue(Section, "show_score", true);
+        _comboAffectsScore = (bool)config.GetValue(Section, "combo_affects_score", true);
+        int ratingDiff = (int)config.GetValue(Section, "rating_difficulty", (int)RatingDifficultySource.Sun);
+        _ratingDifficulty = ratingDiff is >= 0 and <= 2 ? (RatingDifficultySource)ratingDiff : RatingDifficultySource.Sun;
 
         _slant = Math.Clamp((float)(double)config.GetValue(Section, "slant", 0.0), MinSlant, MaxSlant);
         int kpsMode = (int)config.GetValue(Section, "kps_mode", (int)KpsDisplayMode.Total);
@@ -895,6 +942,9 @@ public static class Settings
         _showAnalysis = true;
         _analysisRadarMax = 10.0;
         _showPp = true;
+        _showScore = true;
+        _comboAffectsScore = true;
+        _ratingDifficulty = RatingDifficultySource.Sun;
         _slant = 0f;
         _kpsMode = KpsDisplayMode.Total;
         _modRate = 1.0;
@@ -963,6 +1013,9 @@ public static class Settings
         config.SetValue(Section, "show_analysis", _showAnalysis);
         config.SetValue(Section, "analysis_radar_max", _analysisRadarMax);
         config.SetValue(Section, "show_pp", _showPp);
+        config.SetValue(Section, "show_score", _showScore);
+        config.SetValue(Section, "combo_affects_score", _comboAffectsScore);
+        config.SetValue(Section, "rating_difficulty", (int)_ratingDifficulty);
         config.SetValue(Section, "slant", (double)_slant);
         config.SetValue(Section, "kps_mode", (int)_kpsMode);
         config.SetValue(Section, "mod_rate", _modRate);

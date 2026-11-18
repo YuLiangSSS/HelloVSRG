@@ -815,7 +815,7 @@ public sealed partial class PlayScreen : Screen
         RepositionCombo();
 
         // 分数
-        _scoreLabel.Visible = config.ShowScore;
+        _scoreLabel.Visible = config.ShowScore && Settings.ShowScore;
         _scoreLabel.Position = new Vector2(
             HudConfig.ScaleX(this, 40),
             HudConfig.ScaleY(this, config.ScorePos));
@@ -3097,12 +3097,19 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
+        // 综合 Rating（判定精度 + 连击 + 谱面难度），供玩家与历史成绩对比
+        var finishStar = ChartDifficulty.For(_chart, _mods);
+        double resultRating = _verdicts.Count > 0
+            ? ResultRating.Compute(_verdicts, finalCombo, ResultRating.ResolveDifficulty(finishStar))
+            : 0;
+
         // 成绩存档：回放不计入最佳，但仍记录历史（便于复盘）
         var record = new ScoreRecord
         {
             At = DateTime.UtcNow.ToString("O"),
             Score = finalScore,
             Accuracy = acc,
+            Rating = resultRating,
             MaxCombo = finalCombo,
             Autoplay = _autoplay != null,
             JudgeSetId = _judgeSet.Id,
@@ -3111,7 +3118,7 @@ public sealed partial class PlayScreen : Screen
             Mirrored = _mods.Mirror,
             Randomized = _mods.Random,
             Practice = _practice.Enabled,
-            ChartLevel = Math.Round(ChartDifficulty.For(_chart, _mods).Osu),
+            ChartLevel = Math.Round(finishStar.Osu),
             ChartOd = _chart.OverallDifficulty,
             NoteCount = _notes.Length,
             NoteVerdicts = new List<NoteVerdict>(_verdicts),

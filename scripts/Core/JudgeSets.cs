@@ -190,6 +190,7 @@ public static class JudgeSets
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public double MaxScorePerNote { get; set; } = 300;
+        public int ScoreMode { get; set; }
         public List<WindowModel> Windows { get; set; } = new();
 
         // ---- 每个判定集自带的长条判定机制 ----
@@ -237,6 +238,7 @@ public static class JudgeSets
                     Name = sm.Name,
                     IsBuiltin = false,
                     MaxScorePerNote = sm.MaxScorePerNote,
+                    ScoreMode = sm.ScoreMode is 0 or 1 ? (ScoreModeKind)sm.ScoreMode : ScoreModeKind.OsuLazer,
                     HoldMechanics = new HoldMechanics
                     {
                         Kind = sm.HoldMechanic is >= 0 and <= 4
@@ -286,6 +288,7 @@ public static class JudgeSets
                     Id = set.Id,
                     Name = set.Name,
                     MaxScorePerNote = set.MaxScorePerNote,
+                    ScoreMode = (int)set.ScoreMode,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,

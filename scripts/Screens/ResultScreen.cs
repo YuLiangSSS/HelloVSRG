@@ -43,13 +43,19 @@ public sealed partial class ResultScreen : Screen
     private int _dScore;
     private double _dAcc;
     private int _dMaxCombo;
+    private double _dRating;
     private int[] _dCounts = Array.Empty<int>();
+
+    /// <summary>谱面双星（用于计算 Rating 的难度）。</summary>
+    private ChartStar _chartStar = new();
 
     // 需要在切换判定集后刷新的控件引用
     private OptionButton? _judgePicker;
     private Label? _judgeNameLabel;
     private Label? _accValueLabel;
     private Label? _comboValueLabel;
+    private Label? _ratingValueLabel;
+    private Label? _scoreCapLabel;
     private CenterContainer? _gradeHolder;
     private VBoxContainer? _judgeBarsHost;
     private HBoxContainer? _ppHost;
@@ -72,6 +78,14 @@ public sealed partial class ResultScreen : Screen
         _viewSet = _playedSet;
         _viewSelectionId = record.JudgeSetId;
         _canConvert = record.CanConvert;
+
+        try
+        {
+            var mods = string.IsNullOrEmpty(record.ModsStorage) ? new GameMods() : GameMods.FromStorage(record.ModsStorage);
+            _chartStar = ChartDifficulty.For(chart, mods);
+        }
+        catch { _chartStar = new ChartStar(); }
+
         ComputeDisplay();
     }
 
@@ -88,6 +102,7 @@ public sealed partial class ResultScreen : Screen
                 _dAcc = rr.Accuracy;
                 _dMaxCombo = rr.MaxCombo;
                 _dCounts = rr.Counts;
+                _dRating = ResultRating.Compute(_record.NoteVerdicts, rr.MaxCombo, ResultRating.ResolveDifficulty(_chartStar));
                 return;
             }
         }
@@ -96,6 +111,7 @@ public sealed partial class ResultScreen : Screen
         _dAcc = _record.Accuracy;
         _dMaxCombo = _record.MaxCombo;
         _dCounts = _record.JudgeCounts;
+        _dRating = _record.Rating;
     }
 
     /// <summary>当前预览集是否就是原始判定集（用于提示「临时换算」与否）。</summary>
@@ -286,20 +302,30 @@ public sealed partial class ResultScreen : Screen
         var scoreCap = Ui.MakeLabel(Ui.T("result.score"), 14, Ui.TextDim);
         scoreCap.HorizontalAlignment = HorizontalAlignment.Center;
         statsCol.AddChild(scoreCap);
+        _scoreCapLabel = scoreCap;
+
+        // 硬核玩家可在设置里隐藏分数：此时整块分数区隐藏，用 Rating 作为主要比较值
+        bool showScore = Settings.ShowScore;
+        _scoreLabel.Visible = showScore;
+        scoreCap.Visible = showScore;
 
         var pair = new HBoxContainer();
         pair.AddThemeConstantOverride("separation", 20);
         pair.Alignment = BoxContainer.AlignmentMode.Center;
         statsCol.AddChild(pair);
 
-        var accStat = Stat(Ui.T("result.accuracy"), $"{_dAcc * 100:0.00}%", 30, Ui.Accent, 250);
+        var accStat = Stat(Ui.T("result.accuracy"), $"{_dAcc * 100:0.00}%", 30, Ui.Accent, 220);
         _accValueLabel = (Label)accStat.GetChild(0);
         pair.AddChild(accStat);
 
         var comboStat = Stat(Ui.T("result.maxCombo"), _dMaxCombo.ToString(), 30,
-            _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim, 250);
+            _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim, 220);
         _comboValueLabel = (Label)comboStat.GetChild(0);
         pair.AddChild(comboStat);
+
+        var ratingStat = Stat(Ui.T("result.rating2"), $"{_dRating:0.0}", 30, new Color("ffe066"), 220);
+        _ratingValueLabel = (Label)ratingStat.GetChild(0);
+        pair.AddChild(ratingStat);
 
         // 与最佳对比（换算后分数/准确率会变，放进可重建容器里随判定集刷新）
         _cmpHost = new VBoxContainer();
@@ -693,6 +719,8 @@ public sealed partial class ResultScreen : Screen
         _scoreAnimTimer = 0;
         if (_scoreLabel != null) _scoreLabel.Text = "0";
 
+        if (_ratingValueLabel != null) _ratingValueLabel.Text = $"{_dRating:0.0}";
+
         var mods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
         RebuildPpChip(ChartDifficulty.For(_chart, mods));
 
@@ -726,6 +754,21 @@ public sealed partial class ResultScreen : Screen
         cmp.Alignment = BoxContainer.AlignmentMode.Center;
         cmp.AddThemeConstantOverride("separation", 18);
         _cmpHost.AddChild(cmp);
+
+        // 隐藏分数时，用 Rating 做对比
+        if (!Settings.ShowScore)
+        {
+            cmp.AddChild(DiffChip(Ui.T("result.prevBest"), $"{_previousBest.Rating:0.0}", Ui.TextDim));
+            double rd = _dRating - _previousBest.Rating;
+            if (rd > 0.05) cmp.AddChild(DiffChip(Ui.T("result.rating2"), $"+{rd:0.0}", Ui.Accent));
+            else if (rd < -0.05) cmp.AddChild(DiffChip(Ui.T("result.rating2"), $"{rd:0.0}", Ui.Danger));
+            else cmp.AddChild(DiffChip(Ui.T("result.rating2"), "±0", Ui.TextDim));
+
+            double accDeltaR = (_dAcc - _previousBest.Accuracy) * 100;
+            cmp.AddChild(DiffChip(Ui.T("result.plusAcc"),
+                $"{accDeltaR:+0.00;-0.00;0.00}%", accDeltaR >= 0 ? Ui.Accent : Ui.Danger));
+            return;
+        }
 
         // 把此前最佳也换算到当前预览判定集（有逐音符数据时），保证对比口径一致
         var prev = ScoreRecalc.Convert(_previousBest, _viewSet);

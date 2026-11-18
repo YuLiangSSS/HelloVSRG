@@ -748,6 +748,48 @@ public sealed partial class SettingsScreen : Screen
         judgeSyncNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(judgeSyncNote);
 
+        box.AddChild(Ui.Spacer(6));
+
+        // 分数显示开关
+        var scoreBox = new CheckBox
+        {
+            Text = Ui.T("settings.showScore"),
+            ButtonPressed = Settings.ShowScore,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        scoreBox.Toggled += on => Settings.SetShowScore(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.showScoreLabel"), scoreBox));
+
+        var scoreNote = Ui.MakeLabel(Ui.T("settings.showScoreNote"), 15, TextDim);
+        scoreNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(scoreNote);
+
+        // 连击是否影响分数
+        var comboSB = new CheckBox
+        {
+            Text = Ui.T("settings.comboAffectsScore"),
+            ButtonPressed = Settings.ComboAffectsScore,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        comboSB.Toggled += on => Settings.SetComboAffectsScore(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.comboAffectsScoreLabel"), comboSB));
+
+        var comboNote = Ui.MakeLabel(Ui.T("settings.comboAffectsScoreNote"), 15, TextDim);
+        comboNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(comboNote);
+
+        // Rating 难度来源
+        var ratingOpt = Ui.MakeOption();
+        Ui.FillOption(ratingOpt, Ui.T("settings.ratingSun"), Ui.T("settings.ratingMoon"), Ui.T("settings.ratingBoth"));
+        ratingOpt.Selected = (int)Settings.RatingDifficulty;
+        ratingOpt.ItemSelected += index =>
+            Settings.SetRatingDifficulty((Settings.RatingDifficultySource)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.ratingDifficultyLabel"), ratingOpt));
+
+        var ratingNote = Ui.MakeLabel(Ui.T("settings.ratingDifficultyNote"), 15, TextDim);
+        ratingNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(ratingNote);
+
         // Pacemaker 开关
         var paceBox = new CheckBox
         {
