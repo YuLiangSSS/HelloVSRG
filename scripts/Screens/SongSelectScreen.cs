@@ -2222,17 +2222,40 @@ public sealed partial class SongSelectScreen : Screen
         {
             var rec = ScoreRecalc.ConvertToGlobal(rawRec); // 历史成绩按全局判定换算显示
             rank++;
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+
+            var chartRef = _song!.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)];
+            var rawRef = rawRec;
+
+            // 整行做成可点击按钮：点一下历史成绩 -> 打开这条成绩对应的结算图（结算页里可看回放）
+            var rowBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(0, 40),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseDefaultCursorShape = CursorShape.PointingHand,
+                TooltipText = Ui.T("scores.openResult"),
+            };
+            rowBtn.Pressed += () =>
+            {
+                _scoresDialog?.Hide();
+                Game.Instance?.ShowResult(chartRef, rawRef, null, false);
+            };
+
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            Ui.Fill(row);
             row.AddThemeConstantOverride("separation", 12);
+            rowBtn.AddChild(row);
 
             var idx = Ui.MakeLabel($"#{rank}", 14, rank == 1 ? new Color("ffe066") : TextDim);
             idx.CustomMinimumSize = new Vector2(42, 0);
             idx.VerticalAlignment = VerticalAlignment.Center;
+            idx.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(idx);
 
             var when = Ui.MakeLabel(rec.AtUtc.ToString("MM-dd HH:mm"), 13, TextDim);
             when.CustomMinimumSize = new Vector2(96, 0);
             when.VerticalAlignment = VerticalAlignment.Center;
+            when.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(when);
 
             var score = Ui.MakeLabel(Settings.ShowScore
@@ -2240,31 +2263,37 @@ public sealed partial class SongSelectScreen : Screen
                 : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"), 15, Ui.Accent);
             score.CustomMinimumSize = new Vector2(96, 0);
             score.VerticalAlignment = VerticalAlignment.Center;
+            score.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(score);
 
             var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, Ui.Text);
             acc.CustomMinimumSize = new Vector2(76, 0);
             acc.VerticalAlignment = VerticalAlignment.Center;
+            acc.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(acc);
 
             var combo = Ui.MakeLabel($"x{rec.MaxCombo}", 13, Ui.Pink);
             combo.CustomMinimumSize = new Vector2(70, 0);
             combo.VerticalAlignment = VerticalAlignment.Center;
+            combo.MouseFilter = MouseFilterEnum.Ignore;
             row.AddChild(combo);
 
             string tag = rec.ModsLabel;
             if (tag.Length > 0)
-                row.AddChild(Ui.MakeChip(tag, Ui.Pink, 12));
+            {
+                var chip = Ui.MakeChip(tag, Ui.Pink, 12);
+                IgnoreMouseDeep(chip);
+                row.AddChild(chip);
+            }
 
-            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
             if (rec.HasReplay)
             {
-                var chartRef = _song!.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)];
-                var recRef = rec;
+                var replayId = rawRef.ReplayId;
                 var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
                 {
-                    var replay = ReplayStore.Load(recRef.ReplayId);
+                    var replay = ReplayStore.Load(replayId);
                     if (replay == null)
                     {
                         Game.Instance?.Notify(Ui.T("result.replayMissing"), "error");
@@ -2277,8 +2306,15 @@ public sealed partial class SongSelectScreen : Screen
                 row.AddChild(watch);
             }
 
-            _scoresRows.AddChild(row);
+            _scoresRows.AddChild(rowBtn);
         }
+    }
+
+    /// <summary>把控件（含子节点）设为鼠标穿透，便于整行按钮接收点击。</summary>
+    private static void IgnoreMouseDeep(Node node)
+    {
+        if (node is Control c) c.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var child in node.GetChildren()) IgnoreMouseDeep(child);
     }
 
     private void RefreshStartButton()

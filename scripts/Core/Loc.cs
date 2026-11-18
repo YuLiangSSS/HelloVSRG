@@ -523,6 +523,7 @@ public static class Loc
         ["select.playlists"] = ("歌单", "Playlists"),
         ["select.scores"] = ("成绩", "Scores"),
         ["scores.title"] = ("成绩历史", "Score History"),
+        ["scores.openResult"] = ("点击查看这条成绩的结算（可看回放）", "Click to view this run's result (and watch its replay)"),
         ["scores.empty"] = ("这个难度还没有成绩，先打一把吧！", "No scores for this difficulty yet — go play it!"),
         ["scores.trendEmpty"] = ("还没有成绩趋势（多打几次就会出现）", "No score trend yet — play a few times to see it"),
         ["playlist.title"] = ("我的歌单", "My Playlists"),
