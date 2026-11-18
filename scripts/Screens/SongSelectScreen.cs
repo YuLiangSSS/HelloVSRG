@@ -510,15 +510,15 @@ public sealed partial class SongSelectScreen : Screen
         _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         vizBox.AddChild(_kpsGraph);
 
-        // 雷达（LN / RC）放在 KPS 下方
+        // 雷达（RC / LN）放在 KPS 下方；标题按用户指定：左 RC 蓝、右 LN 橙，轴文字保持原位
         _radarRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _radarRow.AddThemeConstantOverride("separation", 10);
         vizBox.AddChild(_radarRow);
 
         _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 200), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 200), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarRow.AddChild(MakeRadarBox("viz.ln", _radarLn, new Color("ffa51f")));
-        _radarRow.AddChild(MakeRadarBox("viz.rc", _radarRc, new Color("4fa3ff")));
+        _radarRow.AddChild(MakeRadarBox("viz.rc", _radarLn, new Color("4fa3ff")));
+        _radarRow.AddChild(MakeRadarBox("viz.ln", _radarRc, new Color("ffa51f")));
 
         // 段位（RC / LN）放在雷达下方
         _danRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 64) };
