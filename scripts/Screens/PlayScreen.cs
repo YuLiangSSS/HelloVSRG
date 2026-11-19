@@ -1863,7 +1863,10 @@ public sealed partial class PlayScreen : Screen
         double mult = Math.Max(0.01, _mechanics.TailWindowMultiplier);
         double max = 0;
         for (int i = 0; i < js.Windows.Count - 1; i++)
-            max = Math.Max(max, Math.Abs(js.Windows[i].Late) * mult);
+        {
+            var w = js.Windows[i];
+            max = Math.Max(max, Math.Max(Math.Abs(w.Early), w.Late) * mult);
+        }
 
         return Math.Max(1.0, max);
     }
@@ -1873,10 +1876,11 @@ public sealed partial class PlayScreen : Screen
     {
         double abs = Math.Abs(releaseDelta);
 
-        // 从最好档往差档找第一个「窗口×乘数」能覆盖的
+        // 从最好档往差档找第一个「窗口×乘数」能覆盖的（早松看早窗口，晚松看晚窗口）
         for (int i = 0; i < js.Windows.Count - 1; i++)
         {
-            double scaled = js.Windows[i].Late * _mechanics.TailWindowMultiplier;
+            var w = js.Windows[i];
+            double scaled = (releaseDelta < 0 ? Math.Abs(w.Early) : w.Late) * _mechanics.TailWindowMultiplier;
             if (abs <= scaled) return i;
         }
 

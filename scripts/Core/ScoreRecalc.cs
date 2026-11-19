@@ -118,7 +118,9 @@ public static class ScoreRecalc
         double mult = mech?.TailWindowMultiplier ?? 1.0;
         for (int i = 0; i < set.Windows.Count - 1; i++)
         {
-            if (abs <= set.Windows[i].Late * mult) return i;
+            var w = set.Windows[i];
+            double scaled = (releaseDelta < 0 ? Math.Abs(w.Early) : w.Late) * mult;
+            if (abs <= scaled) return i;
         }
         return set.WorstIndex;
     }
