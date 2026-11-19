@@ -47,9 +47,9 @@ public enum HoldMechanicKind
 ///
 /// 头尾分开的语义：
 /// - 面头按普通音符判
-/// - 面尾窗口 = 普通窗口 × TailWindowMultiplier（osu score v2 默认 1.5x）
+/// - 面尾窗口 = 普通窗口 × TailWindowMultiplier（osu score v2 默认 1.5x），提前/延后松手都在窗口内判定
 /// - 一直按着不松：超过「不松阈值」判 Miss
-/// - 未到尾就松手：先算 Miss；「补按窗口」内补按了，最多只能给到「补按档位」
+/// - 早于整个面尾窗口松手：先算 Miss；「补按窗口」内补按了，最多只能给到「补按档位」
 ///
 /// 头尾结合的语义：
 /// - 面尾也参与计算，用 TailMultiplier 放大面尾误差的权重影响
