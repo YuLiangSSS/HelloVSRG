@@ -16,6 +16,7 @@ scripts/Screens/          主菜单 / 选歌 / 曲库 / 说明 / 设置 / 游玩
 scripts/UI/               主题、控件工厂、滑条、Toast、通知、打击音效
 Mapset/                   默认曲库：每首歌一个子文件夹
 Skin/                     osu 皮肤：每个皮肤一个子文件夹
+Cache/                    运行时缓存：lazer 元数据、全库难度/PP 预计算结果
 ```
 
 ## Mapset 结构
@@ -32,7 +33,7 @@ Mapset/
 
 ## 数据目录位置
 
-`Mapset/` 与 `Skin/` 放在**运行时数据根目录**下，由 `AppPaths.DataRoot` 决定：
+`Mapset/`、`Skin/` 与 `Cache/` 放在**运行时数据根目录**下，由 `AppPaths.DataRoot` 决定：
 
 - **导出后的游戏**：可执行文件（.exe）所在目录，玩家能直接看到、方便管理和导入
 - **编辑器里运行**：项目根目录，方便开发时查看文件
@@ -308,7 +309,9 @@ public sealed class MyMod : ModDef
 
 此外「曲库」页支持添加**外部歌曲文件夹**（当前支持 osu 格式），用于把已有的大型曲库直接挂进来，不必复制文件。每个文件夹都有独立勾选框，可以同时勾选多个来组合曲库。
 
-lazer 数据按 realm + `files` 哈希库直接读取：谱面、音频、背景都引用 lazer 目录中的原始哈希文件，不会在游戏目录里生成第二份歌曲文件。读取完成后 realm 会作为 `lazer` 类型加入歌曲文件夹列表，也能单独勾选或移除。
+lazer 数据按 realm + `files` 哈希库直接读取：谱面、音频、背景都引用 lazer 目录中的原始哈希文件，不会在游戏目录里生成第二份歌曲文件。读取完成后 realm 会作为 `lazer` 类型加入歌曲文件夹列表，也能单独勾选或移除。导入按钮旁的「同时读取收藏夹/歌单」会把 Realm 的 `BeatmapCollection` 导入为选歌页的歌单。
+
+lazer 元数据缓存和全库难度/PP 预计算缓存写入游戏目录下的 `Cache/`（`Cache/Lazer/`、`Cache/Charts/`），导入时会迁移旧版 `user://lazer_catalog` 缓存并删除旧文件，避免占系统盘。
 
 ## 本地化
 

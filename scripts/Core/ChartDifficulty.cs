@@ -1,6 +1,9 @@
+using Godot;
+
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 
 namespace HelloVSRG.Core;
 
@@ -27,6 +30,9 @@ public sealed class ChartStar
 
     /// <summary>普通音符数。</summary>
     public int NoteCount;
+
+    /// <summary>满准确率下的 osu!mania PP（预计算结果，避免列表反复计算）。</summary>
+    public double FullPp;
 }
 
 /// <summary>
@@ -37,6 +43,8 @@ public static class ChartDifficulty
 {
     private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object Gate = new();
+    private static readonly object PersistentGate = new();
+    private static bool _persistentLoaded;
 
     /// <summary>缓存版本号：设置变化 / 主动失效时递增，UI 可据此刷新。</summary>
     public static int Revision { get; private set; }
@@ -53,11 +61,107 @@ public static class ChartDifficulty
         public ChartStar Value = new();
     }
 
-    /// <summary>清空缓存（难度设置变化或重新扫描曲库时调用）。</summary>
+    /// <summary>清空内存缓存（难度设置变化或重新扫描曲库时调用）。</summary>
     public static void Invalidate()
     {
         lock (Gate) Cache.Clear();
         Revision++;
+    }
+
+    private static string PersistentFile => Path.Combine(AppPaths.ChartCachePath, "chart_stars.json");
+
+    /// <summary>载入上一次全库计算的难度/PP 结果。放在游戏目录 Cache/Charts 下。</summary>
+    public static void LoadPersistentCache()
+    {
+        lock (PersistentGate)
+        {
+            if (_persistentLoaded) return;
+            _persistentLoaded = true;
+
+            try
+            {
+                string file = PersistentFile;
+                if (!File.Exists(file)) return;
+
+                var model = JsonSerializer.Deserialize<Dictionary<string, PersistedStar>>(File.ReadAllText(file));
+                if (model == null) return;
+
+                lock (Gate)
+                {
+                    foreach (var pair in model)
+                        Cache[pair.Key] = new CacheEntry { Mtime = pair.Value.Mtime, Value = pair.Value.ToStar() };
+                }
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"难度缓存读取失败：{e.Message}");
+            }
+        }
+    }
+
+    /// <summary>把当前难度/PP 缓存写入游戏目录。可由后台预计算完成后调用。</summary>
+    public static void SavePersistentCache()
+    {
+        try
+        {
+            LoadPersistentCache();
+
+            var model = new Dictionary<string, PersistedStar>(StringComparer.OrdinalIgnoreCase);
+            lock (Gate)
+            {
+                foreach (var pair in Cache)
+                    model[pair.Key] = PersistedStar.From(pair.Value);
+            }
+
+            Directory.CreateDirectory(AppPaths.ChartCachePath);
+            File.WriteAllText(PersistentFile, JsonSerializer.Serialize(model));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"难度缓存保存失败：{e.Message}");
+        }
+    }
+
+    private sealed class PersistedStar
+    {
+        public long Mtime { get; set; }
+        public double Sunny { get; set; }
+        public double Osu { get; set; }
+        public bool HasSunny { get; set; }
+        public bool SunnyApplicable { get; set; }
+        public int Keys { get; set; }
+        public double Od { get; set; }
+        public int NoteCount { get; set; }
+        public double FullPp { get; set; }
+
+        public static PersistedStar From(CacheEntry entry)
+        {
+            var s = entry.Value;
+            return new PersistedStar
+            {
+                Mtime = entry.Mtime,
+                Sunny = s.Sunny,
+                Osu = s.Osu,
+                HasSunny = s.HasSunny,
+                SunnyApplicable = s.SunnyApplicable,
+                Keys = s.Keys,
+                Od = s.Od,
+                NoteCount = s.NoteCount,
+                FullPp = s.FullPp,
+            };
+        }
+
+        public ChartStar ToStar() => new()
+        {
+            Sunny = Sunny,
+            Osu = Osu,
+            HasSunny = HasSunny,
+            SunnyApplicable = SunnyApplicable,
+            Keys = Keys,
+            Od = Od,
+            NoteCount = NoteCount,
+            FullPp = FullPp,
+        };
     }
 
     /// <summary>计算（或取缓存）一首谱面的双星（osu + Sunny）。线程安全。</summary>
@@ -81,6 +185,7 @@ public static class ChartDifficulty
     /// <summary>取缓存项；没有就计算 osu 基准并写入缓存。</summary>
     private static ChartStar GetOrCreateBase(ChartInfo chart, GameMods mods)
     {
+        LoadPersistentCache();
         string key = BuildKey(chart, mods, out long mtime);
         lock (Gate)
         {
@@ -130,6 +235,7 @@ public static class ChartDifficulty
     /// <summary>只读缓存（不触发计算）。没有缓存返回 null。可能只有 osu、Sunny 尚未补齐。</summary>
     public static ChartStar? TryPeek(ChartInfo chart, GameMods mods)
     {
+        LoadPersistentCache();
         string key = BuildKey(chart, mods, out long mtime);
         lock (Gate)
             return Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime ? entry.Value : null;
@@ -182,6 +288,7 @@ public static class ChartDifficulty
         result.NoteCount = applied.Length;
         result.SunnyApplicable = Settings.ShowSunnyStar && keys <= SunnyStarRating.MaxKeys;
         result.Osu = ManiaStarRating.Compute(applied, keys, rate);
+        result.FullPp = ManiaPerformance.Pp(result.Osu, result.NoteCount, 1.0);
         return result;
     }
 

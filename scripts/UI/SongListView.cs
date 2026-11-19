@@ -22,6 +22,8 @@ public sealed class SongListRow
 public sealed partial class SongListView : Control
 {
     private readonly List<SongListRow> _rows = new();
+    private Func<int, SongListRow>? _rowProvider;
+    private int _providerCount;
     private float _scrollY;
     private int _hover = -1;
     private int _selected = -1;
@@ -37,10 +39,15 @@ public sealed partial class SongListView : Control
     public float RowHeight { get; set; } = 42f;
     public int RowFontSize { get; set; } = 18;
 
-    public int RowCount => _rows.Count;
+    public int RowCount => _rowProvider != null ? _providerCount : _rows.Count;
     public int SelectedIndex => _selected;
-    public SongListRow GetRow(int i) => _rows[i];
-    public string GetText(int i) => i >= 0 && i < _rows.Count ? _rows[i].RawText : "";
+    public SongListRow GetRow(int i)
+    {
+        if (i < 0 || i >= RowCount) return new SongListRow();
+        return _rowProvider != null ? _rowProvider(i) : _rows[i];
+    }
+
+    public string GetText(int i) => i >= 0 && i < RowCount ? GetRow(i).RawText : "";
 
     private static readonly Color BgCol = new("10141b");
     private static readonly Color SelCol = new("1b3442");
@@ -67,7 +74,7 @@ public sealed partial class SongListView : Control
         QueueRedraw();
     }
 
-    private float ContentHeight => _rows.Count * RowHeight;
+    private float ContentHeight => RowCount * RowHeight;
     private float MaxScroll => Mathf.Max(0, ContentHeight - Size.Y);
 
     // ---------- 数据 ----------
@@ -75,11 +82,31 @@ public sealed partial class SongListView : Control
     public void Clear()
     {
         _rows.Clear();
+        _rowProvider = null;
+        _providerCount = 0;
         _selected = -1;
         _hover = -1;
         _scrollY = 0;
         QueueRedraw();
     }
+
+    /// <summary>
+    /// 数据源模式：列表只保存行数，滚动/绘制时按需生成可见行。
+    /// 大曲库（数万首）下不再一次性创建几万个字符串对象。
+    /// </summary>
+    public void SetProvider(int count, Func<int, SongListRow> provider)
+    {
+        _rows.Clear();
+        _rowProvider = provider;
+        _providerCount = Math.Max(0, count);
+        _selected = -1;
+        _hover = -1;
+        _scrollY = 0;
+        QueueRedraw();
+    }
+
+    /// <summary>让当前可见行按最新状态重绘（预计算完成后用）。</summary>
+    public void RefreshRows() => QueueRedraw();
 
     public int AddRow(SongListRow row)
     {
@@ -91,7 +118,7 @@ public sealed partial class SongListView : Control
 
     public void SetRow(int i, SongListRow row)
     {
-        if (i < 0 || i >= _rows.Count) return;
+        if (_rowProvider != null || i < 0 || i >= _rows.Count) return;
         _rows[i] = row;
         QueueRedraw();
     }
@@ -105,7 +132,7 @@ public sealed partial class SongListView : Control
 
     public void EnsureRowVisible(int i)
     {
-        if (i < 0 || i >= _rows.Count) return;
+        if (i < 0 || i >= RowCount) return;
         float top = i * RowHeight;
         float bottom = top + RowHeight;
         if (top < _scrollY) _scrollY = top;
@@ -116,9 +143,9 @@ public sealed partial class SongListView : Control
 
     private int RowAt(float yLocal)
     {
-        if (_rows.Count == 0) return -1;
+        if (RowCount == 0) return -1;
         int i = (int)Math.Floor((yLocal + _scrollY) / RowHeight);
-        return i >= 0 && i < _rows.Count ? i : -1;
+        return i >= 0 && i < RowCount ? i : -1;
     }
 
     private bool InScrollbar(Vector2 p) => MaxScroll > 0 && p.X >= Size.X - ScrollbarW;
@@ -236,7 +263,7 @@ public sealed partial class SongListView : Control
         DrawRect(new Rect2(Vector2.Zero, size), BgCol);
 
         var font = GetThemeDefaultFont();
-        if (font == null || _rows.Count == 0)
+        if (font == null || RowCount == 0)
         {
             DrawScrollbar();
             return;
@@ -244,8 +271,8 @@ public sealed partial class SongListView : Control
 
         float viewW = size.X - (MaxScroll > 0 ? ScrollbarW : 0);
         int fs = RowFontSize;
-        int first = Mathf.Clamp((int)Math.Floor(_scrollY / RowHeight), 0, _rows.Count - 1);
-        int last = Mathf.Clamp((int)Math.Floor((_scrollY + size.Y) / RowHeight), 0, _rows.Count - 1);
+        int first = Mathf.Clamp((int)Math.Floor(_scrollY / RowHeight), 0, RowCount - 1);
+        int last = Mathf.Clamp((int)Math.Floor((_scrollY + size.Y) / RowHeight), 0, RowCount - 1);
 
         float ascent = font.GetAscent(fs);
         float descent = font.GetDescent(fs);
@@ -258,7 +285,7 @@ public sealed partial class SongListView : Control
             if (i == _selected) DrawRect(rect, SelCol);
             else if (i == _hover) DrawRect(rect, HoverCol);
 
-            var row = _rows[i];
+            var row = GetRow(i);
             float baseline = top + (RowHeight - (ascent + descent)) * 0.5f + ascent;
 
             if (row.IsHeader)

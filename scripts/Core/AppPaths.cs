@@ -26,12 +26,27 @@ public static class AppPaths
     /// <summary>HUD 图片资源目录：文本/图片 HUD 组件用的图片、动图放这里。</summary>
     public static string PicturePath => Path.Combine(HudAssetsPath, "picture");
 
+    /// <summary>
+    /// 游戏自己的缓存根目录：lazer 元数据、全库难度/PP 预计算结果都放这里，
+    /// 不占系统盘 user:// 空间。导出后就是 exe 同级的 Cache 文件夹。
+    /// </summary>
+    public static string CacheRoot => Path.Combine(DataRoot, "Cache");
+
+    /// <summary>lazer Realm 元数据缓存目录。</summary>
+    public static string LazerCachePath => Path.Combine(CacheRoot, "Lazer");
+
+    /// <summary>全库难度 / PP 预计算缓存目录。</summary>
+    public static string ChartCachePath => Path.Combine(CacheRoot, "Charts");
+
     /// <summary>确保运行时数据目录存在。返回是否全部可用。</summary>
     public static bool EnsureDataDirectories()
     {
         bool ok = true;
         ok &= EnsureDirectory(ChartLibrary.MapsetPath);
         ok &= EnsureDirectory(SkinLibrary.SkinPath);
+        ok &= EnsureDirectory(CacheRoot);
+        ok &= EnsureDirectory(LazerCachePath);
+        ok &= EnsureDirectory(ChartCachePath);
         ok &= EnsureDirectory(HudAssetsPath);
         ok &= EnsureDirectory(PicturePath);
         return ok;

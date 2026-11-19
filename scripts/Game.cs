@@ -47,6 +47,10 @@ public sealed partial class Game : Control
         AppPaths.EnsureDataDirectories();
         // 歌曲文件夹注册表要在任何一次 ChartLibrary.Scan() 之前载入（启动音乐就会扫曲库）
         SongFolders.Load();
+        // 全库难度/PP 预计算缓存放到游戏目录，启动时直接载入，选歌列表无需等待点击计算
+        ChartDifficulty.LoadPersistentCache();
+        // 大曲库（尤其 1GB+ 的 lazer realm）在后台预热，主菜单/选歌页先保持可响应
+        _ = LazerLibrary.WarmupRegisteredAsync();
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();

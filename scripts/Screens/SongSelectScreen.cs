@@ -17,8 +17,22 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前筛选/排序结果里可见的歌（列表按这个显示）。</summary>
     private readonly List<SongSet> _visible = new();
 
+    /// <summary>列表行的轻量索引：只在绘制可见行时才生成歌词/星级字符串。</summary>
+    private readonly List<SongRowEntry> _rowEntries = new();
+    private readonly List<int> _visibleRowIndex = new();
+
+    private sealed class SongRowEntry
+    {
+        public string Header = "";
+        public int HeaderCount;
+        public SongSet? Song;
+        public int VisibleIndex;
+    }
+
     /// <summary>筛选引擎（后台计算，避免大数据量卡 UI）。</summary>
     private SongFilterEngine? _filter;
+    private bool _libraryLoading;
+    private int _lazerVersionSeen;
 
     /// <summary>搜索/筛选参数。</summary>
     /// <summary>搜索/筛选参数。用 static 记住上次选择，跨界面返回时不丢。</summary>
@@ -150,8 +164,9 @@ public sealed partial class SongSelectScreen : Screen
     protected override void Build()
     {
         _mods = Settings.CurrentMods();
-        LoadLibrary();
         BuildLayout();
+        _empty.Visible = false;
+        _chartSection.Visible = false;
 
         // Mod 覆盖层
         _modOverlay = new ModOverlay();
@@ -168,8 +183,7 @@ public sealed partial class SongSelectScreen : Screen
         _filter = new SongFilterEngine();
         _filter.Completed += OnFilterCompleted;
 
-        if (_songs.Count > 0) RequestFilter();
-        else ShowEmptyState();
+        LoadLibraryAsync();
 
         // 判定集下拉与预览与歌曲无关，末了统一刷一次
         RefreshJudgePicker();
@@ -242,10 +256,50 @@ public sealed partial class SongSelectScreen : Screen
         return $"{rec.Accuracy * 100:0.00}%";
     }
 
-    private void LoadLibrary()
+    /// <summary>
+    /// 曲库扫描放到后台，选歌页先显示「加载中」而不是在主线程卡住。
+    /// ChartLibrary 内部有扫描缓存；切换大曲库时这里只做一次列表拷贝。
+    /// </summary>
+    private async void LoadLibraryAsync()
     {
-        _songs.Clear();
-        _songs.AddRange(ChartLibrary.Scan());
+        if (_libraryLoading) return;
+        _libraryLoading = true;
+        _loadingLabel.Visible = true;
+        _loadingLabel.Text = Ui.T("select.loadingLibrary");
+
+        try
+        {
+            // 等后台预热好再扫描，保证 30k 首 lazer 曲库不会在主线程反复读 Realm
+            await LazerLibrary.WarmupRegisteredAsync();
+            var songs = await ChartLibrary.ScanAsync();
+            if (!IsInstanceValid(this)) return;
+
+            _songs.Clear();
+            _songs.AddRange(songs);
+            _loadingLabel.Visible = false;
+            _lazerVersionSeen = LazerLibrary.Version;
+
+            if (_songs.Count == 0)
+            {
+                ShowEmptyState();
+                return;
+            }
+
+            // 不点任何按钮也在后台把全库 osu/Sunny/PP 预热起来
+            StartStarPrefill();
+            RequestFilter();
+        }
+        catch (Exception e)
+        {
+            if (!IsInstanceValid(this)) return;
+            _loadingLabel.Visible = false;
+            Game.Instance?.Notify(Ui.T("select.libraryLoadFailed", e.Message), "error");
+            ShowEmptyState();
+        }
+        finally
+        {
+            _libraryLoading = false;
+        }
     }
 
     private void BuildLayout()
@@ -463,7 +517,8 @@ public sealed partial class SongSelectScreen : Screen
         _chartList = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 60),
+            // 多难度歌曲常见 6~10 个难度；给足高度，避免只露出两行
+            CustomMinimumSize = new Vector2(0, 260),
             AutoHeight = false,
         };
         _chartList.ItemSelected += idx => { _lastSelectedChartIndex = (int)idx; RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); RebuildHistoryRows(); };
@@ -831,6 +886,7 @@ public sealed partial class SongSelectScreen : Screen
                     catch { /* 单张失败不影响其它 */ }
                 }
             }
+            ChartDifficulty.SavePersistentCache();
         }, token);
     }
 
@@ -855,20 +911,15 @@ public sealed partial class SongSelectScreen : Screen
                     catch { /* 单张失败不影响其它 */ }
                 }
             }
+            ChartDifficulty.SavePersistentCache();
         }, token);
     }
 
     /// <summary>把左侧列表每一项的文字按当前缓存重刷（预计算完成后调用）。</summary>
     private void RefreshSongItemTexts()
     {
-        if (_songList == null) return;
-        for (int i = 0; i < _songList.RowCount; i++)
-        {
-            var row = _songList.GetRow(i);
-            if (row.IsHeader) continue;
-            int vi = row.VisibleIndex;
-            if (vi >= 0 && vi < _visible.Count) _songList.SetRow(i, BuildSongRow(_visible[vi], vi));
-        }
+        // 列表是懒加载的：只需要让可见行重绘，不能遍历整库重新拼字符串。
+        _songList?.RefreshRows();
     }
 
     private void OnEditSkinPressed()
@@ -1241,6 +1292,20 @@ public sealed partial class SongSelectScreen : Screen
         return string.Join("  ·  ", parts);
     }
 
+    private SongListRow BuildRowAt(int index)
+    {
+        var entry = _rowEntries[index];
+        if (entry.Song == null)
+        {
+            return new SongListRow
+            {
+                IsHeader = true,
+                RawText = $"— {entry.Header} ({entry.HeaderCount}) —",
+            };
+        }
+        return BuildSongRow(entry.Song, entry.VisibleIndex);
+    }
+
     /// <summary>构建自绘列表的一行：星级数字按算法分色，其余默认色。</summary>
     private SongListRow BuildSongRow(SongSet song, int visibleIndex)
     {
@@ -1265,7 +1330,7 @@ public sealed partial class SongSelectScreen : Screen
             row.Segments.Add(("  ·  ", Ui.TextDim));
         }
 
-        // PP（各难度取最大满 PP）
+        // PP（各难度取最大满 PP，优先使用预计算结果）
         if (Settings.ShowPp)
         {
             double maxPp = 0;
@@ -1273,8 +1338,9 @@ public sealed partial class SongSelectScreen : Screen
             {
                 var st = ChartDifficulty.TryPeek(c, _mods);
                 if (st == null) continue;
-                int hits = st.NoteCount > 0 ? st.NoteCount : c.Notes.Length;
-                maxPp = Math.Max(maxPp, ManiaPerformance.Pp(st.Osu, hits, 1.0));
+                maxPp = Math.Max(maxPp, st.FullPp > 0
+                    ? st.FullPp
+                    : ManiaPerformance.Pp(st.Osu, st.NoteCount > 0 ? st.NoteCount : c.Notes.Length, 1.0));
             }
             if (maxPp > 0)
             {
@@ -1417,8 +1483,7 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongRowSelected(int rowIndex)
     {
-        if (rowIndex < 0 || rowIndex >= _songList.RowCount) return;
-        int visibleIndex = _songList.GetRow(rowIndex).VisibleIndex;
+        int visibleIndex = ItemToVisibleIndex(rowIndex);
         if (visibleIndex < 0) return;   // 点到分组标题
         if (visibleIndex >= _visible.Count) return;
         if (_songList.SelectedIndex != rowIndex) _songList.SelectRow(rowIndex, false);
@@ -1427,8 +1492,7 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongRowActivated(int rowIndex)
     {
-        if (rowIndex < 0 || rowIndex >= _songList.RowCount) return;
-        int visibleIndex = _songList.GetRow(rowIndex).VisibleIndex;
+        int visibleIndex = ItemToVisibleIndex(rowIndex);
         if (visibleIndex < 0) return;
         SelectSong(visibleIndex);
         StartSelected();
@@ -1616,14 +1680,8 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_filter == null) return;
 
-        // 按星级排序前，先把所有谱面的 osu 星算出来（结果有内存缓存，第二次很快）
+        // 星级排序使用后台预计算/磁盘缓存的结果，不在主线程遍历整库。
         ChartDifficulty.SortMods = _mods;
-        if (_sort is SongSort.Rating or SongSort.Level)
-        {
-            foreach (var song in _songs)
-                foreach (var chart in song.Charts)
-                    ChartDifficulty.For(chart, _mods);
-        }
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
             Collections.FavoritesSnapshot(), BuildPlaylistFilter());
@@ -1673,24 +1731,34 @@ public sealed partial class SongSelectScreen : Screen
         var previous = _song;
 
         _visible.Clear();
+        _rowEntries.Clear();
+        _visibleRowIndex.Clear();
         _songList.Clear();
 
         foreach (var (header, list) in view.Groups)
         {
             if (header.Length > 0)
             {
-                _songList.AddRow(new SongListRow
+                _rowEntries.Add(new SongRowEntry
                 {
-                    IsHeader = true,
-                    RawText = $"— {header} ({list.Count}) —",
+                    Header = header,
+                    HeaderCount = list.Count,
                 });
             }
             foreach (var song in list)
             {
-                _songList.AddRow(BuildSongRow(song, _visible.Count));
+                _visibleRowIndex.Add(_rowEntries.Count);
+                _rowEntries.Add(new SongRowEntry
+                {
+                    Song = song,
+                    VisibleIndex = _visible.Count,
+                });
                 _visible.Add(song);
             }
         }
+
+        // 30k 首歌曲时不再一次性 BuildSongRow；列表绘制到哪一行才计算哪一行。
+        _songList.SetProvider(_rowEntries.Count, BuildRowAt);
 
         _countLabel.Text = Ui.T("select.countShort", view.TotalSongs, view.TotalCharts);
 
@@ -1749,20 +1817,20 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>把 _visible 下标映射到列表行号（跳过分组标题行）。</summary>
     private int VisibleToItemIndex(int visibleIndex)
     {
-        for (int i = 0; i < _songList.RowCount; i++)
-            if (_songList.GetRow(i).VisibleIndex == visibleIndex) return i;
-        return -1;
+        if (visibleIndex < 0 || visibleIndex >= _visibleRowIndex.Count) return -1;
+        return _visibleRowIndex[visibleIndex];
     }
 
     /// <summary>把列表行号映射回 _visible 下标（分组标题返回 -1）。</summary>
     private int ItemToVisibleIndex(int itemIndex)
     {
-        if (itemIndex < 0 || itemIndex >= _songList.RowCount) return -1;
-        return _songList.GetRow(itemIndex).VisibleIndex;
+        if (itemIndex < 0 || itemIndex >= _rowEntries.Count) return -1;
+        var entry = _rowEntries[itemIndex];
+        return entry.Song == null ? -1 : entry.VisibleIndex;
     }
 
     private bool IsHeaderRow(int itemIndex)
-        => itemIndex >= 0 && itemIndex < _songList.RowCount && _songList.GetRow(itemIndex).IsHeader;
+        => itemIndex >= 0 && itemIndex < _rowEntries.Count && _rowEntries[itemIndex].Song == null;
 
     private void SelectSong(int index, bool autoPreview = true)
     {
@@ -1793,6 +1861,9 @@ public sealed partial class SongSelectScreen : Screen
         _jacket.Texture = texture;
 
         _chartList.Clear();
+        // 难度列表按数量自适应高度：至少能完整看到约 5 行，多难度歌曲最多约 10 行
+        _chartList.CustomMinimumSize = new Vector2(0,
+            Mathf.Clamp(80 + _song.Charts.Count * 30, 160, 340));
         foreach (var chart in _song.Charts)
         {
             var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
@@ -2760,6 +2831,10 @@ public sealed partial class SongSelectScreen : Screen
     {
         UpdateHistoryDrawer(delta);
 
+        // lazer 导入/预热完成 → 重新读取合并后的曲库
+        if (!_libraryLoading && LazerLibrary.Version != _lazerVersionSeen)
+            LoadLibraryAsync();
+
         // 难度设置变化（缓存已失效）→ 重算当前难度并重启整库预计算
         if (ChartDifficulty.Revision != _lastDiffRevision)
         {
@@ -2787,6 +2862,7 @@ public sealed partial class SongSelectScreen : Screen
         {
             _osuJob = null;
             RefreshSongItemTexts();
+            if (_sort is SongSort.Rating or SongSort.Level) RequestFilter();
             StartSunnyPass();
         }
 

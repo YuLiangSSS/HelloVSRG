@@ -3,8 +3,10 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
@@ -13,14 +15,17 @@ namespace HelloVSRG.Core;
 ///
 /// 这里缓存的是 SongSet 元数据（曲名、难度、哈希文件路径），不是歌曲音频本体；
 /// 播放时仍然直接从 lazer 的 files 哈希文件读取，不额外占用一份歌曲存储。
-/// 磁盘缓存只用于重启后免于再次解析 realm；realm 文件大小 / 修改时间变化时自动失效。
+/// 磁盘缓存放在游戏目录 Cache/Lazer，只用于重启后免于再次解析大 realm；
+/// 重新导入同一个 realm 会覆盖缓存。
 /// </summary>
 public static class LazerLibrary
 {
-    private const string CatalogDir = "user://lazer_catalog";
-
     private static readonly object Gate = new();
     private static readonly Dictionary<string, CatalogEntry> Memory = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, object> PathLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static Task? _warmupTask;
+    private static string _warmupKey = "";
+    private static int _version;
 
     private sealed class CatalogEntry
     {
@@ -28,7 +33,30 @@ public static class LazerLibrary
         public List<SongSet> Sets = new();
     }
 
-    /// <summary>取某个 realm 的虚拟歌曲集；没有缓存时同步读取一次（由导入页后台任务预热时通常已有缓存）。</summary>
+    /// <summary>曲库版本号：预热/重新导入后递增，选歌页据此刷新列表。</summary>
+    public static int Version
+    {
+        get { lock (Gate) return _version; }
+    }
+
+    /// <summary>只在内存中取已预热结果；没有预热时不阻塞主线程。</summary>
+    public static IReadOnlyList<SongSet> TryGetSongs(string realmPath)
+    {
+        if (string.IsNullOrWhiteSpace(realmPath)) return Array.Empty<SongSet>();
+
+        string full;
+        try { full = Path.GetFullPath(realmPath); }
+        catch { return Array.Empty<SongSet>(); }
+
+        lock (Gate)
+        {
+            if (Memory.TryGetValue(full, out var cached))
+                return CloneSets(cached.Sets);
+        }
+        return Array.Empty<SongSet>();
+    }
+
+    /// <summary>取某个 realm 的虚拟歌曲集；没有缓存时读取一次。只应在后台线程调用。</summary>
     public static IReadOnlyList<SongSet> GetSongs(string realmPath)
     {
         if (string.IsNullOrWhiteSpace(realmPath)) return Array.Empty<SongSet>();
@@ -37,26 +65,82 @@ public static class LazerLibrary
         try { full = Path.GetFullPath(realmPath); }
         catch { return Array.Empty<SongSet>(); }
 
-        string signature = ComputeSignature(full);
+        // 同一个 realm 只允许一个线程解析，避免两个 Realm 实例同时打开大数据库
+        object pathLock;
+        lock (PathLocks)
+        {
+            if (!PathLocks.TryGetValue(full, out var existing))
+            {
+                existing = new object();
+                PathLocks[full] = existing;
+            }
+            pathLock = existing;
+        }
+
+        lock (pathLock)
+        {
+            lock (Gate)
+            {
+                if (Memory.TryGetValue(full, out var cached))
+                    return CloneSets(cached.Sets);
+            }
+
+            MigrateLegacyCatalog(full);
+            var fromDisk = LoadCatalog(full);
+            if (fromDisk != null)
+            {
+                lock (Gate)
+                {
+                    Memory[full] = fromDisk;
+                    _version++;
+                }
+                ChartLibrary.InvalidateCache();
+                return CloneSets(fromDisk.Sets);
+            }
+
+            // 没有磁盘缓存：读取 realm。调用方（预热任务/导入任务）保证不在 UI 主线程。
+            var summary = LazerImporter.Read(full, false, null);
+            Store(full, summary.Sets);
+            return CloneSets(summary.Sets);
+        }
+    }
+
+    /// <summary>预热所有已注册的 lazer 文件夹；多个入口共享同一个后台任务。</summary>
+    public static Task WarmupRegisteredAsync()
+    {
+        var paths = SongFolders.All
+            .Where(f => f.Type == SongFolderType.Lazer && f.Enabled && File.Exists(f.Path))
+            .Select(f => Path.GetFullPath(f.Path))
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (paths.Length == 0) return Task.CompletedTask;
+
+        string key = string.Join("|", paths);
         lock (Gate)
         {
-            if (Memory.TryGetValue(full, out var cached) &&
-                string.Equals(cached.Signature, signature, StringComparison.Ordinal))
-                return CloneSets(cached.Sets);
+            if (_warmupKey == key)
+            {
+                if (_warmupTask is { IsCompleted: false }) return _warmupTask;
+                if (_warmupTask is { IsCompleted: true }) return Task.CompletedTask;
+            }
         }
 
-        var fromDisk = LoadCatalog(full);
-        if (fromDisk != null && string.Equals(fromDisk.Signature, signature, StringComparison.Ordinal))
+        var task = Task.Run(() =>
         {
-            lock (Gate) Memory[full] = fromDisk;
-            return CloneSets(fromDisk.Sets);
-        }
+            foreach (string path in paths)
+            {
+                try { GetSongs(path); }
+                catch (Exception e) { GD.PushWarning($"lazer 曲库预热失败 {path}: {e.Message}"); }
+            }
+        });
 
-        // 没有磁盘缓存：只能同步读一次。导入按钮会先在后台调用 ReadAsync 并 Store，
-        // 这里主要覆盖用户手动改了 realm 或清理了缓存目录后的恢复。
-        var summary = LazerImporter.Read(full, null);
-        Store(full, summary.Sets);
-        return CloneSets(summary.Sets);
+        lock (Gate)
+        {
+            _warmupTask = task;
+            _warmupKey = key;
+        }
+        return task;
     }
 
     public static void Store(string realmPath, List<SongSet> sets)
@@ -73,8 +157,13 @@ public static class LazerLibrary
             Sets = CloneSets(sets),
         };
 
-        lock (Gate) Memory[full] = entry;
+        lock (Gate)
+        {
+            Memory[full] = entry;
+            _version++;
+        }
         SaveCatalog(full, entry);
+        ChartLibrary.InvalidateCache();
     }
 
     public static void Invalidate(string realmPath)
@@ -90,6 +179,10 @@ public static class LazerLibrary
         {
             string file = CatalogFile(full);
             if (File.Exists(file)) File.Delete(file);
+
+            string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(full));
+            string legacy = Path.Combine(ProjectSettings.GlobalizePath("user://lazer_catalog"), hash + ".json");
+            if (File.Exists(legacy)) File.Delete(legacy);
         }
         catch { }
     }
@@ -132,14 +225,43 @@ public static class LazerLibrary
     private static string CatalogFile(string realmPath)
     {
         string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(realmPath));
-        return Path.Combine(ProjectSettings.GlobalizePath(CatalogDir), hash + ".json");
+        return Path.Combine(AppPaths.LazerCachePath, hash + ".json");
+    }
+
+    /// <summary>旧版本的 lazer 缓存曾放在 user://，首次读取时搬到游戏目录并删掉 C 盘旧文件。</summary>
+    private static void MigrateLegacyCatalog(string realmPath)
+    {
+        try
+        {
+            string target = CatalogFile(realmPath);
+            if (File.Exists(target)) return;
+
+            string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(realmPath));
+            string legacyDir = ProjectSettings.GlobalizePath("user://lazer_catalog");
+            string legacy = Path.Combine(legacyDir, hash + ".json");
+            if (!File.Exists(legacy)) return;
+
+            Directory.CreateDirectory(AppPaths.LazerCachePath);
+            File.Copy(legacy, target, true);
+            try
+            {
+                File.Delete(legacy);
+                if (!Directory.EnumerateFileSystemEntries(legacyDir).Any())
+                    Directory.Delete(legacyDir);
+            }
+            catch { /* 删不掉也无碍，下次启动仍会用新缓存 */ }
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"lazer 旧缓存迁移失败：{e.Message}");
+        }
     }
 
     private static void SaveCatalog(string realmPath, CatalogEntry entry)
     {
         try
         {
-            string dir = ProjectSettings.GlobalizePath(CatalogDir);
+            string dir = AppPaths.LazerCachePath;
             Directory.CreateDirectory(dir);
 
             var model = new CatalogModel { Signature = entry.Signature };

@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
@@ -22,29 +23,39 @@ public static class ChartLibrary
     // 大曲库下每次全量扫盘并读音频时长很贵。用一个短时效缓存顶住同一帧/同一操作内的重复扫描。
     private static List<SongSet>? _cache;
     private static double _cacheStamp;
-    private static double _cacheTtl = 2.0;
+    private static double _cacheTtl = 600.0;
     private static bool _cacheBypass;
+    private static readonly object ScanGate = new();
 
     /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
     public static void InvalidateCache()
     {
-        _cache = null;
-        _cacheBypass = true;
+        lock (ScanGate)
+        {
+            _cache = null;
+            _cacheBypass = true;
+        }
     }
 
-    /// <summary>扫描 Mapset 下所有歌曲文件夹（带短时效缓存）。</summary>
+    /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存）。</summary>
     public static List<SongSet> Scan()
     {
-        double now = Time.GetTicksMsec() / 1000.0;
-        if (!_cacheBypass && _cache != null && now - _cacheStamp < _cacheTtl)
-            return _cache;
+        lock (ScanGate)
+        {
+            double now = Time.GetTicksMsec() / 1000.0;
+            if (!_cacheBypass && _cache != null && now - _cacheStamp < _cacheTtl)
+                return _cache;
 
-        _cacheBypass = false;
-        var songs = ScanCore();
-        _cache = songs;
-        _cacheStamp = now;
-        return songs;
+            _cacheBypass = false;
+            var songs = ScanCore();
+            _cache = songs;
+            _cacheStamp = now;
+            return songs;
+        }
     }
+
+    /// <summary>后台扫描；选歌等大页面用这个，避免主线程被磁盘/Realm 读取卡住。</summary>
+    public static Task<List<SongSet>> ScanAsync() => Task.Run(Scan);
 
     private static List<SongSet> ScanCore()
     {
@@ -75,7 +86,8 @@ public static class ChartLibrary
             if (reg.Type == SongFolderType.Lazer)
             {
                 if (!File.Exists(reg.Path)) continue;
-                foreach (var virtualSong in LazerLibrary.GetSongs(reg.Path))
+                // 只读已预热的内存缓存；首次 1GB+ realm 的读取放到后台预热，避免卡主线程
+                foreach (var virtualSong in LazerLibrary.TryGetSongs(reg.Path))
                 {
                     virtualSong.SourceRoot = reg.DisplayName;
                     songs.Add(virtualSong);

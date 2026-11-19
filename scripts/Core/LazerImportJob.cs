@@ -70,7 +70,7 @@ public static class LazerImportJob
     }
 
     /// <summary>开始一份 lazer realm 的后台读取。同一时间只允许一个任务。</summary>
-    public static bool Start(string realmPath)
+    public static bool Start(string realmPath, bool readCollections = false)
     {
         var game = HelloVSRG.Game.Instance;
         if (game == null || string.IsNullOrWhiteSpace(realmPath) || !File.Exists(realmPath)) return false;
@@ -95,16 +95,16 @@ public static class LazerImportJob
         int progressId = game.BeginProgress(Loc.T("notify.lazerImportTitle", realmName), "info");
         game.UpdateProgress(progressId, -1f, Loc.T("library.lazerReading", realmName));
 
-        _ = RunAsync(realmPath, progressId);
+        _ = RunAsync(realmPath, readCollections, progressId);
         return true;
     }
 
-    private static async Task RunAsync(string realmPath, int progressId)
+    private static async Task RunAsync(string realmPath, bool readCollections, int progressId)
     {
         LazerImportSummary summary;
         try
         {
-            summary = await LazerImporter.ReadAsync(realmPath, (ratio, detail) =>
+            summary = await LazerImporter.ReadAsync(realmPath, readCollections, (ratio, detail) =>
             {
                 lock (Gate)
                 {
@@ -146,6 +146,9 @@ public static class LazerImportJob
                 Loc.T("folders.lazerImportName", LazerImporter.DisplayNameForRealm(realmPath)));
             ChartLibrary.InvalidateCache();
         }
+
+        if (summary.Collections.Count > 0)
+            Collections.ImportLazerCollections(summary.Collections);
 
         string result;
         string kind;

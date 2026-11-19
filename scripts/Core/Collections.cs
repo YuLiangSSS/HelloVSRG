@@ -141,6 +141,39 @@ public static class Collections
 
     // ---------- 歌单 ----------
 
+    /// <summary>导入 lazer Realm 中的 BeatmapCollection（按名字合并，不删除已有歌单）。</summary>
+    public static int ImportLazerCollections(IEnumerable<LazerCollection> collections)
+    {
+        Load();
+        int added = 0;
+        int touched = 0;
+
+        foreach (var collection in collections)
+        {
+            string name = (collection.Name ?? "").Trim();
+            if (name.Length == 0) continue;
+
+            if (!Playlists.TryGetValue(name, out var set))
+            {
+                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Playlists[name] = set;
+            }
+
+            touched++;
+            foreach (string path in collection.ChartPaths)
+                if (path.Length > 0 && set.Add(path)) added++;
+        }
+
+        if (touched > 0)
+        {
+            _dirty = true;
+            Save();
+            Changed?.Invoke();
+        }
+
+        return added;
+    }
+
     public static IReadOnlyList<string> PlaylistNames
     {
         get { Load(); return Playlists.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList(); }

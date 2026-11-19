@@ -43,3 +43,6 @@ obj/
 
 # lazer 导入的独立曲库（运行时数据，不入库）
 /LazerImport/
+
+# 游戏目录下的运行时缓存（lazer 元数据、难度预计算）
+/Cache/

@@ -21,6 +21,7 @@ public sealed partial class LibraryScreen : Screen
     private Button _pickButton = null!;
     private Button _lazerButton = null!;
     private Button _backButton = null!;
+    private CheckBox _lazerCollectionsCheck = null!;
     private FileDialog? _dialog;
     private FileDialog? _lazerFolderPicker;
     private ConfirmationDialog? _realmDialog;
@@ -61,6 +62,10 @@ public sealed partial class LibraryScreen : Screen
         skinsPath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
         column.AddChild(skinsPath);
 
+        var cachePath = Ui.MakeLabel(Ui.T("library.cache", AppPaths.CacheRoot), 14, TextDim);
+        cachePath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
+        column.AddChild(cachePath);
+
         _status = Ui.MakeLabel(Ui.T("library.hint"), 19, TextColor);
         column.AddChild(_status);
 
@@ -84,6 +89,17 @@ public sealed partial class LibraryScreen : Screen
         _lazerButton = Ui.MakeButton(Ui.T("library.importLazer"), OnImportLazerPressed, 17);
         _lazerButton.SizeFlagsVertical = SizeFlags.ExpandFill;
         buttons.AddChild(_lazerButton);
+
+        _lazerCollectionsCheck = new CheckBox
+        {
+            Text = Ui.T("library.lazerCollections"),
+            ButtonPressed = true,
+            CustomMinimumSize = new Vector2(0, 34),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        _lazerCollectionsCheck.AddThemeFontSizeOverride("font_size", 15);
+        _lazerCollectionsCheck.TooltipText = Ui.T("library.lazerCollectionsHint");
+        buttons.AddChild(_lazerCollectionsCheck);
 
         _backButton = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
         _backButton.SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -300,7 +316,8 @@ public sealed partial class LibraryScreen : Screen
             return;
         }
 
-        if (!LazerImportJob.Start(realmPath))
+        bool readCollections = _lazerCollectionsCheck?.ButtonPressed ?? true;
+        if (!LazerImportJob.Start(realmPath, readCollections))
         {
             Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
             return;

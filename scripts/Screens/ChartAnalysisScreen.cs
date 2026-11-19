@@ -42,8 +42,10 @@ public sealed partial class ChartAnalysisScreen : Screen
         StarChips.AddTo(trailing, hstar, 14);
         if (Settings.ShowPp)
         {
-            int hits = hstar.NoteCount > 0 ? hstar.NoteCount : _chart.Notes.Length;
-            trailing.AddChild(Ui.MakeChip(ManiaPerformance.Format(ManiaPerformance.Pp(hstar.Osu, hits, 1.0)), new Color("ffe066"), 14));
+            double pp = hstar.FullPp > 0
+                ? hstar.FullPp
+                : ManiaPerformance.Pp(hstar.Osu, hstar.NoteCount > 0 ? hstar.NoteCount : _chart.Notes.Length, 1.0);
+            trailing.AddChild(Ui.MakeChip(ManiaPerformance.Format(pp), new Color("ffe066"), 14));
         }
 
         // 两个雷达

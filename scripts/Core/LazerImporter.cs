@@ -11,6 +11,12 @@ using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
+public sealed class LazerCollection
+{
+    public string Name = "";
+    public List<string> ChartPaths = new();
+}
+
 public sealed class LazerImportSummary
 {
     public int Songs;
@@ -23,6 +29,9 @@ public sealed class LazerImportSummary
     /// <summary>读取出来的虚拟歌曲集。只保存文件引用，不复制 .osu / 音频 / 背景。</summary>
     public readonly List<SongSet> Sets = new();
 
+    /// <summary>realm 中的 BeatmapCollection（收藏夹/歌单）。</summary>
+    public readonly List<LazerCollection> Collections = new();
+
     public readonly List<string> Errors = new();
 
     public string ToMessage()
@@ -30,6 +39,7 @@ public sealed class LazerImportSummary
         var sb = new StringBuilder();
         sb.Append(Loc.T("lazer.summary", Songs, Charts));
         if (SkippedNotMania > 0) sb.Append(Loc.T("lazer.summarySkipped", SkippedNotMania));
+        if (Collections.Count > 0) sb.Append(Loc.T("lazer.summaryCollections", Collections.Count));
         if (Errors.Count > 0)
         {
             sb.Append(Loc.T("lazer.summaryErrors", Errors.Count));
@@ -117,8 +127,9 @@ public static class LazerImporter
         return File.Exists(path) ? path : "";
     }
 
-    public static Task<LazerImportSummary> ReadAsync(string realmPath, Action<float, string>? onProgress = null)
-        => Task.Run(() => Read(realmPath, onProgress));
+    public static Task<LazerImportSummary> ReadAsync(string realmPath, bool readCollections = false,
+        Action<float, string>? onProgress = null)
+        => Task.Run(() => Read(realmPath, readCollections, onProgress));
 
     private sealed class ChartEntry
     {
@@ -140,9 +151,10 @@ public static class LazerImporter
         public readonly List<ChartEntry> Charts = new();
     }
 
-    public static LazerImportSummary Read(string realmPath, Action<float, string>? onProgress)
+    public static LazerImportSummary Read(string realmPath, bool readCollections, Action<float, string>? onProgress)
     {
         var summary = new LazerImportSummary { RealmPath = Path.GetFullPath(realmPath) };
+        var md5ToChart = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(realmPath)));
 
         string dataDir = Path.GetDirectoryName(summary.RealmPath) ?? "";
@@ -245,6 +257,10 @@ public static class LazerImporter
                             LengthMs = SafeDouble(map, "Length"),
                         };
 
+                        string md5 = SafeStr(map, "MD5Hash");
+                        if (md5.Length == 0) md5 = SafeStr(map, "Hash");
+                        if (md5.Length > 0) md5ToChart[md5] = osuPath;
+
                         string key = entry.AudioHash.Length > 0 ? entry.AudioHash
                             : (audioName.Length > 0 ? "name:" + audioName.ToLowerInvariant()
                                                    : "set:" + setHash + ":" + info.Version);
@@ -268,6 +284,8 @@ public static class LazerImporter
                     summary.Errors.Add(Loc.T("lazer.setFailed", e.Message));
                 }
             }
+
+            if (readCollections) ReadCollections(realm, md5ToChart, summary);
         }
 
         if (groups.Count == 0)
@@ -311,6 +329,43 @@ public static class LazerImporter
 
         onProgress?.Invoke(1f, "");
         return summary;
+    }
+
+    /// <summary>读取 lazer 的 BeatmapCollection（歌单/收藏夹），按 MD5 映射到已读取谱面。</summary>
+    private static void ReadCollections(Realm realm, Dictionary<string, string> md5ToChart, LazerImportSummary summary)
+    {
+        try
+        {
+            foreach (var collection in realm.DynamicApi.All("BeatmapCollection"))
+            {
+                string name = SafeStr(collection, "Name");
+                if (string.IsNullOrWhiteSpace(name)) continue;
+
+                IList<string>? hashes = null;
+                try { hashes = collection.DynamicApi.GetList<string>("BeatmapMD5Hashes"); }
+                catch
+                {
+                    try { hashes = collection.DynamicApi.GetList<string>("BeatmapHashes"); } catch { }
+                }
+                if (hashes == null) continue;
+
+                var paths = new List<string>();
+                foreach (string hash in hashes)
+                {
+                    if (string.IsNullOrWhiteSpace(hash)) continue;
+                    if (md5ToChart.TryGetValue(hash, out var path) && !paths.Contains(path))
+                        paths.Add(path);
+                }
+
+                if (paths.Count > 0)
+                    summary.Collections.Add(new LazerCollection { Name = name, ChartPaths = paths });
+            }
+        }
+        catch (Exception e)
+        {
+            // 某些版本的 realm 没有 BeatmapCollection 表，按无收藏夹处理
+            GD.PushWarning($"lazer 收藏夹读取失败：{e.Message}");
+        }
     }
 
     /// <summary>把一个音频分组映射成只读 SongSet；所有文件路径都指向 lazer 的 files 哈希库。</summary>
