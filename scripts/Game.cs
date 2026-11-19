@@ -29,6 +29,9 @@ public sealed partial class Game : Control
     /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
     public MusicManager Music { get; private set; } = null!;
 
+    /// <summary>全局通知中心（右上角通知按钮 / 历史）。</summary>
+    public NotificationCenter Notifications => _notifications;
+
     /// <summary>当前游戏窗口是否获得焦点，用于决定音乐是否进入失焦衰减。</summary>
     private bool _applicationFocused = true;
 
@@ -127,6 +130,7 @@ public sealed partial class Game : Control
         KeyBindings.Save();
         ScoreStore.Save();
         StatsStore.Flush();
+        ChartDifficulty.SavePersistentCache();
 
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;
@@ -154,6 +158,9 @@ public sealed partial class Game : Control
     /// <summary>切换界面；pushHistory = true 时把当前页记进返回栈。</summary>
     private Screen Swap(Screen next, bool pushHistory = false)
     {
+        // 游玩时把后台难度预计算降速，优先保证判定/渲染
+        ChartDifficulty.BackgroundLowPriority = next is PlayScreen;
+
         // 音乐与界面切换协调：
         // 全局音乐常驻播放，切任何界面都继续放，不因离开选歌/回主菜单而暂停或重启——
         // 只有进入游玩界面才停（游玩自带音轨）。
@@ -490,6 +497,14 @@ public sealed partial class Game : Control
     {
         if (@event is InputEventKey key && key.Pressed && !key.Echo)
         {
+            // 全局通知卡片覆盖层（默认 F2，可在设置里改）
+            if (KeyCombo.FromEvent(key).Equals(KeyBindings.GetCombo(BindAction.ToggleNotifications)))
+            {
+                _notifications.Toggle();
+                AcceptEvent();
+                return;
+            }
+
             // F1 快捷键速查浮层（游玩中不弹出，避免干扰）
             if (key.Keycode == Key.F1)
             {

@@ -153,6 +153,14 @@ public sealed partial class SongSelectScreen : Screen
     private Label? _historyTitle;
     private float _historyOpenT; // 0 = 收起，1 = 展开
 
+    // 右侧「消息记录」抽屉：在历史成绩标签下方
+    private Control? _messageRoot;
+    private PanelContainer? _messageTab;
+    private PanelContainer? _messagePanel;
+    private VBoxContainer? _messageRows;
+    private float _messageOpenT;
+    private int _messageHistoryVersion = -1;
+
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
 
@@ -196,6 +204,10 @@ public sealed partial class SongSelectScreen : Screen
 
         // 右侧「历史成绩」滑出抽屉（悬停卡片边缘滑出）
         BuildHistoryDrawer();
+        BuildMessageDrawer();
+
+        if (Game.Instance?.Notifications is { } notifications)
+            notifications.Changed += OnNotificationsChanged;
     }
 
     private void OnCollectionsChanged()
@@ -204,6 +216,12 @@ public sealed partial class SongSelectScreen : Screen
         if (_collectionFilter != null) BuildCollectionOptions();
         if (_favoritesOnly || _collectionMode >= 2) RequestFilter();
         RefreshFavoriteButton();
+    }
+
+    private void OnNotificationsChanged()
+    {
+        if (!IsInstanceValid(this)) return;
+        if (_messagePanel != null && _messageOpenT > 0.01f) RebuildMessageRows();
     }
 
     /// <summary>重建「全部 / 收藏 / 各歌单」下拉。</summary>
@@ -873,21 +891,41 @@ public sealed partial class SongSelectScreen : Screen
         _sunnyJob = null;
 
         var snapshot = new List<SongSet>(_songs);
+        var charts = FlattenCharts(snapshot);
         var mods = _mods.Clone();
+        var checkpoint = ChartDifficulty.LoadPrefillCheckpoint(key);
+        int start = Math.Clamp(checkpoint?.OsuIndex ?? 0, 0, charts.Count);
+        int sunnyIndex = checkpoint?.SunnyIndex ?? 0;
+
         _osuJob = System.Threading.Tasks.Task.Run(() =>
         {
-            foreach (var song in snapshot)
+            int i = start;
+            try
             {
-                if (token.IsCancellationRequested) return;
-                foreach (var chart in song.Charts)
+                for (; i < charts.Count; i++)
                 {
-                    if (token.IsCancellationRequested) return;
-                    try { ChartDifficulty.PrefillOsu(chart, mods); }
+                    if (token.IsCancellationRequested) break;
+                    try { ChartDifficulty.PrefillOsu(charts[i], mods); }
                     catch { /* 单张失败不影响其它 */ }
+                    if ((i & 31) == 31)
+                        ChartDifficulty.SavePrefillCheckpoint(key, i + 1, sunnyIndex);
+                    if (ChartDifficulty.BackgroundLowPriority) System.Threading.Thread.Sleep(4);
                 }
             }
-            ChartDifficulty.SavePersistentCache();
+            finally
+            {
+                ChartDifficulty.SavePrefillCheckpoint(key, i, sunnyIndex);
+                ChartDifficulty.SavePersistentCache();
+            }
         }, token);
+    }
+
+    private static List<ChartInfo> FlattenCharts(IEnumerable<SongSet> songs)
+    {
+        var charts = new List<ChartInfo>();
+        foreach (var song in songs)
+            charts.AddRange(song.Charts);
+        return charts;
     }
 
     /// <summary>第二遍：补算 Sunny 星（较重），完成后刷新 ☀️ 区间。</summary>
@@ -898,20 +936,34 @@ public sealed partial class SongSelectScreen : Screen
         if (token.IsCancellationRequested) return;
 
         var snapshot = new List<SongSet>(_songs);
+        var charts = FlattenCharts(snapshot);
         var mods = _mods.Clone();
+        string key = _starPrefillKey;
+        var checkpoint = ChartDifficulty.LoadPrefillCheckpoint(key);
+        int start = Math.Clamp(checkpoint?.SunnyIndex ?? 0, 0, charts.Count);
+
         _sunnyJob = System.Threading.Tasks.Task.Run(() =>
         {
-            foreach (var song in snapshot)
+            int i = start;
+            try
             {
-                if (token.IsCancellationRequested) return;
-                foreach (var chart in song.Charts)
+                for (; i < charts.Count; i++)
                 {
-                    if (token.IsCancellationRequested) return;
-                    try { ChartDifficulty.PrefillSunny(chart, mods); }
+                    if (token.IsCancellationRequested) break;
+                    try { ChartDifficulty.PrefillSunny(charts[i], mods); }
                     catch { /* 单张失败不影响其它 */ }
+                    if ((i & 31) == 31)
+                        ChartDifficulty.SavePrefillCheckpoint(key, charts.Count, i + 1);
+                    if (ChartDifficulty.BackgroundLowPriority) System.Threading.Thread.Sleep(4);
                 }
             }
-            ChartDifficulty.SavePersistentCache();
+            finally
+            {
+                ChartDifficulty.SavePrefillCheckpoint(key, charts.Count, i);
+                ChartDifficulty.SavePersistentCache();
+                if (!token.IsCancellationRequested && i >= charts.Count)
+                    ChartDifficulty.ClearPrefillCheckpoint();
+            }
         }, token);
     }
 
@@ -2323,6 +2375,48 @@ public sealed partial class SongSelectScreen : Screen
         scroll.AddChild(_historyRows);
     }
 
+    /// <summary>在历史成绩标签下方建「消息记录」标签；鼠标悬停弹出通知卡片列表。</summary>
+    private void BuildMessageDrawer()
+    {
+        _messageRoot = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(_messageRoot);
+        AddChild(_messageRoot);
+
+        _messageTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Pink with { A = 0.75f }, 2, 10, 8, 8);
+        tabStyle.CornerRadiusTopRight = 0;
+        tabStyle.CornerRadiusBottomRight = 0;
+        tabStyle.BorderWidthRight = 0;
+        _messageTab.AddThemeStyleboxOverride("panel", tabStyle);
+        var tabLabel = Ui.MakeLabel(Ui.T("notify.tab"), 15, Ui.Pink);
+        tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        tabLabel.VerticalAlignment = VerticalAlignment.Center;
+        _messageTab.AddChild(tabLabel);
+        _messageRoot.AddChild(_messageTab);
+
+        _messagePanel = Ui.MakeCard(Ui.Panel, Ui.Pink with { A = 0.35f }, 12, 12);
+        _messagePanel.MouseFilter = MouseFilterEnum.Stop;
+        _messagePanel.Visible = false;
+        _messageRoot.AddChild(_messagePanel);
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        _messagePanel.AddChild(box);
+
+        box.AddChild(Ui.MakeLabel(Ui.T("notify.historyTitle"), 17, Ui.Pink));
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        _messageRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _messageRows.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(_messageRows);
+    }
+
     /// <summary>按窗口尺寸摆放「小标签 + 滑出卡片」：标签卡在卡片左上角、是卡片的一部分。</summary>
     private void LayoutHistoryDrawer()
     {
@@ -2366,6 +2460,108 @@ public sealed partial class SongSelectScreen : Screen
         if (Mathf.Abs(target - _historyOpenT) < 0.0015f) _historyOpenT = target;
 
         LayoutHistoryDrawer();
+    }
+
+    private void LayoutMessageDrawer()
+    {
+        if (_messageRoot == null || _messagePanel == null || _messageTab == null) return;
+
+        var size = Size;
+        if (size.X < 80) size = GetViewportRect().Size;
+
+        const float tabW = 56f, tabH = 92f, margin = 14f;
+        float panelW = Mathf.Min(440f, size.X * 0.34f);
+        float panelH = size.Y - 2 * margin;
+        _messagePanel.Size = new Vector2(panelW, panelH);
+
+        float openX = size.X - panelW;
+        float closedX = size.X - 2f;
+        float t = _messageOpenT * _messageOpenT * (3f - 2f * _messageOpenT);
+        float px = Mathf.Lerp(closedX, openX, t);
+        _messagePanel.Position = new Vector2(px, margin);
+        _messagePanel.Visible = _messageOpenT > 0.005f;
+
+        _messageTab.Size = new Vector2(tabW, tabH);
+        float tabY = Mathf.Max(margin + 8f, size.Y * 0.09f) + tabH + 10f;
+        _messageTab.Position = new Vector2(px - tabW + 2f, tabY);
+    }
+
+    private void UpdateMessageDrawer(double delta)
+    {
+        if (_messageRoot == null || _messageTab == null || _messagePanel == null) return;
+
+        var mp = _messageRoot.GetLocalMousePosition();
+        var tabRect = new Rect2(_messageTab.Position, _messageTab.Size).Grow(6);
+        var panelRect = new Rect2(_messagePanel.Position, _messagePanel.Size).Grow(6);
+        bool hover = tabRect.HasPoint(mp) || (_messageOpenT > 0.01f && panelRect.HasPoint(mp));
+        float target = hover ? 1f : 0f;
+
+        if (target > 0.01f && _messageOpenT <= 0.01f) RebuildMessageRows();
+
+        _messageOpenT += (target - _messageOpenT) * (1f - Mathf.Exp(-12f * (float)delta));
+        if (Mathf.Abs(target - _messageOpenT) < 0.0015f) _messageOpenT = target;
+        LayoutMessageDrawer();
+    }
+
+    /// <summary>重建消息记录卡片（最新在上）。</summary>
+    private void RebuildMessageRows()
+    {
+        if (_messageRows == null) return;
+        foreach (var child in _messageRows.GetChildren())
+        {
+            _messageRows.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var records = Game.Instance?.Notifications?.GetHistorySnapshot();
+        if (records == null || records.Count == 0)
+        {
+            var empty = Ui.MakeLabel(Ui.T("notify.empty"), 13, TextDim);
+            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _messageRows.AddChild(empty);
+            return;
+        }
+
+        // 最多展示最近 40 条，最新消息在最上方
+        int start = Math.Max(0, records.Count - 40);
+        for (int i = records.Count - 1; i >= start; i--)
+        {
+            var rec = records[i];
+            Color accent = rec.Kind switch
+            {
+                "success" => new Color("5ce68a"),
+                "error" => Ui.Danger,
+                _ => Ui.Accent,
+            };
+
+            var card = Ui.MakeCard(new Color(0, 0, 0, 0), accent with { A = 0.35f }, 8, 8);
+            var col = new VBoxContainer();
+            col.AddThemeConstantOverride("separation", 3);
+            card.AddChild(col);
+
+            var message = Ui.MakeLabel(rec.Message, 13, Ui.Text);
+            message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            col.AddChild(message);
+
+            if (!string.IsNullOrWhiteSpace(rec.Detail))
+            {
+                var detail = Ui.MakeLabel(rec.Detail, 12, TextDim);
+                detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                col.AddChild(detail);
+            }
+
+            if (rec.Persistent && rec.Progress >= 0f)
+            {
+                var bar = new ProgressTrack { CustomMinimumSize = new Vector2(0, 5) };
+                bar.SetRatio(rec.Progress);
+                col.AddChild(bar);
+            }
+
+            var time = Ui.MakeLabel(rec.CreatedUtc.ToLocalTime().ToString("HH:mm:ss"), 11, TextDim);
+            col.AddChild(time);
+
+            _messageRows.AddChild(card);
+        }
     }
 
     /// <summary>重建右侧历史成绩列表（当前难度的历史）。</summary>
@@ -2830,6 +3026,7 @@ public sealed partial class SongSelectScreen : Screen
     public override void _Process(double delta)
     {
         UpdateHistoryDrawer(delta);
+        UpdateMessageDrawer(delta);
 
         // lazer 导入/预热完成 → 重新读取合并后的曲库
         if (!_libraryLoading && LazerLibrary.Version != _lazerVersionSeen)
@@ -2945,6 +3142,12 @@ public sealed partial class SongSelectScreen : Screen
     {
         ScoreStore.Changed -= OnScoresChanged;
         Collections.Changed -= OnCollectionsChanged;
+        if (Game.Instance?.Notifications is { } notifications)
+            notifications.Changed -= OnNotificationsChanged;
+        // 离开选歌/进入游玩时停止后台难度预计算，避免占用游玩 CPU
+        _starCts?.Cancel();
+        _starCts?.Dispose();
+        _starCts = null;
         _filter?.Dispose();
         base._ExitTree();
     }

@@ -52,8 +52,65 @@ public static class ChartDifficulty
     /// <summary>排序/推荐用的当前 Mod 快照（SongSelect 在筛选前写入）。</summary>
     public static GameMods SortMods = new();
 
+    /// <summary>游玩中把后台预计算降速，避免抢 CPU 影响判定。</summary>
+    public static volatile bool BackgroundLowPriority;
+
     /// <summary>调试用：当前缓存条目数。</summary>
     public static int CachedCount { get { lock (Gate) return Cache.Count; } }
+
+    /// <summary>全库预计算的断点（按当前 mods/设置 key 分开保存）。</summary>
+    public sealed class PrefillCheckpoint
+    {
+        public string Key { get; set; } = "";
+        public int OsuIndex { get; set; }
+        public int SunnyIndex { get; set; }
+    }
+
+    private static string PrefillProgressFile => Path.Combine(AppPaths.ChartCachePath, "chart_progress.json");
+
+    public static PrefillCheckpoint? LoadPrefillCheckpoint(string key)
+    {
+        try
+        {
+            string file = PrefillProgressFile;
+            if (!File.Exists(file)) return null;
+            var checkpoint = JsonSerializer.Deserialize<PrefillCheckpoint>(File.ReadAllText(file));
+            return checkpoint != null && string.Equals(checkpoint.Key, key, StringComparison.Ordinal)
+                ? checkpoint : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void SavePrefillCheckpoint(string key, int osuIndex, int sunnyIndex)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.ChartCachePath);
+            File.WriteAllText(PrefillProgressFile, JsonSerializer.Serialize(new PrefillCheckpoint
+            {
+                Key = key,
+                OsuIndex = Math.Max(0, osuIndex),
+                SunnyIndex = Math.Max(0, sunnyIndex),
+            }));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"预计算断点保存失败：{e.Message}");
+        }
+    }
+
+    public static void ClearPrefillCheckpoint()
+    {
+        try
+        {
+            string file = PrefillProgressFile;
+            if (File.Exists(file)) File.Delete(file);
+        }
+        catch { }
+    }
 
     private sealed class CacheEntry
     {

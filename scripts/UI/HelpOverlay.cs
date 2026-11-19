@@ -57,6 +57,7 @@ public sealed partial class HelpOverlay : Control
         AppendSection(box, Ui.T("help.secGlobal"), new (string, string)[]
         {
             ("F1", Ui.T("help.f1")),
+            (KeyBindings.GetCombo(BindAction.ToggleNotifications).DisplayName(), Ui.T("bind.notifications")),
             ("F11", Ui.T("help.f11")),
             (Ui.T("help.altWheelKey"), Ui.T("help.altWheel")),
         });

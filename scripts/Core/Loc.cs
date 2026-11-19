@@ -718,6 +718,7 @@ public static class Loc
         ["bind.retry"] = ("重试", "Retry"),
         ["bind.skipRest"] = ("跳过休息段 / 前奏", "Skip Rest / Intro"),
         ["bind.reloadSkin"] = ("重新加载皮肤", "Reload Skin"),
+        ["bind.notifications"] = ("通知历史", "Notification history"),
         ["bind.waiting"] = ("按下按键…", "Press a key…"),
         ["bind.conflict"] = ("该键已被「{0}」占用", "Already used by \"{0}\""),
         ["bind.conflictLane"] = ("该键已是 {0}K 第 {1} 列的游玩按键", "Already the {0}K lane {1} play key"),
@@ -845,6 +846,10 @@ public static class Loc
             "This skin has no config for the current key count; those parts fall back to defaults."),
 
         // 通知
+        ["notify.button"] = ("通知", "Notifications"),
+        ["notify.historyTitle"] = ("通知历史", "Notification History"),
+        ["notify.empty"] = ("暂无通知", "No notifications"),
+        ["notify.tab"] = ("消息", "Messages"),
         ["notify.songImported"] = ("成功导入 {0} 首歌 / {1} 个难度", "Imported {0} songs / {1} charts"),
         ["notify.skinImported"] = ("成功导入皮肤", "Skin imported"),
         ["notify.songFailed"] = ("导入失败：{0}", "Import failed: {0}"),

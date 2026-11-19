@@ -89,6 +89,9 @@ public enum BindAction
 
     /// <summary>跳过休息段 / 前奏（跳到下一个音符前）。</summary>
     SkipRest,
+
+    /// <summary>打开 / 关闭全局通知卡片覆盖层。</summary>
+    ToggleNotifications,
 }
 
 /// <summary>
@@ -114,6 +117,7 @@ public static class KeyBindings
         BindAction.Retry,
         BindAction.SkipRest,
         BindAction.ReloadSkin,
+        BindAction.ToggleNotifications,
     };
 
     private static readonly Dictionary<BindAction, KeyCombo> Defaults = new()
@@ -129,6 +133,7 @@ public static class KeyBindings
         // 与 osu 一致：Ctrl+Alt+Shift+S 重载皮肤
         [BindAction.ReloadSkin] = new(Key.S,
             KeyModifierMask.MaskCtrl | KeyModifierMask.MaskAlt | KeyModifierMask.MaskShift),
+        [BindAction.ToggleNotifications] = new(Key.F2),
     };
 
     private static readonly Dictionary<BindAction, KeyCombo> Current = new(Defaults);
@@ -199,6 +204,7 @@ public static class KeyBindings
         BindAction.Retry => "bind.retry",
         BindAction.SkipRest => "bind.skipRest",
         BindAction.ReloadSkin => "bind.reloadSkin",
+        BindAction.ToggleNotifications => "bind.notifications",
         _ => "bind.unknown",
     };
 
