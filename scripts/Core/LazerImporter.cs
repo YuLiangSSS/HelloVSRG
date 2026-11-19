@@ -11,46 +11,44 @@ using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
-/// <summary>
-/// 从 osu!lazer / ez2lazer 的数据目录读取谱面并导入到本游戏曲库。
-///
-/// 只读取「谱面相关」数据（BeatmapSet / Beatmap / BeatmapMetadata / 文件映射），
-/// 不碰皮肤、设置、成绩等。为兼容官方 lazer 与社区魔改版（例如 ez2lazer）不同的
-/// realm schema / 版本号，这里用 Realm 的「动态模式 + 只读」打开：
-/// 动态模式直接从文件读取 schema，因此不关心对象类型有多少、字段有多少、版本号是多少。
-/// </summary>
 public sealed class LazerImportSummary
 {
     public int Songs;
     public int Charts;
     public int SkippedNotMania;
 
-    /// <summary>本次导入落盘的目标根目录（每个 realm 一个独立曲库目录）。</summary>
-    public string TargetRoot = "";
+    /// <summary>realm 文件绝对路径。</summary>
+    public string RealmPath = "";
+
+    /// <summary>读取出来的虚拟歌曲集。只保存文件引用，不复制 .osu / 音频 / 背景。</summary>
+    public readonly List<SongSet> Sets = new();
 
     public readonly List<string> Errors = new();
 
     public string ToMessage()
     {
         var sb = new StringBuilder();
-        sb.Append(Loc.T("import.summary", Songs, Charts));
-        if (SkippedNotMania > 0) sb.Append(Loc.T("import.summarySkipped", SkippedNotMania));
+        sb.Append(Loc.T("lazer.summary", Songs, Charts));
+        if (SkippedNotMania > 0) sb.Append(Loc.T("lazer.summarySkipped", SkippedNotMania));
         if (Errors.Count > 0)
         {
-            sb.Append(Loc.T("import.summaryErrors", Errors.Count));
+            sb.Append(Loc.T("lazer.summaryErrors", Errors.Count));
             for (int i = 0; i < Math.Min(Errors.Count, 5); i++) sb.Append("\n  ").Append(Errors[i]);
         }
         return sb.ToString();
     }
 }
 
+/// <summary>
+/// 直接读取 osu!lazer / ez2lazer 的 Realm 数据库与 files 哈希库。
+///
+/// lazer 的谱面文件不是普通目录结构：Realm 里的 BeatmapSet.Files 记录「原始文件名 → SHA-256」，
+/// 实际内容在 files/&lt;首字符&gt;/&lt;前两字符&gt;/&lt;hash&gt;。这里把这种结构映射成内存里的 SongSet：
+/// ChartPath / AudioPath / BackgroundPath 都直接指向哈希文件，播放和解析时按魔数识别格式。
+/// 因此导入 lazer 数据只建立引用，不复制歌曲、音频或背景，原库增删歌曲也不会产生第二份缓存。
+/// </summary>
 public static class LazerImporter
 {
-    private static readonly HashSet<string> SkippedAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".mp4", ".avi", ".mov", ".wmv", ".flv", ".webm", ".mkv",
-    };
-
     /// <summary>递归查找一个目录下所有 .realm 文件（跳过 .realm.lock / 管理目录）。</summary>
     public static List<string> FindRealms(string folder, int maxDepth = 4)
     {
@@ -90,45 +88,6 @@ public static class LazerImporter
         return results;
     }
 
-    /// <summary>realm 里记录的文件按 SHA-256 分层存放：files/&lt;首字符&gt;/&lt;前两字符&gt;/&lt;hash&gt;。</summary>
-    private static string ResolveStoragePath(string filesDir, string hash)
-    {
-        if (string.IsNullOrEmpty(hash)) return "";
-        string layered = Path.Combine(filesDir, hash[..1], hash[..Math.Min(2, hash.Length)], hash);
-        if (File.Exists(layered)) return layered;
-        // 兼容某些把文件平铺存放的版本
-        string flat = Path.Combine(filesDir, hash);
-        if (File.Exists(flat)) return flat;
-        return layered;
-    }
-
-    public static Task<LazerImportSummary> ImportAsync(string realmPath, Action<float, string>? onProgress = null)
-        => Task.Run(() => Import(realmPath, null, onProgress));
-
-    /// <summary>导入到指定曲库根目录（null / 空 = 游戏默认 Mapset）。</summary>
-    public static Task<LazerImportSummary> ImportAsync(string realmPath, string? targetRoot,
-        Action<float, string>? onProgress = null)
-        => Task.Run(() => Import(realmPath, targetRoot, onProgress));
-
-    /// <summary>
-    /// 为一个 realm 生成独立的导入目录。目录名带来源文件夹名与路径短哈希：
-    /// 同一 realm 重复导入会稳定复用同一目录，不同安装不会互相覆盖。
-    /// </summary>
-    public static string TargetRootForRealm(string realmPath)
-    {
-        string full = Path.GetFullPath(realmPath);
-        string dataDir = Path.GetDirectoryName(full) ?? "";
-        string parent = Path.GetFileName(dataDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (string.IsNullOrWhiteSpace(parent)) parent = "lazer";
-
-        string readable = Sanitize($"{parent}-{Path.GetFileNameWithoutExtension(full)}");
-        if (readable.Length > 60) readable = readable[..60].TrimEnd();
-        string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(full));
-        if (hash.Length > 6) hash = hash[..6];
-
-        return Path.Combine(AppPaths.LazerImportPath, $"{readable}-{hash}");
-    }
-
     /// <summary>给界面显示的来源名，例如 “osu / client.realm”。</summary>
     public static string DisplayNameForRealm(string realmPath)
     {
@@ -139,31 +98,54 @@ public static class LazerImporter
         return $"{parent} / {Path.GetFileName(full)}";
     }
 
+    /// <summary>realm 里记录的文件按 SHA-256 分层存放：files/&lt;首字符&gt;/&lt;前两字符&gt;/&lt;hash&gt;。</summary>
+    public static string ResolveStoragePath(string filesDir, string hash)
+    {
+        if (string.IsNullOrEmpty(hash)) return "";
+        string layered = Path.Combine(filesDir, hash[..1], hash[..Math.Min(2, hash.Length)], hash);
+        if (File.Exists(layered)) return layered;
+        // 兼容某些把文件平铺存放的版本
+        string flat = Path.Combine(filesDir, hash);
+        if (File.Exists(flat)) return flat;
+        return layered;
+    }
+
+    private static string ResolveExisting(string filesDir, string hash)
+    {
+        if (string.IsNullOrWhiteSpace(hash)) return "";
+        string path = ResolveStoragePath(filesDir, hash);
+        return File.Exists(path) ? path : "";
+    }
+
+    public static Task<LazerImportSummary> ReadAsync(string realmPath, Action<float, string>? onProgress = null)
+        => Task.Run(() => Read(realmPath, onProgress));
+
     private sealed class ChartEntry
     {
+        public ChartInfo Info = new();
+        public string OsuHash = "";
         public string OsuPath = "";
-        public string Version = "";
         public string AudioName = "";
         public string AudioHash = "";
         public string BackgroundName = "";
         public string BackgroundHash = "";
+        public double LengthMs;
     }
 
     private sealed class SongGroup
     {
         public string Title = "";
         public string Artist = "";
+        public string SetHash = "";
         public readonly List<ChartEntry> Charts = new();
     }
 
-    private static LazerImportSummary Import(string realmPath, string? targetRoot, Action<float, string>? onProgress)
+    public static LazerImportSummary Read(string realmPath, Action<float, string>? onProgress)
     {
-        var summary = new LazerImportSummary();
-        string importRoot = string.IsNullOrWhiteSpace(targetRoot) ? ChartLibrary.MapsetPath : targetRoot!;
-        summary.TargetRoot = importRoot;
+        var summary = new LazerImportSummary { RealmPath = Path.GetFullPath(realmPath) };
         onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(realmPath)));
 
-        string dataDir = Path.GetDirectoryName(Path.GetFullPath(realmPath)) ?? "";
+        string dataDir = Path.GetDirectoryName(summary.RealmPath) ?? "";
         string filesDir = Path.Combine(dataDir, "files");
         if (!Directory.Exists(filesDir))
             summary.Errors.Add(Loc.T("lazer.noFilesDir", filesDir));
@@ -171,7 +153,7 @@ public static class LazerImporter
         Realm realm;
         try
         {
-            realm = Realm.GetInstance(new RealmConfiguration(realmPath) { IsReadOnly = true, IsDynamic = true });
+            realm = Realm.GetInstance(new RealmConfiguration(summary.RealmPath) { IsReadOnly = true, IsDynamic = true });
         }
         catch (Exception e)
         {
@@ -207,7 +189,7 @@ public static class LazerImporter
                     }
                     catch { }
 
-                    // 本 set 内按「音频」分组（和 osz 导入一致，一首歌一个文件夹）
+                    string setHash = SafeStr(set, "Hash");
                     var setGroups = new Dictionary<string, SongGroup>(StringComparer.OrdinalIgnoreCase);
 
                     foreach (var map in set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps"))
@@ -220,8 +202,8 @@ public static class LazerImporter
                         }
 
                         string osuHash = SafeStr(map, "Hash");
-                        string osuPath = ResolveStoragePath(filesDir, osuHash);
-                        if (osuHash.Length == 0 || !File.Exists(osuPath))
+                        string osuPath = ResolveExisting(filesDir, osuHash);
+                        if (osuHash.Length == 0 || osuPath.Length == 0)
                         {
                             summary.Errors.Add(Loc.T("lazer.missingOsu", osuHash));
                             continue;
@@ -253,17 +235,19 @@ public static class LazerImporter
 
                         var entry = new ChartEntry
                         {
+                            Info = info,
+                            OsuHash = osuHash,
                             OsuPath = osuPath,
-                            Version = info.Version,
                             AudioName = audioName,
                             AudioHash = ResolveHash(usageByRel, usageByBase, audioName),
                             BackgroundName = bgName,
                             BackgroundHash = ResolveHash(usageByRel, usageByBase, bgName),
+                            LengthMs = SafeDouble(map, "Length"),
                         };
 
                         string key = entry.AudioHash.Length > 0 ? entry.AudioHash
                             : (audioName.Length > 0 ? "name:" + audioName.ToLowerInvariant()
-                                                    : "set:" + SafeStr(set, "Hash") + ":" + info.Version);
+                                                   : "set:" + setHash + ":" + info.Version);
 
                         if (!setGroups.TryGetValue(key, out var group))
                         {
@@ -271,6 +255,7 @@ public static class LazerImporter
                             {
                                 Title = info.Title,
                                 Artist = info.Artist,
+                                SetHash = setHash,
                             };
                         }
                         group.Charts.Add(entry);
@@ -306,10 +291,12 @@ public static class LazerImporter
                 Loc.T("import.groupProgress", Path.GetFileName(realmPath), done + 1, groups.Count));
             try
             {
-                if (ImportGroup(group, filesDir, nameCounts, importRoot, summary))
+                var song = BuildSongSet(group, filesDir, nameCounts, summary.RealmPath);
+                if (song != null && song.Charts.Count > 0)
                 {
+                    summary.Sets.Add(song);
                     summary.Songs++;
-                    summary.Charts += group.Charts.Count;
+                    summary.Charts += song.Charts.Count;
                 }
             }
             catch (Exception e)
@@ -326,79 +313,60 @@ public static class LazerImporter
         return summary;
     }
 
-    /// <summary>把一个音频分组落成一个歌曲文件夹；返回是否实际导入（false = 已存在跳过）。</summary>
-    private static bool ImportGroup(SongGroup group, string filesDir,
-        IReadOnlyDictionary<string, int> nameCounts, string root, LazerImportSummary summary)
+    /// <summary>把一个音频分组映射成只读 SongSet；所有文件路径都指向 lazer 的 files 哈希库。</summary>
+    private static SongSet? BuildSongSet(SongGroup group, string filesDir,
+        IReadOnlyDictionary<string, int> nameCounts, string realmPath)
     {
-        Directory.CreateDirectory(root);
-
         string baseName = BaseName(group);
         if (nameCounts.TryGetValue(baseName, out int count) && count > 1 && group.Charts.Count > 0)
-            baseName = $"{baseName} [{group.Charts[0].Version}]";
+            baseName = $"{baseName} [{group.Charts[0].Info.Version}]";
 
-        string sanitized = Sanitize(baseName);
-        string folder = Path.Combine(root, sanitized);
+        string folderName = Sanitize(baseName);
+        string setKey = group.Charts.Count > 0 ? group.Charts[0].OsuHash : group.SetHash;
+        string virtualPath = realmPath + "::" + setKey;
 
-        if (Directory.Exists(folder) && IsSameSong(folder, group)) return false;
+        var song = new SongSet
+        {
+            FolderPath = virtualPath,
+            FolderName = folderName,
+            Title = group.Title,
+            Artist = group.Artist,
+            SourceRoot = LazerSourceLabel(realmPath),
+            LastPlayedUtc = LibraryMeta.GetLastPlayed(virtualPath),
+            AddedUtc = LibraryMeta.GetAdded(virtualPath),
+        };
 
-        int n = 2;
-        while (Directory.Exists(folder))
-            folder = Path.Combine(root, $"{sanitized} ({n++})");
-        Directory.CreateDirectory(folder);
-
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var chart in group.Charts)
         {
-            string osuName = Sanitize(FirstNonEmpty(chart.Version, "Normal"));
-            string candidate = osuName + ".osu";
-            int dup = 2;
-            while (!usedNames.Add(candidate))
-                candidate = $"{osuName} ({dup++}).osu";
-            File.Copy(chart.OsuPath, Path.Combine(folder, candidate), true);
+            var info = chart.Info;
+            info.ChartPath = chart.OsuPath;
+            info.AudioPath = ResolveExisting(filesDir, chart.AudioHash);
+            info.BackgroundPath = ResolveExisting(filesDir, chart.BackgroundHash);
+            // lazer 的 Beatmap.Length 已经是毫秒；不用为了列表时长把整首音频读进内存
+            info.AudioLength = chart.LengthMs > 0 ? chart.LengthMs / 1000.0 : 0;
+            song.Charts.Add(info);
 
-            CopyAsset(filesDir, folder, chart.AudioName, chart.AudioHash, summary);
-            CopyAsset(filesDir, folder, chart.BackgroundName, chart.BackgroundHash, summary);
+            if (song.BackgroundPath.Length == 0 && info.BackgroundPath.Length > 0)
+                song.BackgroundPath = info.BackgroundPath;
         }
 
-        return true;
+        if (song.Charts.Count == 0) return null;
+
+        song.Charts.Sort((a, b) =>
+        {
+            int k = a.KeyCount.CompareTo(b.KeyCount);
+            return k != 0 ? k : string.Compare(a.Version, b.Version, StringComparison.OrdinalIgnoreCase);
+        });
+
+        return song;
     }
 
-    private static void CopyAsset(string filesDir, string folder, string name, string hash, LazerImportSummary summary)
+    private static string LazerSourceLabel(string realmPath)
     {
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(hash)) return;
-        if (SkippedAssetExtensions.Contains(Path.GetExtension(name))) return; // 视频等大文件不落地
-
-        string src = ResolveStoragePath(filesDir, hash);
-        if (!File.Exists(src))
-        {
-            summary.Errors.Add(Loc.T("lazer.missingFile", name));
-            return;
-        }
-
-        string rel = NormalizeRel(name);
-        string dest = Path.Combine(folder, rel.Replace('/', Path.DirectorySeparatorChar));
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            if (!File.Exists(dest) || new FileInfo(dest).Length != new FileInfo(src).Length)
-                File.Copy(src, dest, true);
-        }
-        catch (Exception e)
-        {
-            summary.Errors.Add($"{name}: {e.Message}");
-        }
-    }
-
-    private static bool IsSameSong(string folder, SongGroup group)
-    {
-        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Directory.GetFiles(folder, "*.osu"))
-            existing.Add(Path.GetFileNameWithoutExtension(file));
-
-        foreach (var chart in group.Charts)
-            if (existing.Contains(Sanitize(FirstNonEmpty(chart.Version, "Normal")))) return true;
-
-        return false;
+        string dataDir = Path.GetDirectoryName(Path.GetFullPath(realmPath)) ?? "";
+        string parent = Path.GetFileName(dataDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(parent)) parent = "lazer";
+        return $"lazer: {parent} / {Path.GetFileName(realmPath)}";
     }
 
     private static string BaseName(SongGroup group)
@@ -459,4 +427,15 @@ public static class LazerImporter
 
     private static string SafeObjStr(IRealmObjectBase? obj, string prop, string subProp)
         => SafeStr(SafeObj(obj, prop), subProp);
+
+    private static double SafeDouble(IRealmObjectBase? obj, string prop)
+    {
+        if (obj == null) return 0;
+        try { return obj.DynamicApi.Get<double>(prop); }
+        catch
+        {
+            try { return Convert.ToDouble(obj.DynamicApi.Get<RealmValue>(prop).As<double>()); }
+            catch { return 0; }
+        }
+    }
 }

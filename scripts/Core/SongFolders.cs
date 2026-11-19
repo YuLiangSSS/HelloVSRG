@@ -21,6 +21,9 @@ public enum SongFolderType
 
     /// <summary>Quaver 谱面（预留，未实现）。</summary>
     Quaver = 3,
+
+    /// <summary>osu!lazer / ez2lazer 的 realm 数据库（直接读取 files 哈希库，不复制文件）。</summary>
+    Lazer = 4,
 }
 
 /// <summary>一个注册的谱面文件夹。</summary>
@@ -47,6 +50,7 @@ public sealed class SongFolder
         SongFolderType.Bms => "BMS",
         SongFolderType.Malody => "Malody",
         SongFolderType.Quaver => "Quaver",
+        SongFolderType.Lazer => "lazer",
         _ => "?",
     };
 
@@ -264,7 +268,11 @@ public static class SongFolders
             removed = Folders.RemoveAll(f =>
                 string.Equals(NormalizePath(f.Path), NormalizePath(folder.Path), StringComparison.OrdinalIgnoreCase)) > 0;
 
-        if (removed) Save();
+        if (removed)
+        {
+            if (folder.Type == SongFolderType.Lazer) LazerLibrary.Invalidate(folder.Path);
+            Save();
+        }
         return removed;
     }
 
@@ -294,7 +302,8 @@ public static class SongFolders
     }
 
     /// <summary>某个类型是否已实现扫描。</summary>
-    public static bool IsSupported(SongFolderType type) => type == SongFolderType.Osu;
+    public static bool IsSupported(SongFolderType type)
+        => type is SongFolderType.Osu or SongFolderType.Lazer;
 
     public static bool IsDefaultPath(string path)
     {

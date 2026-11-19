@@ -616,7 +616,10 @@ public sealed partial class LibraryScreen : Screen
     /// <summary>一行歌曲文件夹：勾选开关 + 类型 + 名称/路径 + 移除（默认目录没有移除按钮）。</summary>
     private Control MakeFolderRow(SongFolder folder)
     {
-        bool missing = SongFolders.IsSupported(folder.Type) && !Directory.Exists(folder.Path);
+        bool exists = folder.Type == SongFolderType.Lazer
+            ? File.Exists(folder.Path)
+            : Directory.Exists(folder.Path);
+        bool missing = SongFolders.IsSupported(folder.Type) && !exists;
         bool unsupported = !SongFolders.IsSupported(folder.Type);
 
         var row = new PanelContainer { CustomMinimumSize = new Vector2(0, 48) };

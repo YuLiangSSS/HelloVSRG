@@ -3,7 +3,6 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
@@ -26,7 +25,8 @@ public sealed class LazerImportState
 /// 之前这个导入写在 LibraryScreen 里，玩家一切页面 Screen 被 QueueFree，导入回调就没了。
 /// 现在任务放在 Game 常驻层：真正的读取跑在线程池，进度写到常驻通知条，
 /// 曲库页只是观察者——离开页面任务继续，回到页面能看到当前进度和完整日志。
-/// 读取完成后会把目标目录注册进「歌曲文件夹」，可和 Mapset 一起勾选组合曲库。
+/// 读取时只解析 realm 元数据并引用 files 哈希库，不复制歌曲文件；完成后把 realm
+/// 注册进「歌曲文件夹」（类型 lazer），可和 Mapset 一起勾选组合曲库。
 /// </summary>
 public static class LazerImportJob
 {
@@ -104,8 +104,7 @@ public static class LazerImportJob
         LazerImportSummary summary;
         try
         {
-            string targetRoot = LazerImporter.TargetRootForRealm(realmPath);
-            summary = await LazerImporter.ImportAsync(realmPath, targetRoot, (ratio, detail) =>
+            summary = await LazerImporter.ReadAsync(realmPath, (ratio, detail) =>
             {
                 lock (Gate)
                 {
@@ -117,12 +116,15 @@ public static class LazerImportJob
                 // NotificationCenter.UpdateProgress 内部会把后台线程调用转回主线程
                 HelloVSRG.Game.Instance?.UpdateProgress(progressId, ratio, detail);
             });
+
+            // 只缓存元数据；歌曲音频仍从 lazer files 哈希库按需读取
+            LazerLibrary.Store(realmPath, summary.Sets);
         }
         catch (Exception e)
         {
             summary = new LazerImportSummary
             {
-                TargetRoot = LazerImporter.TargetRootForRealm(realmPath),
+                RealmPath = Path.GetFullPath(realmPath),
             };
             summary.Errors.Add(e.Message);
         }
@@ -135,12 +137,12 @@ public static class LazerImportJob
     {
         var game = HelloVSRG.Game.Instance;
 
-        bool hasCharts = HasAnyChart(summary.TargetRoot);
-        if (hasCharts)
+        bool hasSongs = summary.Sets.Count > 0;
+        if (hasSongs)
         {
             SongFolders.AddOrEnable(
-                summary.TargetRoot,
-                SongFolderType.Osu,
+                summary.RealmPath,
+                SongFolderType.Lazer,
                 Loc.T("folders.lazerImportName", LazerImporter.DisplayNameForRealm(realmPath)));
             ChartLibrary.InvalidateCache();
         }
@@ -154,10 +156,12 @@ public static class LazerImportJob
                 : Loc.T("notify.lazerImportDone", summary.Songs, summary.Charts);
             kind = summary.Errors.Count > 0 ? "error" : "success";
         }
-        else if (hasCharts)
+        else if (summary.Errors.Count == 0 && File.Exists(summary.RealmPath))
         {
-            result = Loc.T("notify.lazerImportExisting");
-            kind = "success";
+            result = summary.SkippedNotMania > 0
+                ? Loc.T("notify.lazerNoMania", summary.SkippedNotMania)
+                : Loc.T("notify.lazerImportExisting");
+            kind = summary.SkippedNotMania > 0 ? "info" : "success";
         }
         else
         {
@@ -184,17 +188,4 @@ public static class LazerImportJob
         game?.FinishProgress(progressId, result, kind, 6.0);
     }
 
-    private static bool HasAnyChart(string root)
-    {
-        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return false;
-        try
-        {
-            return Directory.GetDirectories(root)
-                .Any(dir => Directory.GetFiles(dir, "*.osu", SearchOption.TopDirectoryOnly).Length > 0);
-        }
-        catch
-        {
-            return false;
-        }
-    }
 }

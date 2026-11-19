@@ -70,6 +70,19 @@ public static class ChartLibrary
         foreach (var reg in SongFolders.All)
         {
             if (!reg.Enabled) continue;
+
+            // lazer 不是普通目录：直接读 realm + files 哈希库，SongSet 里只存文件引用
+            if (reg.Type == SongFolderType.Lazer)
+            {
+                if (!File.Exists(reg.Path)) continue;
+                foreach (var virtualSong in LazerLibrary.GetSongs(reg.Path))
+                {
+                    virtualSong.SourceRoot = reg.DisplayName;
+                    songs.Add(virtualSong);
+                }
+                continue;
+            }
+
             if (!SongFolders.IsSupported(reg.Type)) continue;
             if (!Directory.Exists(reg.Path)) continue;
 
@@ -214,7 +227,7 @@ public static class ChartLibrary
     }
 
     /// <summary>读音频时长（秒）。读不到返回 0。</summary>
-    private static double ReadAudioLength(string audioPath)
+    public static double ReadAudioLength(string audioPath)
     {
         if (string.IsNullOrEmpty(audioPath)) return 0;
         var stream = LoadAudio(audioPath);
@@ -243,7 +256,10 @@ public static class ChartLibrary
         return "";
     }
 
-    /// <summary>按运行时路径加载音频流（支持 mp3 / ogg / wav 原始文件）。</summary>
+    /// <summary>
+    /// 按运行时路径加载音频流（支持 mp3 / ogg / wav 原始文件）。
+    /// lazer 的 files 哈希库文件名没有扩展名，因此这里同时按文件头魔数识别格式。
+    /// </summary>
     public static AudioStream? LoadAudio(string path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
@@ -260,6 +276,15 @@ public static class ChartLibrary
                 case ".wav":
                     return AudioStreamWav.LoadFromFile(path);
             }
+
+            // 无扩展名（lazer 哈希文件）：读魔数决定 loader；直接 LoadFromFile，避免先读整块 byte[]
+            string magic = ReadFileMagic(path, 12);
+            if (magic.StartsWith("ID3", StringComparison.Ordinal) || IsMpegAudioFrame(magic))
+                return AudioStreamMP3.LoadFromFile(path);
+            if (magic.StartsWith("OggS", StringComparison.Ordinal))
+                return AudioStreamOggVorbis.LoadFromFile(path);
+            if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12 && magic.Substring(8, 4) == "WAVE")
+                return AudioStreamWav.LoadFromFile(path);
         }
         catch (Exception e)
         {
@@ -269,14 +294,51 @@ public static class ChartLibrary
         return null;
     }
 
-    /// <summary>按运行时路径加载图片纹理。</summary>
+    /// <summary>
+    /// 按运行时路径加载图片纹理。lazer 的背景图同样是无扩展名哈希文件，
+    /// 先按文件头选择对应解码器；普通目录里的图片仍走原路径。
+    /// </summary>
     public static Texture2D? LoadTexture(string path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
 
         try
         {
-            var image = Image.LoadFromFile(path);
+            Image? image = null;
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
+            {
+                image = Image.LoadFromFile(path);
+            }
+            else
+            {
+                string magic = ReadFileMagic(path, 12);
+                if (magic.StartsWith("\u0089PNG", StringComparison.Ordinal))
+                {
+                    image = new Image();
+                    if (image.LoadPngFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+                }
+                else if (magic.StartsWith("\u00FF\u00D8\u00FF", StringComparison.Ordinal))
+                {
+                    image = new Image();
+                    if (image.LoadJpgFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+                }
+                else if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12 && magic.Substring(8, 4) == "WEBP")
+                {
+                    image = new Image();
+                    if (image.LoadWebpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+                }
+                else if (magic.StartsWith("BM", StringComparison.Ordinal))
+                {
+                    image = new Image();
+                    if (image.LoadBmpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+                }
+                else
+                {
+                    image = Image.LoadFromFile(path);
+                }
+            }
+
             if (image == null) return null;
 
             // 背景图也可能超尺寸，超了就缩（否则纹理创建失败会连带渲染报错）
@@ -289,5 +351,25 @@ public static class ChartLibrary
             GD.PushWarning($"背景图加载失败 {path}: {e.Message}");
             return null;
         }
+    }
+
+    /// <summary>读文件头若干字节，返回 Latin-1 风格的字符串（便于按 ASCII 魔数判断）。</summary>
+    private static string ReadFileMagic(string path, int count)
+    {
+        using var stream = new FileStream(path, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
+        var buffer = new byte[Math.Min(count, (int)Math.Min(stream.Length, count))];
+        int read = stream.Read(buffer, 0, buffer.Length);
+        if (read <= 0) return "";
+        var chars = new char[read];
+        for (int i = 0; i < read; i++) chars[i] = (char)buffer[i];
+        return new string(chars);
+    }
+
+    private static bool IsMpegAudioFrame(string magic)
+    {
+        if (magic.Length < 2) return false;
+        byte b0 = (byte)magic[0];
+        byte b1 = (byte)magic[1];
+        return b0 == 0xFF && (b1 & 0xE0) == 0xE0;
     }
 }
