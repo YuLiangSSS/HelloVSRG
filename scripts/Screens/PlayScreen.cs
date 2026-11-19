@@ -2085,6 +2085,9 @@ public sealed partial class PlayScreen : Screen
             {
                 note.Missed = true;
                 AddJudgement(js.WorstIndex, note);
+                // 头尾分开：没按到的长条面头/面尾各记一条 Miss（合计两条）
+                if (note.Data.IsHold && _mechanics.Kind == HoldMechanicKind.Separate)
+                    AddJudgement(js.WorstIndex, note);
             }
 
             // 结束的清理
@@ -2097,9 +2100,14 @@ public sealed partial class PlayScreen : Screen
                         Math.Max(_mechanics.OverholdMissMs, _mechanics.ReboundWindowMs));
                     if (_songTime > note.Data.EndTime + grace + 100)
                     {
-                        // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条最差判定，
-                        // 保证每根长条产出一条记录，不会漏判
-                        if (note.Hit && !note.ReleaseJudged) AddJudgement(js.WorstIndex, note);
+                        // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条面尾 Miss，
+                        // 头尾分开下面头/面尾各有一条记录，不会漏判
+                        if (note.Hit && !note.ReleaseJudged)
+                        {
+                            note.ReleaseJudged = true;
+                            note.Overheld = true;
+                            AddJudgement(js.WorstIndex, note);
+                        }
                         _visual.RemoveAt(i);
                     }
                 }
@@ -2174,10 +2182,21 @@ public sealed partial class PlayScreen : Screen
         if (target.Data.IsHold)
         {
             target.Holding = true;
-            // 长条头命中：这里只做即时文字反馈（不计数），
-            // 尾巴结算时再一次性记录最终判定，保证一根长条只产生一条记录。
-            target.PendingJudge = judge;
-            ShowJudgeText(judge);
+
+            if (_mechanics.Kind == HoldMechanicKind.Separate)
+            {
+                // 头尾分开：面头立即记一条判定，面尾松手时再单独记一条
+                //（一根长条 = 两条判定记录，与 osu!lazer score v2 一致）。
+                AddJudgement(judge, target, separateHead: true);
+            }
+            else
+            {
+                // 其它机制：头命中只做即时文字反馈（不计数），
+                // 尾巴结算时再一次性记录最终判定，保证一根长条只产生一条记录。
+                target.PendingJudge = judge;
+                ShowJudgeText(judge);
+            }
+
             _sfx.Play(1f + column * 0.03f);
             return;
         }
@@ -2205,13 +2224,13 @@ public sealed partial class PlayScreen : Screen
     private void AddJudgement(int judge) => AddJudgement(judge, null);
 
     /// <summary>
-    /// 记录一次「某个音符的最终判定」。source 为该音符（用于采集逐音符判定原料）。
+    /// 记录一次判定。source 为该音符（用于采集逐音符判定原料）。
     ///
-    /// 修复说明：旧实现里长条头命中时只设了 <c>PendingCounted=true</c> 却没真正计数，
-    /// 尾巴结算时又按「回退预判」去减一次，导致长条净计数为 0、准确率与各档计数错乱，
-    /// 甚至会减出负数。现在每个音符（单点 / 长条）只在最终结算时计一次，永不回退。
+    /// 单点与头尾结合 / 只判面头的长条：一个音符一条记录。
+    /// 头尾分开机制：面头命中时记一条（separateHead），面尾松手时再记一条，
+    /// 一根长条产出两条判定记录（与 osu!lazer score v2 一致）。
     /// </summary>
-    private void AddJudgement(int judge, RuntimeNote? source)
+    private void AddJudgement(int judge, RuntimeNote? source, bool separateHead = false)
     {
         if (_judgeCounts.Length == 0) return;
 
@@ -2222,7 +2241,7 @@ public sealed partial class PlayScreen : Screen
         var window = _judgeSet.Windows[judge];
 
         // 连击与准确率解耦：不同长条机制对连击的贡献不同（如面身不计连击 / 只断连）
-        var verdict = source != null ? MakeVerdict(source, judge) : null;
+        var verdict = source != null ? MakeVerdict(source, judge, separateHead) : null;
         int comboDelta = verdict != null
             ? ScoreRecalc.ComboDelta(_judgeSet, verdict, judge)
             : (_judgeSet.BreaksCombo(judge) ? ScoreRecalc.ComboBreak : ScoreRecalc.ComboIncrement);
@@ -2247,10 +2266,12 @@ public sealed partial class PlayScreen : Screen
         // 判定反馈一律用文字（不再依赖皮肤里的判定图）
         _judgeLabel.Visible = true;
 
-        // 命中误差用于散点条 / 直方图（长条取头偏移；纯漏接不记误差）
+        // 命中误差用于散点条 / 直方图：头尾分开的面尾记录取松手偏移，其余取面头偏移
         if (source == null || source.Hit)
         {
-            double off = source?.HeadDelta ?? _lastOffset;
+            double off = source != null && source.Data.IsHold && source.ReleaseJudged
+                ? source.ReleaseDelta
+                : source?.HeadDelta ?? _lastOffset;
             _hud?.Push(off, judge);
             RecordHitError(off, judge);
             if (source != null)
@@ -2265,7 +2286,7 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>由运行时音符 + 最终档位构造一条逐音符判定原料。</summary>
-    private NoteVerdict MakeVerdict(RuntimeNote note, int judge) => new()
+    private NoteVerdict MakeVerdict(RuntimeNote note, int judge, bool separateHead = false) => new()
     {
         Hold = note.Data.IsHold,
         Hit = note.Hit,
@@ -2273,8 +2294,9 @@ public sealed partial class PlayScreen : Screen
         Tail = note.ReleaseDelta,
         Dropped = note.Dropped,
         Overheld = note.Overheld,
+        SeparateHead = separateHead,
         SeparateTail = note.Data.IsHold
-            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged && !note.Dropped,
+            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };

@@ -35,6 +35,9 @@ public sealed class NoteVerdict
     /// <summary>长条是否按过头。</summary>
     public bool Overheld { get; set; }
 
+    /// <summary>头尾分开机制下，这条判定来自「面头单独判定」。</summary>
+    public bool SeparateHead { get; set; }
+
     /// <summary>头尾分开机制下，这条判定来自「面尾单独判定」。</summary>
     public bool SeparateTail { get; set; }
 

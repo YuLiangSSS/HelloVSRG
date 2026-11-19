@@ -53,6 +53,9 @@ public static class ScoreRecalc
         // 没打到 -> 最差档
         if (!v.Hit) return worst;
 
+        // 头尾分开：面头单独记录，按普通音符窗口判定
+        if (v.SeparateHead) return js.Judge(v.Head);
+
         if (!v.Hold)
             return js.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
 
