@@ -1855,15 +1855,17 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>
-    /// V2 面尾窗口：普通音符窗口 × 乘数。
-    /// osu score v2 默认乘数 1.5，例如普通档 20ms 则面尾 ±30ms。
+    /// V2 面尾的最大有效窗口（最差非 Miss 档 × 乘数）。
+    /// 只要松手点落在该范围内，就应按正常尾判处理，而不是算「中途断手」。
     /// </summary>
-    private double TailWindow(JudgeSet js, int column)
+    private double MaxTailWindow(JudgeSet js)
     {
-        double baseWindow = js.Windows.Count > 0
-            ? js.Windows[0].Late
-            : 30.0;
-        return baseWindow * _mechanics.TailWindowMultiplier;
+        double mult = Math.Max(0.01, _mechanics.TailWindowMultiplier);
+        double max = 0;
+        for (int i = 0; i < js.Windows.Count - 1; i++)
+            max = Math.Max(max, Math.Abs(js.Windows[i].Late) * mult);
+
+        return Math.Max(1.0, max);
     }
 
     /// <summary>V2 面尾判定：按乘数扩窗后的窗口判档（不含 Miss）。</summary>
@@ -1962,51 +1964,72 @@ public sealed partial class PlayScreen : Screen
                         continue;
                     }
                 }
-
-                // ---- V2 机制：按住不松 -> 超过阈值判 Miss ----
-                if (_mechanics.Kind == HoldMechanicKind.Separate && _mechanics.OverholdMissMs > 0
-                    && _songTime > note.Data.EndTime + _mechanics.OverholdMissMs)
+                else if (_mechanics.Kind == HoldMechanicKind.Separate)
                 {
-                    // 尾巴按「乘数扩窗后的窗口」先判一次（迟松也是一次判定），
-                    // 然后 because 一直不松，osu v2 会把整体判为 Miss
-                    double tailWindow = TailWindow(js, note.Data.Column);
-                    note.ReleaseDelta = _songTime - note.Data.EndTime;
-                    AddJudgement(note.ReleaseDelta > tailWindow
-                        ? js.WorstIndex
-                        : JudgeTailV2(js, note.ReleaseDelta), note);
-                    note.HoldDone = true;
-                    _visual.RemoveAt(i);
-                    continue;
+                    double tailDelta = _songTime - note.Data.EndTime;
+
+                    // 到尾 / 过尾：松手就直接判尾，没松手就等松手（或按住超时）
+                    if (tailDelta >= 0)
+                    {
+                        if (!held)
+                        {
+                            note.ReleaseDelta = tailDelta;
+                            note.HoldDone = true;
+                            note.ReleaseJudged = true;
+                            AddJudgement(JudgeTailV2(js, tailDelta), note);
+                            _visual.RemoveAt(i);
+                            continue;
+                        }
+
+                        note.HoldDone = true;
+                        continue;
+                    }
+
+                    // 还没到尾：只要松手点落在面尾窗口内（允许提前松）就算正常尾判
+                    if (!held)
+                    {
+                        if (Math.Abs(tailDelta) <= MaxTailWindow(js))
+                        {
+                            note.ReleaseDelta = tailDelta;
+                            note.HoldDone = true;
+                            note.ReleaseJudged = true;
+                            note.Holding = false;
+                            AddJudgement(JudgeTailV2(js, tailDelta), note);
+                            _visual.RemoveAt(i);
+                            continue;
+                        }
+
+                        // 早于所有非 Miss 档的面尾窗口：才算真正的中途断
+                        note.Holding = false;
+                        note.ReleaseDelta = tailDelta;
+                        note.AwaitingRebound = true;
+                        note.ReboundAt = _songTime;
+                        continue;
+                    }
                 }
-
-                // ---- V1 机制：按过头（过了尾巴还没松）----
-                if (_mechanics.Kind == HoldMechanicKind.Combined && _songTime > note.Data.EndTime)
+                else if (_mechanics.Kind == HoldMechanicKind.Combined)
                 {
-                    note.Overheld = true;
-                    note.ReleaseDelta = _songTime - note.Data.EndTime;
-                    note.HoldDone = true;
-                    AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true), note);
-                    _visual.RemoveAt(i);
-                    continue;
-                }
+                    // ---- V1 机制：按过头（过了尾巴还没松）----
+                    if (_songTime > note.Data.EndTime)
+                    {
+                        note.Overheld = true;
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        note.HoldDone = true;
+                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true), note);
+                        _visual.RemoveAt(i);
+                        continue;
+                    }
 
-                // ---- V2 机制：到尾即结算（不松不惩罚，等玩家松手）----
-                if (_mechanics.Kind == HoldMechanicKind.Separate && _songTime >= note.Data.EndTime)
-                {
-                    // 尾巴到了：头已判过，此时按住状态待定，等玩家松手再判尾
-                    note.HoldDone = true;
-                    continue; // 先不移除，等松手
-                }
-
-                // ---- V1 机制：中途松手 ----
-                if (_mechanics.Kind == HoldMechanicKind.Combined && !held)
-                {
-                    note.HoldDone = true;
-                    note.Dropped = true;
-                    note.ReleaseDelta = _songTime - note.Data.EndTime;
-                    AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, true, false), note);
-                    _visual.RemoveAt(i);
-                    continue;
+                    // ---- V1 机制：中途松手 ----
+                    if (!held)
+                    {
+                        note.HoldDone = true;
+                        note.Dropped = true;
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, true, false), note);
+                        _visual.RemoveAt(i);
+                        continue;
+                    }
                 }
             }
 
@@ -2014,32 +2037,32 @@ public sealed partial class PlayScreen : Screen
             if (_mechanics.Kind == HoldMechanicKind.Separate && note.HoldDone && note.Hit
                 && !note.ReleaseJudged && _songTime >= note.Data.EndTime)
             {
+                double releaseDelta = _songTime - note.Data.EndTime;
                 bool stillHeld = IsColumnHeld(note.Data.Column);
 
                 if (!stillHeld)
                 {
                     // 松手了：按乘数扩窗后的尾巴窗口判
-                    double releaseDelta = _songTime - note.Data.EndTime;
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
                     AddJudgement(JudgeTailV2(js, releaseDelta), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
+
+                // 按住不松：超过设定阈值判 Miss
+                if (_mechanics.OverholdMissMs > 0 && releaseDelta > _mechanics.OverholdMissMs)
+                {
+                    note.ReleaseDelta = releaseDelta;
+                    note.ReleaseJudged = true;
+                    note.Overheld = true;
+                    AddJudgement(js.WorstIndex, note);
+                    _visual.RemoveAt(i);
+                    continue;
+                }
             }
 
-            // ---- V2 机制：未到尾松手 -> 标记等待补按（此时先不结算，避免一条长条产生两条记录）----
-            if (_mechanics.Kind == HoldMechanicKind.Separate && note.Hit && note.Holding
-                && !note.HoldDone && !held && _songTime < note.Data.EndTime)
-            {
-                note.Holding = false;
-                note.ReleaseDelta = _songTime - note.Data.EndTime; // 负值 = 提前
-                note.AwaitingRebound = true;
-                note.ReboundAt = _songTime;
-                continue;
-            }
-
-            // ---- V2 机制：补按 ----
+            // ---- V2 机制：补按超时 ----
             if (_mechanics.Kind == HoldMechanicKind.Separate && note.AwaitingRebound)
             {
                 // 补按检测在 TryHitColumn 里做；这里负责超时放弃
@@ -2047,7 +2070,8 @@ public sealed partial class PlayScreen : Screen
                 {
                     note.AwaitingRebound = false;
                     note.ReleaseJudged = true;
-                    AddJudgement(_judgeSet.WorstIndex, note); // 超时未补按 -> 最终判 Miss（只记一次）
+                    note.Dropped = true;
+                    AddJudgement(js.WorstIndex, note); // 超时未补按 -> 最终判 Miss（只记一次）
                     continue;
                 }
             }
@@ -2064,8 +2088,10 @@ public sealed partial class PlayScreen : Screen
             {
                 if (_mechanics.Kind == HoldMechanicKind.Separate)
                 {
-                    // V2：头没按到的长条等尾巴窗口过完再清
-                    if (_songTime > note.Data.EndTime + TailWindow(js, note.Data.Column))
+                    // V2：给松手 / 补按 / 按过头留足时间，避免在正常松手之前就把长条清掉
+                    double grace = Math.Max(MaxTailWindow(js),
+                        Math.Max(_mechanics.OverholdMissMs, _mechanics.ReboundWindowMs));
+                    if (_songTime > note.Data.EndTime + grace + 100)
                     {
                         // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条最差判定，
                         // 保证每根长条产出一条记录，不会漏判
@@ -2244,7 +2270,7 @@ public sealed partial class PlayScreen : Screen
         Dropped = note.Dropped,
         Overheld = note.Overheld,
         SeparateTail = note.Data.IsHold
-            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
+            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged && !note.Dropped,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };
