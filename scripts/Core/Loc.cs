@@ -821,9 +821,9 @@ public static class Loc
 
         // lazer 数据导入
         ["library.importLazer"] = ("导入 lazer 数据", "Import lazer data"),
-        ["library.lazerCollections"] = ("同时读取收藏夹/歌单", "Read collections/playlists"),
-        ["library.lazerCollectionsHint"] = ("读取 Realm 中的 BeatmapCollection，导入为选歌界面的歌单",
-            "Read BeatmapCollection entries from the Realm and import them as playlists in Song Select"),
+        ["library.lazerCollections"] = ("同时导入收藏夹/歌单", "Import collections/playlists too"),
+        ["library.lazerCollectionsHint"] = ("读取 Realm 中的 BeatmapCollection，导入为选歌界面的「歌单」；名为 Favorites / Favourites / 收藏 的集合也会写入「☆ 收藏」。",
+            "Read BeatmapCollection entries from the Realm and import them as playlists in Song Select; collections named Favorites / Favourites are also added to the ☆ Favorites filter."),
         ["library.lazerPickTitle"] = ("选择 lazer 数据文件夹（含 client.realm 与 files 文件夹）", "Select lazer data folder (contains client.realm and files)"),
         ["library.lazerNoRealm"] = ("这个文件夹里没有找到 .realm 文件。", "No .realm file found in this folder."),
         ["library.lazerChooseRealm"] = ("发现 {0} 份 realm，请选择要读取哪一份：", "Found {0} realm files, choose one to read:"),
@@ -868,6 +868,7 @@ public static class Loc
         ["notify.importDoneWithErrors"] = ("导入完成：{0} 首歌 / {1} 个难度 / {2} 个皮肤，{3} 个失败",
             "Import finished: {0} songs / {1} charts / {2} skins, {3} failed"),
         ["notify.lazerImportTitle"] = ("正在读取 lazer 数据：{0}", "Reading lazer data: {0}"),
+        ["notify.lazerCollectionsImported"] = ("，导入 {0} 个收藏夹/歌单", ", {0} collections imported"),
         ["notify.lazerImportDone"] = ("lazer 已链接：{0} 首歌 / {1} 个难度（未复制文件）",
             "lazer linked: {0} songs / {1} charts (no files copied)"),
         ["notify.lazerImportDoneWithErrors"] = ("lazer 已链接：{0} 首歌 / {1} 个难度，{2} 个错误",

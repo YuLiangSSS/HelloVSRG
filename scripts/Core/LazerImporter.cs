@@ -287,12 +287,16 @@ public static class LazerImporter
                         };
 
                         string md5 = SafeStr(map, "MD5Hash");
-                        if (md5.Length == 0) md5 = SafeStr(map, "Hash");
+                        if (md5.Length == 0) md5 = ComputeFileMd5(osuPath);
                         if (md5.Length > 0)
                         {
                             info.MD5Hash = md5;
                             md5ToChart[md5] = osuPath;
                         }
+
+                        // 新版 lazer 的 Beatmap.Hash 可能是 SHA256；收藏夹也可能用它。
+                        string mapHash = SafeStr(map, "Hash");
+                        if (mapHash.Length > 0) md5ToChart[mapHash] = osuPath;
 
                         if (setGroup == null)
                         {
@@ -477,6 +481,21 @@ public static class LazerImporter
 
     private static string FirstNonEmpty(params string?[] values)
         => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+
+    /// <summary>计算 .osu 文件原始字节的 MD5（旧版 lazer 的集合仍按 MD5 存储）。</summary>
+    private static string ComputeFileMd5(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(System.Security.Cryptography.MD5.HashData(stream))
+                .ToLowerInvariant();
+        }
+        catch
+        {
+            return "";
+        }
+    }
 
     private static string Sanitize(string name)
     {

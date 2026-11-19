@@ -76,7 +76,7 @@ public static class LazerImportJob
     }
 
     /// <summary>开始一份 lazer realm 的后台读取。同一时间只允许一个任务。</summary>
-    public static bool Start(string realmPath, bool readCollections = false)
+    public static bool Start(string realmPath, bool readCollections = true)
     {
         var game = HelloVSRG.Game.Instance;
         if (game == null || string.IsNullOrWhiteSpace(realmPath) || !File.Exists(realmPath)) return false;
@@ -224,6 +224,8 @@ public static class LazerImportJob
             result = summary.Errors.Count > 0
                 ? Loc.T("notify.lazerImportDoneWithErrors", summary.Songs, summary.Charts, summary.Errors.Count)
                 : Loc.T("notify.lazerImportDone", summary.Songs, summary.Charts);
+            if (summary.Collections.Count > 0)
+                result += Loc.T("notify.lazerCollectionsImported", summary.Collections.Count);
             kind = summary.Errors.Count > 0 ? "error" : "success";
         }
         else if (summary.Errors.Count == 0 && File.Exists(summary.RealmPath))

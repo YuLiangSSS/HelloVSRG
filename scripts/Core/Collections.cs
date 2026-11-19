@@ -141,7 +141,10 @@ public static class Collections
 
     // ---------- 歌单 ----------
 
-    /// <summary>导入 lazer Realm 中的 BeatmapCollection（按名字合并，不删除已有歌单）。</summary>
+    /// <summary>
+    /// 导入 lazer Realm 中的 BeatmapCollection（按名字合并，不删除已有歌单）。
+    /// 名为 Favorites / Favourites / 收藏 的集合同时写入全局收藏，方便直接在选歌页用「☆ 收藏」筛选。
+    /// </summary>
     public static int ImportLazerCollections(IEnumerable<LazerCollection> collections)
     {
         Load();
@@ -160,8 +163,13 @@ public static class Collections
             }
 
             touched++;
+            bool isFavorites = IsFavoritesCollectionName(name);
             foreach (string path in collection.ChartPaths)
-                if (path.Length > 0 && set.Add(path)) added++;
+            {
+                if (path.Length == 0) continue;
+                if (set.Add(path)) added++;
+                if (isFavorites) Favorites.Add(path);
+            }
         }
 
         if (touched > 0)
@@ -173,6 +181,11 @@ public static class Collections
 
         return added;
     }
+
+    private static bool IsFavoritesCollectionName(string name)
+        => name.Equals("favorites", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("favourites", StringComparison.OrdinalIgnoreCase)
+           || name.Contains("收藏", StringComparison.Ordinal);
 
     public static IReadOnlyList<string> PlaylistNames
     {

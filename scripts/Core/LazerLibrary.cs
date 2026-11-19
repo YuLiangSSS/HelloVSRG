@@ -67,7 +67,20 @@ public static class LazerLibrary
             foreach (var chart in song.Charts)
             {
                 if (!string.IsNullOrWhiteSpace(chart.MD5Hash))
+                {
                     map[chart.MD5Hash] = chart.ChartPath;
+                    continue;
+                }
+
+                // 旧缓存没有 MD5 时按文件补算，保证收藏夹重新导入仍能匹配。
+                try
+                {
+                    using var stream = File.OpenRead(chart.ChartPath);
+                    string md5 = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(stream))
+                        .ToLowerInvariant();
+                    map[md5] = chart.ChartPath;
+                }
+                catch { }
             }
         }
         return map;
