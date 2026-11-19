@@ -54,7 +54,7 @@ float caustic(vec2 uv, float t, float scale) {
     return pow(q, 4.0);
 }
 
-// 上升气泡（14 个随机气泡，y 随时间上升循环）
+// 上升气泡（14 个随机气泡，y 随时间上升循环；SCREEN_UV.y=0 在屏幕顶部，故取负号让 y 递减 = 向上）
 vec3 bubbles(vec2 uv, float t) {
     vec3 acc = vec3(0.0);
     float aspect = u_aspect; // W / H，气泡等比修正
@@ -64,7 +64,7 @@ vec3 bubbles(vec2 uv, float t) {
         float hs = hash21(vec2(fi, 8.3));
         float hr = hash21(vec2(fi, 3.1));
         float x = hx;
-        float y = fract(hr + t * (0.020 + hs * 0.035));
+        float y = fract(hr - t * (0.020 + hs * 0.035));
         float r = 0.005 + hr * 0.010;
 
         vec2 d = uv - vec2(x, y);
@@ -110,11 +110,11 @@ void fragment() {
     float tm = u_tint_mix * u_strength;
     col = mix(col, col * u_tint.rgb + u_tint.rgb * 0.03, tm * 0.5);
 
-    // 深度暗角：四周压暗，顶部透一点水面光
+    // 深度暗角：四周压暗，顶部透一点水面光（SCREEN_UV.y=0 在屏幕顶部，用 1.0 - uv.y 取「距顶部深度」）
     float depth = u_depth * u_strength;
     float vig = smoothstep(1.15, 0.2, length((uv - vec2(0.5, 0.52)) * vec2(1.05, 1.0)));
     col *= 1.0 - depth * 0.32 * (1.0 - vig);
-    col += vec3(0.12, 0.30, 0.42) * depth * 0.12 * smoothstep(0.72, 1.0, uv.y);
+    col += vec3(0.12, 0.30, 0.42) * depth * 0.12 * smoothstep(0.72, 1.0, 1.0 - uv.y);
 
     // 气泡
     col += bubbles(uv, t) * u_bubbles * u_strength;

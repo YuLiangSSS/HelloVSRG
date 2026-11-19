@@ -174,6 +174,7 @@ public static class ModRegistry
         Register(new GlitchMod());
         Register(new StutterMod());
         Register(new UnderwaterMod());
+        Register(new RaysMod());
         Register(new VibrationMod());
         Register(new ColorFxMod());
         Register(new AutoplayMod());

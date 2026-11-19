@@ -263,6 +263,11 @@ public sealed partial class PlayScreen : Screen
     private bool _uwAll = true;
     private UnderwaterEffect? _underwater;
 
+    // ---------- 波光 Mod ----------
+    private bool _raysEnabled;
+    private bool _raysAll = true;
+    private RaysOverlay? _rays;
+
     // ---------- 震动 Mod ----------
     private bool _vibEnabled;
     private float _vibStrength;           // 0..1 幅度
@@ -701,6 +706,15 @@ public sealed partial class PlayScreen : Screen
             _uwAll = _mods.GetText("underwater", "scope", "all")
                 .Equals("all", StringComparison.OrdinalIgnoreCase);
             if (!_uwAll) CreateUnderwater();
+        }
+
+        // 波光 Mod：仅轨道模式放在 HUD 之前；整屏模式等天气层一起放
+        if (_mods.IsActive("rays"))
+        {
+            _raysEnabled = true;
+            _raysAll = _mods.GetText("rays", "scope", "all")
+                .Equals("all", StringComparison.OrdinalIgnoreCase);
+            if (!_raysAll) CreateRays();
         }
 
         // 变色 Mod：读取参数；整屏模式建立一个全屏染色层（放在独立 CanvasLayer，盖住 HUD）
@@ -1389,6 +1403,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateTear(delta);
                 UpdateGlitch(delta);
                 UpdateUnderwater(delta);
+                UpdateRays(delta);
                 UpdateVibration(delta);
                 UpdateKpsHud();
 
@@ -1423,6 +1438,7 @@ public sealed partial class PlayScreen : Screen
         UpdateTear(delta);
         UpdateGlitch(delta);
         UpdateUnderwater(delta);
+        UpdateRays(delta);
         UpdateVibration(delta);
         UpdateKpsHud();
 
@@ -2541,6 +2557,9 @@ public sealed partial class PlayScreen : Screen
             AddChild(_windLines);
         }
 
+        // 波光整屏模式与雨幕 / 风痕同层（HUD 之上、暂停层之下）
+        if (_raysEnabled && _raysAll) CreateRays();
+
         // 天气音效（代码合成）：有雨或风就创建，开关/音量由各 Mod 参数控制
         if (_rain != null || _windEnabled)
             _weatherAudio = new WeatherAudio(this);
@@ -2807,6 +2826,41 @@ public sealed partial class PlayScreen : Screen
             _underwater.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
         }
         _underwater.Tick(delta);
+    }
+
+    /// <summary>创建波光效果层。</summary>
+    private void CreateRays()
+    {
+        _rays = new RaysOverlay();
+        Ui.Fill(_rays);
+        AddChild(_rays);
+        _rays.Configure(
+            _mods.GetInt("rays", "strength", 55),
+            _mods.GetInt("rays", "density", 55),
+            _mods.GetInt("rays", "depth", 65),
+            _mods.GetInt("rays", "spread", 35),
+            _mods.GetInt("rays", "width", 100),
+            _mods.GetInt("rays", "angle", 0),
+            _mods.GetInt("rays", "sway", 35),
+            _mods.GetInt("rays", "flicker", 45),
+            _mods.GetInt("rays", "topGlow", 40),
+            ParseModColor(_mods.GetText("rays", "color", "#A8D8F0")),
+            _mods.GetInt("rays", "speed", 100),
+            _raysAll);
+    }
+
+    /// <summary>推进波光效果；仅轨道模式时更新遮罩范围。</summary>
+    private void UpdateRays(double delta)
+    {
+        if (!_raysEnabled || _rays == null) return;
+
+        if (!_raysAll)
+        {
+            var r = _area.TracksRect();
+            float invW = 1f / Mathf.Max(1f, Size.X);
+            _rays.SetRect(r.Position.X * invW, (r.Position.X + r.Size.X) * invW);
+        }
+        _rays.Tick(delta);
     }
 
     /// <summary>
