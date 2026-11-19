@@ -195,6 +195,8 @@ public static class Loc
         ["judge.followChart"] = ("跟随谱面 OD", "Follow chart OD"),
         ["judge.duplicated"] = ("已复制为「{0}」", "Copied to \"{0}\""),
         ["judge.editorTitle"] = ("判定编辑器", "Judgement Editor"),
+        ["judge.autoSaveHint"] = ("改动自动保存", "Auto-saves"),
+        ["judge.autoSaved"] = ("已自动保存", "Saved"),
         ["judge.sets"] = ("判定集", "Judgement Sets"),
         ["judge.new"] = ("新建", "New"),
         ["judge.newSet"] = ("新判定集", "New Judgement Set"),

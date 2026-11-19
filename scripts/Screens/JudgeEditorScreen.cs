@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -28,6 +29,26 @@ public sealed partial class JudgeEditorScreen : Screen
     private ItemList _setList = null!;
     private VBoxContainer _detail = null!;
     private readonly List<JudgeSet> _sets = new();
+
+    /// <summary>记住上次编辑的判定集：从别的界面回来时仍停在同一份设置上。</summary>
+    private static string _lastEditSetId = "";
+
+    /// <summary>上次打开编辑器时全局选中的判定集，用来判断用户是否在选歌页换了判定。</summary>
+    private static string _lastGlobalJudgeSetId = "";
+
+    /// <summary>当前详情页里所有数值输入框（用于归一化后同步显示）。</summary>
+    private readonly List<(LineEdit Edit, Func<double> Value)> _numberEdits = new();
+
+    /// <summary>正在批量化刷新数值框文本，避免 TextChanged 递归。</summary>
+    private bool _refreshingNumbers;
+
+    /// <summary>详情页重建中，避免数值框失焦回调再次触发重建。</summary>
+    private bool _rebuilding;
+
+    /// <summary>本次打开编辑器后是否有过改动（离屏兜底保存只在改过时写盘）。</summary>
+    private bool _dirty;
+
+    private Label? _summaryLabel;
 
     private JudgeSet? _editing;
 
@@ -57,6 +78,10 @@ public sealed partial class JudgeEditorScreen : Screen
 
         // 顶栏
         var header = Ui.MakeNavBar(Ui.T("judge.editorTitle"), () => Back(), out var trailing);
+
+        var autoHint = Ui.MakeLabel(Ui.T("judge.autoSaveHint"), 13, TextDim);
+        autoHint.VerticalAlignment = VerticalAlignment.Center;
+        trailing.AddChild(autoHint);
 
         _statusLabel = Ui.MakeLabel("", 15, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -144,7 +169,12 @@ public sealed partial class JudgeEditorScreen : Screen
         _detail.AddThemeConstantOverride("separation", 8);
         scroll.AddChild(_detail);
 
-        ReloadSets(Settings.JudgeSetId);
+        // 若用户刚在选歌页换了判定，以全局选择为准；否则回到上次编辑的那一份
+        string preferred = Settings.JudgeSetId;
+        if (preferred == _lastGlobalJudgeSetId && _lastEditSetId.Length > 0)
+            preferred = _lastEditSetId;
+        _lastGlobalJudgeSetId = Settings.JudgeSetId;
+        ReloadSets(preferred);
     }
 
     /// <summary>重建左侧列表并选中指定判定集。</summary>
@@ -165,6 +195,11 @@ public sealed partial class JudgeEditorScreen : Screen
         int index = _sets.FindIndex(s => s.Id == selectId && s.Id.Length > 0);
         if (index < 0)
         {
+            // 没有明确指定时，优先回到上次编辑过的那份（别每次都跳回第一份）
+            index = _sets.FindIndex(s => s.Id == _lastEditSetId && s.Id.Length > 0);
+        }
+        if (index < 0)
+        {
             // 没指定或指定的是「跟随谱面」时，优先落到可编辑的自定义集
             index = _sets.FindIndex(s => !s.IsBuiltin);
             if (index < 0) index = _sets.FindIndex(s => s.Id.Length > 0);
@@ -182,6 +217,7 @@ public sealed partial class JudgeEditorScreen : Screen
 
         int index = Math.Clamp(selected[0], 0, _sets.Count - 1);
         _editing = _sets[index];
+        if (_editing.Id.Length > 0) _lastEditSetId = _editing.Id;
         _previewBpm = -1;
 
         // 跟随谱面这一项没有可编辑的档位，直接提示
@@ -190,6 +226,23 @@ public sealed partial class JudgeEditorScreen : Screen
 
     private void RebuildDetail()
     {
+        if (_rebuilding) return;
+        _rebuilding = true;
+        try
+        {
+            RebuildDetailCore();
+        }
+        finally
+        {
+            _rebuilding = false;
+        }
+    }
+
+    private void RebuildDetailCore()
+    {
+        _numberEdits.Clear();
+        _summaryLabel = null;
+
         foreach (var child in _detail.GetChildren())
         {
             _detail.RemoveChild(child);
@@ -218,7 +271,7 @@ public sealed partial class JudgeEditorScreen : Screen
         {
             if (_editing == null || _editing.IsBuiltin) return;
             _editing.Name = text;
-            JudgeSets.Save();
+            SaveEdits();
             RefreshListLabels();
         };
         nameRow.AddChild(nameEdit);
@@ -260,7 +313,7 @@ public sealed partial class JudgeEditorScreen : Screen
         scoreOpt.ItemSelected += index =>
         {
             _editing.ScoreMode = (ScoreModeKind)Math.Clamp((int)index, 0, 1);
-            JudgeSets.Save();
+            SaveEdits();
         };
         scoreRow.AddChild(scoreOpt);
         scoreRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -283,9 +336,8 @@ public sealed partial class JudgeEditorScreen : Screen
             minRow.AddChild(NumberField(_editing.MinBpm, !_editing.IsBuiltin, v =>
             {
                 _editing.MinBpm = Math.Clamp(v, 1, 100000);
-                JudgeSets.Save();
-                RebuildDetail();
-            }));
+                return _editing.MinBpm;
+            }, RebuildDetail));
             _detail.AddChild(minRow);
 
             var maxRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
@@ -297,9 +349,8 @@ public sealed partial class JudgeEditorScreen : Screen
             maxRow.AddChild(NumberField(_editing.MaxBpm, !_editing.IsBuiltin, v =>
             {
                 _editing.MaxBpm = Math.Clamp(v, 1, 100000);
-                JudgeSets.Save();
-                RebuildDetail();
-            }));
+                return _editing.MaxBpm;
+            }, RebuildDetail));
             _detail.AddChild(maxRow);
 
             var bpmHint = Ui.MakeLabel(Ui.T("judge.bpmHint", $"{_editing.ReferenceBpm:0}"), 13, TextDim);
@@ -340,7 +391,7 @@ public sealed partial class JudgeEditorScreen : Screen
         {
             if (_editing == null) return;
             JudgeSets.InsertWindow(_editing, _editing.Windows.Count - 1);
-            JudgeSets.Save();
+            SaveEdits();
             RebuildDetail();
             RefreshListLabels();
             SetStatus(Ui.T("judge.added"));
@@ -350,9 +401,9 @@ public sealed partial class JudgeEditorScreen : Screen
 
         actions.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var summary = Ui.MakeLabel(JudgeSets.DescribeSummary(_editing), 14, TextDim);
-        summary.VerticalAlignment = VerticalAlignment.Center;
-        actions.AddChild(summary);
+        _summaryLabel = Ui.MakeLabel(JudgeSets.DescribeSummary(_editing), 14, TextDim);
+        _summaryLabel.VerticalAlignment = VerticalAlignment.Center;
+        actions.AddChild(_summaryLabel);
 
         // ---- 长条判定机制（每个判定集各有一份）----
         _detail.AddChild(Ui.Spacer(12));
@@ -506,7 +557,7 @@ public sealed partial class JudgeEditorScreen : Screen
             };
             int cur = Array.IndexOf(palette, w.ColorHex);
             w.ColorHex = palette[(cur + 1) % palette.Length];
-            JudgeSets.Save();
+            SaveEdits();
             RebuildDetail();
         };
         row.AddChild(colorBtn);
@@ -517,7 +568,7 @@ public sealed partial class JudgeEditorScreen : Screen
             CustomMinimumSize = new Vector2(96, 34),
             Editable = editable,
         };
-        nameEdit.TextChanged += text => { w.Name = text; JudgeSets.Save(); RefreshListLabels(); };
+        nameEdit.TextChanged += text => { w.Name = text; SaveEdits(); RefreshListLabels(); };
         row.AddChild(nameEdit);
 
         if (set.BpmLinked)
@@ -527,17 +578,15 @@ public sealed partial class JudgeEditorScreen : Screen
             {
                 w.EarlyCoef = Math.Max(v, 0);
                 set.Normalize();
-                JudgeSets.Save();
-                RebuildDetail();
-            }));
+                return w.EarlyCoef;
+            }, RebuildDetail));
 
             row.AddChild(NumberField(w.LateCoef, editable, v =>
             {
                 w.LateCoef = Math.Max(v, 0);
                 set.Normalize();
-                JudgeSets.Save();
-                RebuildDetail();
-            }));
+                return w.LateCoef;
+            }, RebuildDetail));
         }
         else
         {
@@ -545,33 +594,31 @@ public sealed partial class JudgeEditorScreen : Screen
             {
                 w.Early = Math.Min(v, 0);
                 set.Normalize();
-                JudgeSets.Save();
-                RebuildDetail();
+                return w.Early;
             }));
 
             row.AddChild(NumberField(w.Late, editable, v =>
             {
                 w.Late = Math.Max(v, 0);
                 set.Normalize();
-                JudgeSets.Save();
-                RebuildDetail();
+                return w.Late;
             }));
         }
 
         row.AddChild(NumberField(w.Weight, editable, v =>
         {
             w.Weight = Math.Clamp(v, -10, 1);
-            JudgeSets.Save();
+            return w.Weight;
         }));
 
         var combo = new CheckBox { ButtonPressed = w.BreaksCombo, Disabled = !editable };
-        combo.Toggled += on => { w.BreaksCombo = on; JudgeSets.Save(); };
+        combo.Toggled += on => { w.BreaksCombo = on; SaveEdits(); };
         row.AddChild(combo);
 
         var remove = Ui.MakeButton(Ui.T("judge.remove"), () =>
         {
             JudgeSets.RemoveWindow(set, w);
-            JudgeSets.Save();
+            SaveEdits();
             RebuildDetail();
             RefreshListLabels();
             SetStatus(Ui.T("judge.removed"));
@@ -614,7 +661,7 @@ public sealed partial class JudgeEditorScreen : Screen
         kindOption.ItemSelected += index =>
         {
             mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 4);
-            JudgeSets.Save();
+            SaveEdits();
             RebuildDetail();   // 切换机制后说明文字要变
         };
         kindRow.AddChild(kindOption);
@@ -629,7 +676,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 v =>
                 {
                     mech.TailWindowMultiplier = v;
-                    JudgeSets.Save();
+                    SaveEdits();
                     UpdateExplain(set, v, null);
                 }));
         }
@@ -639,15 +686,15 @@ public sealed partial class JudgeEditorScreen : Screen
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.overholdMiss"), 0, 1000, 10,
                 mech.OverholdMissMs, editable,
-                v => { mech.OverholdMissMs = v; JudgeSets.Save(); }));
+                v => { mech.OverholdMissMs = v; SaveEdits(); }));
 
             box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
                 mech.ReboundMaxTier, editable,
-                v => { mech.ReboundMaxTier = (int)Math.Round(v); JudgeSets.Save(); }));
+                v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));
 
             box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundWindow"), 0, 1000, 10,
                 mech.ReboundWindowMs, editable,
-                v => { mech.ReboundWindowMs = v; JudgeSets.Save(); }));
+                v => { mech.ReboundWindowMs = v; SaveEdits(); }));
         }
 
         // 说明区：把当前参数下「实际怎么算」讲清楚
@@ -751,33 +798,109 @@ public sealed partial class JudgeEditorScreen : Screen
         return row;
     }
 
-    /// <summary>带步进按钮的数值输入（避免引入额外控件依赖）。</summary>
-    private static Control NumberField(double value, bool editable, Action<double> onChanged)
+    /// <summary>
+    /// 带步进按钮的数值输入。改成「边输入边保存」：
+    /// - TextChanged 就写入模型并落盘，不再要求按回车；
+    /// - 失去焦点时按模型值回写显示（规范化可能改动数值）；
+    /// - +/− 以当前输入值为基准，不会永远从打开页面时的旧值算起。
+    /// </summary>
+    private Control NumberField(double value, bool editable, Func<double, double> onChanged, Action? onCommit = null)
     {
         var box = new HBoxContainer { CustomMinimumSize = new Vector2(96, 34) };
         box.AddThemeConstantOverride("separation", 2);
 
         var minus = new Button { Text = "−", CustomMinimumSize = new Vector2(24, 30), Disabled = !editable };
+        double current = value;
         var edit = new LineEdit
         {
-            Text = $"{value:0.#}",
+            Text = FormatNumber(value),
             CustomMinimumSize = new Vector2(46, 34),
             Editable = editable,
             Alignment = HorizontalAlignment.Center,
         };
         var plus = new Button { Text = "+", CustomMinimumSize = new Vector2(24, 30), Disabled = !editable };
 
-        minus.Pressed += () => onChanged(value - 1);
-        plus.Pressed += () => onChanged(value + 1);
+        void ApplyText(string text)
+        {
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                current = onChanged(v);
+        }
+
+        void CommitDisplay()
+        {
+            _refreshingNumbers = true;
+            edit.Text = FormatNumber(current);
+            _refreshingNumbers = false;
+
+            RefreshNumberFields();
+            onCommit?.Invoke();
+        }
+
+        edit.TextChanged += text =>
+        {
+            if (_refreshingNumbers || !IsInstanceValid(edit)) return;
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            {
+                current = onChanged(v);
+                RefreshNumberFields();
+                SaveEdits();
+            }
+        };
+        edit.FocusExited += () =>
+        {
+            if (!IsInstanceValid(edit)) return;
+            ApplyText(edit.Text);
+            CommitDisplay();
+            SaveEdits();
+        };
         edit.TextSubmitted += text =>
         {
-            if (double.TryParse(text, out double v)) onChanged(v);
+            if (!IsInstanceValid(edit)) return;
+            ApplyText(text);
+            CommitDisplay();
+            SaveEdits();
         };
+
+        minus.Pressed += () => { current = onChanged(current - 1); CommitDisplay(); SaveEdits(); };
+        plus.Pressed += () => { current = onChanged(current + 1); CommitDisplay(); SaveEdits(); };
+
+        _numberEdits.Add((edit, () => current));
 
         box.AddChild(minus);
         box.AddChild(edit);
         box.AddChild(plus);
         return box;
+    }
+
+    /// <summary>把规范化后的模型值同步回所有数值输入框（跳过正在输入的那个）。</summary>
+    private void RefreshNumberFields()
+    {
+        if (_refreshingNumbers) return;
+        _refreshingNumbers = true;
+        try
+        {
+            foreach (var (edit, value) in _numberEdits)
+            {
+                if (IsInstanceValid(edit) && !edit.HasFocus())
+                    edit.Text = FormatNumber(value());
+            }
+        }
+        finally
+        {
+            _refreshingNumbers = false;
+        }
+
+        if (_editing != null && _summaryLabel != null && IsInstanceValid(_summaryLabel))
+            _summaryLabel.Text = JudgeSets.DescribeSummary(_editing);
+    }
+
+    private static string FormatNumber(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private void SaveEdits()
+    {
+        _dirty = true;
+        JudgeSets.Save();
+        SetStatus(Ui.T("judge.autoSaved"), 1.2);
     }
 
     private void RefreshListLabels()
@@ -793,17 +916,25 @@ public sealed partial class JudgeEditorScreen : Screen
         if (_sets.Count > 0) _setList.Select(Math.Clamp(selected, 0, _sets.Count - 1));
     }
 
-    private void SetStatus(string message)
+    private void SetStatus(string message, double seconds = 3.0)
     {
+        if (_statusLabel == null || !IsInstanceValid(_statusLabel)) return;
         _statusLabel.Text = message;
-        _statusTimer = 3.0;
+        _statusTimer = seconds;
     }
 
     public override void _Process(double delta)
     {
         if (_statusTimer <= 0) return;
         _statusTimer -= delta;
-        if (_statusTimer <= 0) _statusLabel.Text = "";
+        if (_statusTimer <= 0 && _statusLabel != null && IsInstanceValid(_statusLabel))
+            _statusLabel.Text = "";
+    }
+
+    public override void _ExitTree()
+    {
+        // 离开编辑器时兜底落盘一次，任何还没来得及触发的改动也不会丢
+        if (_dirty) JudgeSets.Save();
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
