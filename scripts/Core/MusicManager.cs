@@ -37,6 +37,9 @@ public sealed partial class MusicManager : Node
     /// <summary>当前正在播放的歌曲（为 null 表示没在放）。</summary>
     public SongSet? CurrentSong { get; private set; }
 
+    /// <summary>当前正在播放的难度（倍速版本可能对应不同音频）。</summary>
+    public ChartInfo? CurrentChart { get; private set; }
+
     /// <summary>当前播放用的音频文件路径（用于持久化后再次加载）。</summary>
     private string _audioPath = "";
 
@@ -119,19 +122,25 @@ public sealed partial class MusicManager : Node
     /// 播放一首歌。<paramref name="startMs"/> 小于 0 时用谱面的 PreviewTime 起步。
     /// 选歌界面试听走这里：从谱面预览点开始。
     /// </summary>
-    public void Play(SongSet song, double startMs) => PlayInternal(song, startMs);
+    public void Play(SongSet song, double startMs) => PlayInternal(song, null, startMs);
+
+    /// <summary>播放指定难度（同一歌曲的倍速版本可能有不同音频文件）。</summary>
+    public void Play(SongSet song, ChartInfo chart, double startMs) => PlayInternal(song, chart, startMs);
 
     /// <summary>从头开始播放（听歌模式切歌 / 全局切歌用）。</summary>
-    public void PlayFromStart(SongSet song) => PlayInternal(song, 0);
+    public void PlayFromStart(SongSet song) => PlayInternal(song, null, 0);
 
-    private void PlayInternal(SongSet song, double startMs)
+    public void PlayFromStart(SongSet song, ChartInfo chart) => PlayInternal(song, chart, 0);
+
+    private void PlayInternal(SongSet song, ChartInfo? chart, double startMs)
     {
         if (song == null || song.Charts.Count == 0) return;
 
-        var chart = song.Charts[0];
+        chart ??= song.Charts[0];
         if (chart.AudioPath.Length == 0) return;
 
         CurrentSong = song;
+        CurrentChart = chart;
 
         // 只有换了音频文件才重新加载（同一次运行内反复播同一首不用重读）
         if (_audioPath != chart.AudioPath || _player.Stream == null)
@@ -142,6 +151,7 @@ public sealed partial class MusicManager : Node
         if (_player.Stream == null)
         {
             CurrentSong = null;
+            CurrentChart = null;
             return;
         }
 
@@ -283,7 +293,7 @@ public sealed partial class MusicManager : Node
         // 选歌界面：始终循环当前选曲的预览（从预览点重新开始），不跟随全局切歌方式
         if (PreviewMode && CurrentSong != null)
         {
-            Play(CurrentSong, PreviewStartMs);
+            Play(CurrentSong, CurrentChart ?? CurrentSong.Charts[0], PreviewStartMs);
             return;
         }
 
@@ -291,7 +301,7 @@ public sealed partial class MusicManager : Node
         switch (Settings.PlayEnd)
         {
             case Settings.PlayEndMode.LoopOne:
-                if (CurrentSong != null) PlayFromStart(CurrentSong);
+                if (CurrentSong != null) PlayFromStart(CurrentSong, CurrentChart ?? CurrentSong.Charts[0]);
                 break;
 
             case Settings.PlayEndMode.Shuffle:
@@ -310,7 +320,7 @@ public sealed partial class MusicManager : Node
         get
         {
             if (CurrentSong == null || CurrentSong.Charts.Count == 0) return 0;
-            double p = CurrentSong.Charts[0].PreviewTime;
+            double p = (CurrentChart ?? CurrentSong.Charts[0]).PreviewTime;
             return p > 0 ? p : 0;
         }
     }

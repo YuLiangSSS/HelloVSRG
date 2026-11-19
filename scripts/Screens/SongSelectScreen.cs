@@ -91,6 +91,9 @@ public sealed partial class SongSelectScreen : Screen
 
     private SongSet? _song;
 
+    /// <summary>正在填充难度列表时不要触发预览切换。</summary>
+    private bool _updatingChartList;
+
     private double _previewTimer;
 
     /// <summary>当前 Mod（速率/镜像/随机），与设置同步。</summary>
@@ -255,15 +258,23 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_song == null) return;
         int selected = SelectedChartIndex();
-        for (int i = 0; i < _song.Charts.Count && i < _chartList.ItemCount; i++)
+        _updatingChartList = true;
+        try
         {
-            var chart = _song.Charts[i];
-            var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
-            if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
-            string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
-            _chartList.SetItemText(i, ChartLineWithStars(chart) + suffix);
+            for (int i = 0; i < _song.Charts.Count && i < _chartList.ItemCount; i++)
+            {
+                var chart = _song.Charts[i];
+                var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
+                if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
+                string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
+                _chartList.SetItemText(i, ChartLineWithStars(chart) + suffix);
+            }
+            if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
         }
-        if (_chartList.ItemCount > 0) _chartList.Select(Math.Clamp(selected, 0, _chartList.ItemCount - 1));
+        finally
+        {
+            _updatingChartList = false;
+        }
     }
 
     /// <summary>最佳成绩后缀：显示分数（或隐藏分数时显示 Rating）。</summary>
@@ -541,7 +552,18 @@ public sealed partial class SongSelectScreen : Screen
             CustomMinimumSize = new Vector2(0, 260),
             AutoHeight = false,
         };
-        _chartList.ItemSelected += idx => { _lastSelectedChartIndex = (int)idx; RefreshStartButton(); RefreshChartPanel(); RefreshBestScore(); RefreshChartStats(); RefreshViz(); RebuildHistoryRows(); };
+        _chartList.ItemSelected += idx =>
+        {
+            _lastSelectedChartIndex = (int)idx;
+            RefreshStartButton();
+            RefreshChartPanel();
+            RefreshBestScore();
+            RefreshChartStats();
+            RefreshViz();
+            RebuildHistoryRows();
+            // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
+            if (!_updatingChartList) StartPreview();
+        };
         _chartList.ItemActivated += _ => StartSelected();
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
@@ -1925,25 +1947,33 @@ public sealed partial class SongSelectScreen : Screen
         _jacketHolder.Visible = texture != null;
         _jacket.Texture = texture;
 
-        _chartList.Clear();
-        // 难度列表按数量自适应高度：至少能完整看到约 5 行，多难度歌曲最多约 10 行
-        _chartList.CustomMinimumSize = new Vector2(0,
-            Mathf.Clamp(80 + _song.Charts.Count * 30, 160, 340));
-        foreach (var chart in _song.Charts)
+        _updatingChartList = true;
+        try
         {
-            var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
-            if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
-            string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
-            _chartList.AddItem(ChartLineWithStars(chart) + suffix);
+            _chartList.Clear();
+            // 难度列表按数量自适应高度：至少能完整看到约 5 行，多难度歌曲最多约 10 行
+            _chartList.CustomMinimumSize = new Vector2(0,
+                Mathf.Clamp(80 + _song.Charts.Count * 30, 160, 340));
+            foreach (var chart in _song.Charts)
+            {
+                var rec = ScoreStore.Best(chart.ChartPath, _mods.Rate);
+                if (rec != null) rec = ScoreRecalc.ConvertToGlobal(rec); // 历史成绩按全局判定换算显示
+                string suffix = rec != null ? "   " + ScoreSuffix(rec) : "";
+                _chartList.AddItem(ChartLineWithStars(chart) + suffix);
+            }
+            if (_song.Charts.Count > 0)
+            {
+                // 回到同一首歌时恢复上次选中的难度；换歌则回到第一难度
+                int chartRestore = _song.FolderPath == folderBefore
+                    ? Math.Clamp(_lastSelectedChartIndex, 0, _song.Charts.Count - 1)
+                    : 0;
+                _chartList.Select(chartRestore);
+                _lastSelectedChartIndex = chartRestore;
+            }
         }
-        if (_song.Charts.Count > 0)
+        finally
         {
-            // 回到同一首歌时恢复上次选中的难度；换歌则回到第一难度
-            int chartRestore = _song.FolderPath == folderBefore
-                ? Math.Clamp(_lastSelectedChartIndex, 0, _song.Charts.Count - 1)
-                : 0;
-            _chartList.Select(chartRestore);
-            _lastSelectedChartIndex = chartRestore;
+            _updatingChartList = false;
         }
 
         RefreshBestScore();
@@ -2974,7 +3004,7 @@ public sealed partial class SongSelectScreen : Screen
         if (music.CurrentSong == null) { StartPreview(); return; }
         if (music.IsPlaying) music.PauseKeep();
         else if (music.IsPaused) music.ResumeKeep();
-        else music.PlayFromStart(music.CurrentSong);
+        else music.PlayFromStart(music.CurrentSong, music.CurrentChart ?? music.CurrentSong.Charts[0]);
     }
 
     /// <summary>勾选「当听歌界面」：选歌界面照听歌模式处理，播完按全局切歌方式且从头播放。</summary>
@@ -3001,12 +3031,15 @@ public sealed partial class SongSelectScreen : Screen
         // 曲库灌给音乐管理器，供随机/顺序播放使用
         music.SetLibrary(_songs);
 
-        var chart = _song.Charts[0];
+        int chartIndex = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        var chart = _song.Charts[chartIndex];
         if (chart.AudioPath.Length == 0) return;
 
-        // 全局同步：如果当前放的正是这首歌，就保持原样，绝不因为切界面/重选而重启或换歌。
+        // 全局同步：同一首歌且同一倍速版本才保持原样；切换难度/倍速要换对应音频。
         bool sameSong = music.CurrentSong != null
-            && string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(music.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase)
+            && music.CurrentChart != null
+            && string.Equals(music.CurrentChart.ChartPath, chart.ChartPath, StringComparison.OrdinalIgnoreCase);
 
         if (sameSong)
         {
@@ -3016,9 +3049,9 @@ public sealed partial class SongSelectScreen : Screen
         }
         else
         {
-            // 换到另一首歌：当听歌界面时从头播，否则按谱面预览点试听
-            if (_listenAsPlayer) music.PlayFromStart(_song);
-            else music.Play(_song, -1);
+            // 换到另一首歌 / 另一个倍速版本：当听歌界面时从头播，否则按谱面预览点试听
+            if (_listenAsPlayer) music.PlayFromStart(_song, chart);
+            else music.Play(_song, chart, -1);
         }
 
         // 语境：默认循环当前预览；勾选「当听歌界面」后按全局切歌方式（从头）切歌

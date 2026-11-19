@@ -119,8 +119,7 @@ public static class OszImporter
                     continue;
                 }
 
-                string key = NormalizeZipPath(info.AudioPath);
-                if (key.Length == 0) key = entry.FullName; // 没写音频就单独成组
+                string key = GroupKeyFor(info, entry.FullName);
 
                 if (!groups.TryGetValue(key, out var list))
                     groups[key] = list = new List<ZipChart>();
@@ -298,6 +297,30 @@ public static class OszImporter
     private static string NormalizeZipPath(string path)
         => path.Replace('\\', '/').Trim().TrimStart('/');
 
+    /// <summary>
+    /// 谱面包内分组：默认按音频文件分组；同一首歌的不同倍速版本音频文件不同，
+    /// 但 Title/Artist 相同且 Version 带 x0.75 这类速率标记时，合并成同一组，
+    /// 避免在选歌列表里被拆成多首歌。
+    /// </summary>
+    private static string GroupKeyFor(ChartInfo info, string entryName)
+    {
+        if (LooksLikeRateVersion(info.Version))
+        {
+            string meta = $"{info.Artist}\u0001{info.Title}".ToLowerInvariant();
+            if (meta.Trim('\u0001', ' ').Length > 0) return "meta:" + meta;
+        }
+
+        string key = NormalizeZipPath(info.AudioPath);
+        return key.Length > 0 ? "audio:" + key : "entry:" + entryName;
+    }
+
+    private static bool LooksLikeRateVersion(string version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return false;
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            version, @"(?i)(?:\bx\d+(?:\.\d+)?\b|\b\d+(?:\.\d+)?x\b)");
+    }
+
     private static string Sanitize(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();
@@ -364,8 +387,7 @@ public static class OszImporter
                 var info = OsuParser.ParseHeaderText(text);
                 if (info == null) { summary.SkippedNotMania++; continue; }
 
-                string key = NormalizeZipPath(info.AudioPath);
-                if (key.Length == 0) key = entry.FullName;
+                string key = GroupKeyFor(info, entry.FullName);
 
                 if (!groups.TryGetValue(key, out var list)) groups[key] = list = new List<ZipChart>();
                 list.Add(new ZipChart(entry.FullName, info));

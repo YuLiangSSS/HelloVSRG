@@ -21,6 +21,7 @@ namespace HelloVSRG.Core;
 public static class LazerLibrary
 {
     private static readonly object Gate = new();
+    private const int CatalogGroupingVersion = 2;
     private static readonly Dictionary<string, CatalogEntry> Memory = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, object> PathLocks = new(StringComparer.OrdinalIgnoreCase);
     private static Task? _warmupTask;
@@ -30,6 +31,7 @@ public static class LazerLibrary
     private sealed class CatalogEntry
     {
         public string Signature = "";
+        public int GroupingVersion = CatalogGroupingVersion;
         public List<SongSet> Sets = new();
     }
 
@@ -279,7 +281,11 @@ public static class LazerLibrary
             string dir = AppPaths.LazerCachePath;
             Directory.CreateDirectory(dir);
 
-            var model = new CatalogModel { Signature = entry.Signature };
+            var model = new CatalogModel
+            {
+                Signature = entry.Signature,
+                GroupingVersion = entry.GroupingVersion,
+            };
             foreach (var s in entry.Sets)
             {
                 var setModel = new SetModel
@@ -335,8 +341,14 @@ public static class LazerLibrary
 
             var model = JsonSerializer.Deserialize<CatalogModel>(File.ReadAllText(file));
             if (model == null) return null;
+            // 旧缓存按音频 hash 拆过歌，分组规则升级后必须重读 realm
+            if (model.GroupingVersion < CatalogGroupingVersion) return null;
 
-            var entry = new CatalogEntry { Signature = model.Signature };
+            var entry = new CatalogEntry
+            {
+                Signature = model.Signature,
+                GroupingVersion = model.GroupingVersion,
+            };
             foreach (var s in model.Sets)
             {
                 var song = new SongSet
@@ -386,6 +398,7 @@ public static class LazerLibrary
     private sealed class CatalogModel
     {
         public string Signature { get; set; } = "";
+        public int GroupingVersion { get; set; }
         public List<SetModel> Sets { get; set; } = new();
     }
 

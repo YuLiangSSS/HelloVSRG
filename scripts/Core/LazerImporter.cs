@@ -226,7 +226,12 @@ public static class LazerImporter
                     catch { }
 
                     string setHash = SafeStr(set, "Hash");
-                    var setGroups = new Dictionary<string, SongGroup>(StringComparer.OrdinalIgnoreCase);
+                    // 同一 BeatmapSet 就是一个谱包：把里面所有 mania 难度（含不同倍速的音频版本）
+                    // 都收进同一个 SongSet，选歌列表才不会把它们拆成多首歌。
+                    // 曲名/艺术家优先用谱包级元数据，避免某个倍速难度的标题污染左侧歌名。
+                    string setTitle = SafeObjStr(set, "Metadata", "Title");
+                    string setArtist = SafeObjStr(set, "Metadata", "Artist");
+                    SongGroup? setGroup = null;
 
                     foreach (var map in set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps"))
                     {
@@ -289,23 +294,19 @@ public static class LazerImporter
                             md5ToChart[md5] = osuPath;
                         }
 
-                        string key = entry.AudioHash.Length > 0 ? entry.AudioHash
-                            : (audioName.Length > 0 ? "name:" + audioName.ToLowerInvariant()
-                                                   : "set:" + setHash + ":" + info.Version);
-
-                        if (!setGroups.TryGetValue(key, out var group))
+                        if (setGroup == null)
                         {
-                            setGroups[key] = group = new SongGroup
+                            setGroup = new SongGroup
                             {
-                                Title = info.Title,
-                                Artist = info.Artist,
+                                Title = FirstNonEmpty(setTitle, info.Title),
+                                Artist = FirstNonEmpty(setArtist, info.Artist),
                                 SetHash = setHash,
                             };
                         }
-                        group.Charts.Add(entry);
+                        setGroup.Charts.Add(entry);
                     }
 
-                    groups.AddRange(setGroups.Values);
+                    if (setGroup != null) groups.Add(setGroup);
                 }
                 catch (Exception e)
                 {
@@ -405,7 +406,9 @@ public static class LazerImporter
             baseName = $"{baseName} [{group.Charts[0].Info.Version}]";
 
         string folderName = Sanitize(baseName);
-        string setKey = group.Charts.Count > 0 ? group.Charts[0].OsuHash : group.SetHash;
+        string setKey = !string.IsNullOrEmpty(group.SetHash)
+            ? group.SetHash
+            : (group.Charts.Count > 0 ? group.Charts[0].OsuHash : "set");
         string virtualPath = realmPath + "::" + setKey;
 
         var song = new SongSet
