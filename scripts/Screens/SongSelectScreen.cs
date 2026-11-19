@@ -234,8 +234,10 @@ public sealed partial class SongSelectScreen : Screen
         _collectionFilter.AddItem(Ui.T("collections.favorites"));
         _collectionFilter.AddItem(Ui.T("collections.unplayed"));
         foreach (var name in Collections.PlaylistNames) _collectionFilter.AddItem($"♪ {name}");
+        _collectionFilter.AddItem(Ui.T("collections.manage"));
 
-        if (_collectionMode >= _collectionFilter.ItemCount) _collectionMode = 0;
+        // 选中项不能落到最后的「管理收藏夹…」
+        if (_collectionMode >= _collectionFilter.ItemCount - 1) _collectionMode = 0;
         _collectionFilter.Selected = _collectionMode;
     }
 
@@ -1570,6 +1572,29 @@ public sealed partial class SongSelectScreen : Screen
         _searchBox.TextChanged += OnSearchTextChanged;
         row1.AddChild(_searchBox);
 
+        var collectionLabel = Ui.MakeLabel(Ui.T("select.collections"), 14, TextDim);
+        collectionLabel.VerticalAlignment = VerticalAlignment.Center;
+        row1.AddChild(collectionLabel);
+
+        _collectionFilter = Ui.MakeOption(14);
+        _collectionFilter.CustomMinimumSize = new Vector2(180, 34);
+        BuildCollectionOptions();
+        _collectionFilter.ItemSelected += index =>
+        {
+            // 最后一项是「管理收藏夹…」，选中后打开管理对话框并恢复原筛选
+            if ((int)index == _collectionFilter.ItemCount - 1)
+            {
+                _collectionFilter.Selected = _collectionMode;
+                OnPlaylistsPressed();
+                return;
+            }
+
+            _collectionMode = Mathf.Clamp((int)index, 0, 999);
+            _favoritesOnly = _collectionMode == 1;
+            RequestFilter();
+        };
+        row1.AddChild(_collectionFilter);
+
         _countLabel = Ui.MakeLabel("", 13, TextDim);
         _countLabel.CustomMinimumSize = new Vector2(100, 0);
         _countLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -1635,18 +1660,6 @@ public sealed partial class SongSelectScreen : Screen
         suggestBtn.CustomMinimumSize = new Vector2(0, 34);
         suggestBtn.TooltipText = Ui.T("select.suggestNote");
         row2.AddChild(suggestBtn);
-
-        // 收藏 / 歌单筛选
-        _collectionFilter = Ui.MakeOption(14);
-        _collectionFilter.CustomMinimumSize = new Vector2(150, 34);
-        BuildCollectionOptions();
-        _collectionFilter.ItemSelected += index =>
-        {
-            _collectionMode = Mathf.Clamp((int)index, 0, 999);
-            _favoritesOnly = _collectionMode == 1;
-            RequestFilter();
-        };
-        row2.AddChild(_collectionFilter);
     }
 
     /// <summary>推荐一首：优先挑难度接近当前曲目的（±3 级），没有就退回全随机。</summary>

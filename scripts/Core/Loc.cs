@@ -548,7 +548,8 @@ public static class Loc
         ["select.suggest"] = ("推荐", "Suggest"),
         ["select.suggestNote"] = ("挑一首难度与当前谱面接近的歌", "Pick a song with a similar difficulty"),
         ["select.suggestPicked"] = ("推荐：{0}", "Suggested: {0}"),
-        ["select.playlists"] = ("歌单", "Playlists"),
+        ["select.playlists"] = ("收藏夹管理", "Manage Collections"),
+        ["select.collections"] = ("收藏夹", "Collections"),
         ["select.scores"] = ("成绩", "Scores"),
         ["scores.title"] = ("成绩历史", "Score History"),
         ["scores.titleCount"] = ("历史成绩（{0}）", "Score History ({0})"),
@@ -660,6 +661,8 @@ public static class Loc
         ["folders.defaultBadge"] = ("默认", "default"),
         ["folders.checkHint"] = ("勾选后参与曲库；可多选组合", "Tick to include in the library; multiple folders can be combined"),
         ["folders.removeOne"] = ("移除", "Remove"),
+        ["folders.reimportSongs"] = ("重新导入歌曲", "Reimport songs"),
+        ["folders.reimportCollections"] = ("重新导入收藏夹", "Reimport collections"),
         ["folders.lazerImportName"] = ("lazer：{0}", "lazer: {0}"),
         ["folders.pickTitle"] = ("选择谱面文件夹", "Pick a chart folder"),
         ["folders.typeTitle"] = ("选择文件夹类型", "Pick folder type"),
@@ -871,6 +874,11 @@ public static class Loc
             "This lazer library is already in the library (no files copied)"),
         ["notify.lazerNoMania"] = ("没有找到 mania 谱面（跳过 {0} 个其它模式）",
             "No mania charts found ({0} other-mode charts skipped)"),
+        ["notify.lazerCollectionsTitle"] = ("正在重新读取收藏夹…", "Reloading collections…"),
+        ["notify.lazerCollectionsDone"] = ("收藏夹导入完成：{0} 个", "Collections imported: {0}"),
+        ["notify.lazerCollectionsFailed"] = ("收藏夹读取失败：{0} 个错误", "Collection import failed: {0} errors"),
+        ["notify.lazerCollectionsNeedReimport"] = ("还没有可用的谱面 MD5 缓存，请先点「重新导入歌曲」。",
+            "No chart MD5 cache yet — use \"Reimport songs\" first."),
         ["notify.playBlocked"] = ("游玩中无法导入，请先退出游玩", "Can't import while playing — leave the game first"),
         ["notify.openFolderFailed"] = ("无法打开文件夹：{0}", "Couldn't open folder: {0}"),
 
@@ -1337,6 +1345,7 @@ public static class Loc
         ["collections.all"] = ("全部曲目", "All charts"),
         ["collections.favorites"] = ("☆ 收藏", "☆ Favorites"),
         ["collections.unplayed"] = ("未游玩", "Unplayed"),
+        ["collections.manage"] = ("⚙ 管理收藏夹…", "⚙ Manage collections…"),
 
         // ===== 校准 =====
         ["calib.title"] = ("延迟校准", "Offset Calibration"),

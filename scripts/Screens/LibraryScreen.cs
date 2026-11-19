@@ -260,7 +260,7 @@ public sealed partial class LibraryScreen : Screen
     private void OnImportLazerPressed()
     {
         if (_busy) return;
-        if (LazerImportJob.IsRunning)
+        if (LazerImportJob.IsBusy)
         {
             Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
             return;
@@ -271,7 +271,7 @@ public sealed partial class LibraryScreen : Screen
     private void OnLazerFolderSelected(string path)
     {
         if (_busy) return;
-        if (LazerImportJob.IsRunning)
+        if (LazerImportJob.IsBusy)
         {
             Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
             return;
@@ -310,7 +310,7 @@ public sealed partial class LibraryScreen : Screen
     /// <summary>启动常驻后台任务；页面关掉也不会中断。</summary>
     private void StartLazerImport(string realmPath)
     {
-        if (LazerImportJob.IsRunning)
+        if (LazerImportJob.IsBusy)
         {
             Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
             return;
@@ -694,6 +694,12 @@ public sealed partial class LibraryScreen : Screen
             box.AddChild(status);
         }
 
+        if (folder.Type == SongFolderType.Lazer)
+        {
+            box.AddChild(MakeFolderActionButton(Ui.T("folders.reimportSongs"), () => ReimportLazerFolder(folder, false)));
+            box.AddChild(MakeFolderActionButton(Ui.T("folders.reimportCollections"), () => ReimportLazerFolder(folder, true)));
+        }
+
         if (folder.IsDefault)
         {
             var badge = Ui.MakeChip(Ui.T("folders.defaultBadge"), Ui.AccentDim, 11);
@@ -719,12 +725,44 @@ public sealed partial class LibraryScreen : Screen
         return row;
     }
 
+    private static Button MakeFolderActionButton(string text, Action pressed)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Flat = true,
+            CustomMinimumSize = new Vector2(112, 30),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        button.AddThemeFontSizeOverride("font_size", 12);
+        button.AddThemeColorOverride("font_color", TextDim);
+        button.AddThemeColorOverride("font_hover_color", Accent);
+        button.Pressed += pressed;
+        return button;
+    }
+
+    private void ReimportLazerFolder(SongFolder folder, bool collectionsOnly)
+    {
+        if (LazerImportJob.IsBusy)
+        {
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+            return;
+        }
+
+        bool ok = collectionsOnly
+            ? LazerImportJob.StartCollections(folder.Path)
+            : LazerImportJob.Start(folder.Path, readCollections: false);
+
+        if (!ok && !collectionsOnly)
+            Game.Instance?.Notify(Ui.T("notify.importBusy"), "info");
+    }
+
     private void UpdateActionButtons()
     {
         if (_pickButton == null || _lazerButton == null || _backButton == null) return;
         _pickButton.Disabled = _busy;
         _backButton.Disabled = _busy;
-        _lazerButton.Disabled = _busy || LazerImportJob.IsRunning;
+        _lazerButton.Disabled = _busy || LazerImportJob.IsBusy;
     }
 
     /// <summary>重新扫描并更新状态行。</summary>

@@ -131,6 +131,30 @@ public static class LazerImporter
         Action<float, string>? onProgress = null)
         => Task.Run(() => Read(realmPath, readCollections, onProgress));
 
+    /// <summary>只读取 Realm 的 BeatmapCollection，不重新解析谱面（收藏夹重导入按钮用）。</summary>
+    public static Task<LazerImportSummary> ReadCollectionsAsync(string realmPath,
+        IReadOnlyDictionary<string, string> md5ToChart, Action<float, string>? onProgress = null)
+        => Task.Run(() =>
+        {
+            var summary = new LazerImportSummary { RealmPath = Path.GetFullPath(realmPath) };
+            onProgress?.Invoke(-1f, Loc.T("import.reading", Path.GetFileName(realmPath)));
+            try
+            {
+                using var realm = Realm.GetInstance(new RealmConfiguration(summary.RealmPath)
+                {
+                    IsReadOnly = true,
+                    IsDynamic = true,
+                });
+                ReadCollections(realm, md5ToChart, summary);
+                onProgress?.Invoke(1f, "");
+            }
+            catch (Exception e)
+            {
+                summary.Errors.Add(e.Message);
+            }
+            return summary;
+        });
+
     private sealed class ChartEntry
     {
         public ChartInfo Info = new();
@@ -259,7 +283,11 @@ public static class LazerImporter
 
                         string md5 = SafeStr(map, "MD5Hash");
                         if (md5.Length == 0) md5 = SafeStr(map, "Hash");
-                        if (md5.Length > 0) md5ToChart[md5] = osuPath;
+                        if (md5.Length > 0)
+                        {
+                            info.MD5Hash = md5;
+                            md5ToChart[md5] = osuPath;
+                        }
 
                         string key = entry.AudioHash.Length > 0 ? entry.AudioHash
                             : (audioName.Length > 0 ? "name:" + audioName.ToLowerInvariant()
@@ -332,7 +360,7 @@ public static class LazerImporter
     }
 
     /// <summary>读取 lazer 的 BeatmapCollection（歌单/收藏夹），按 MD5 映射到已读取谱面。</summary>
-    private static void ReadCollections(Realm realm, Dictionary<string, string> md5ToChart, LazerImportSummary summary)
+    private static void ReadCollections(Realm realm, IReadOnlyDictionary<string, string> md5ToChart, LazerImportSummary summary)
     {
         try
         {

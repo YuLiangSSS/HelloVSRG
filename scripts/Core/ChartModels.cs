@@ -40,6 +40,9 @@ public sealed class ChartInfo
     /// <summary>谱面来源格式（目前只有 osu）。</summary>
     public bool IsOsu = true;
 
+    /// <summary>osu 谱面的 MD5（lazer 收藏夹 BeatmapMD5Hashes 用）。</summary>
+    public string MD5Hash = "";
+
     public double PreviewTime = -1;
 
     /// <summary>音频总时长（秒），扫描时读取，未知为 0。</summary>

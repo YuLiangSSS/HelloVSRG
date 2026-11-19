@@ -56,6 +56,21 @@ public static class LazerLibrary
         return Array.Empty<SongSet>();
     }
 
+    /// <summary>已缓存谱面的 MD5 → ChartPath，用于快速重读 Realm 收藏夹。</summary>
+    public static Dictionary<string, string> GetMd5ToChartPath(string realmPath)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var song in TryGetSongs(realmPath))
+        {
+            foreach (var chart in song.Charts)
+            {
+                if (!string.IsNullOrWhiteSpace(chart.MD5Hash))
+                    map[chart.MD5Hash] = chart.ChartPath;
+            }
+        }
+        return map;
+    }
+
     /// <summary>取某个 realm 的虚拟歌曲集；没有缓存时读取一次。只应在后台线程调用。</summary>
     public static IReadOnlyList<SongSet> GetSongs(string realmPath)
     {
@@ -284,6 +299,7 @@ public static class LazerLibrary
                     setModel.Charts.Add(new ChartModel
                     {
                         ChartPath = c.ChartPath,
+                        MD5Hash = c.MD5Hash,
                         Artist = c.Artist,
                         Title = c.Title,
                         Creator = c.Creator,
@@ -340,6 +356,7 @@ public static class LazerLibrary
                     song.Charts.Add(new ChartInfo
                     {
                         ChartPath = c.ChartPath,
+                        MD5Hash = c.MD5Hash,
                         Artist = c.Artist,
                         Title = c.Title,
                         Creator = c.Creator,
@@ -388,6 +405,7 @@ public static class LazerLibrary
     private sealed class ChartModel
     {
         public string ChartPath { get; set; } = "";
+        public string MD5Hash { get; set; } = "";
         public string Artist { get; set; } = "";
         public string Title { get; set; } = "";
         public string Creator { get; set; } = "";

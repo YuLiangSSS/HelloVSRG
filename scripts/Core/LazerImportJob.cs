@@ -36,6 +36,7 @@ public static class LazerImportJob
     private static int _runId;
     private static int _version;
     private static bool _running;
+    private static bool _collectionsRunning;
     private static float _progress;
     private static string _status = "";
     private static string _realmPath = "";
@@ -50,6 +51,11 @@ public static class LazerImportJob
     public static bool IsRunning
     {
         get { lock (Gate) return _running; }
+    }
+
+    public static bool IsBusy
+    {
+        get { lock (Gate) return _running || _collectionsRunning; }
     }
 
     public static LazerImportState Snapshot()
@@ -78,7 +84,7 @@ public static class LazerImportJob
         string realmName = Path.GetFileName(realmPath);
         lock (Gate)
         {
-            if (_running) return false;
+            if (_running || _collectionsRunning) return false;
 
             _runId++;
             _running = true;
@@ -97,6 +103,60 @@ public static class LazerImportJob
 
         _ = RunAsync(realmPath, readCollections, progressId);
         return true;
+    }
+
+    /// <summary>只重读 Realm 收藏夹，不重新解析歌曲（曲库行上的“重新导入收藏夹”）。</summary>
+    public static bool StartCollections(string realmPath)
+    {
+        var game = HelloVSRG.Game.Instance;
+        if (game == null || string.IsNullOrWhiteSpace(realmPath) || !File.Exists(realmPath)) return false;
+
+        lock (Gate)
+        {
+            if (_running || _collectionsRunning) return false;
+            _collectionsRunning = true;
+        }
+
+        var md5ToChart = LazerLibrary.GetMd5ToChartPath(realmPath);
+        if (md5ToChart.Count == 0)
+        {
+            lock (Gate) _collectionsRunning = false;
+            game.Notify(Loc.T("notify.lazerCollectionsNeedReimport"), "error");
+            return false;
+        }
+
+        int progressId = game.BeginProgress(Loc.T("notify.lazerCollectionsTitle"), "info");
+        _ = RunCollectionsAsync(realmPath, md5ToChart, progressId);
+        return true;
+    }
+
+    private static async Task RunCollectionsAsync(string realmPath,
+        IReadOnlyDictionary<string, string> md5ToChart, int progressId)
+    {
+        LazerImportSummary summary;
+        try
+        {
+            summary = await LazerImporter.ReadCollectionsAsync(realmPath, md5ToChart, (ratio, detail) =>
+                HelloVSRG.Game.Instance?.UpdateProgress(progressId, ratio, detail));
+        }
+        catch (Exception e)
+        {
+            summary = new LazerImportSummary { RealmPath = realmPath };
+            summary.Errors.Add(e.Message);
+        }
+
+        Callable.From(() =>
+        {
+            lock (Gate) _collectionsRunning = false;
+            var game = HelloVSRG.Game.Instance;
+            if (summary.Collections.Count > 0)
+                Collections.ImportLazerCollections(summary.Collections);
+
+            string message = summary.Errors.Count > 0
+                ? Loc.T("notify.lazerCollectionsFailed", summary.Errors.Count)
+                : Loc.T("notify.lazerCollectionsDone", summary.Collections.Count);
+            game?.FinishProgress(progressId, message, summary.Errors.Count > 0 ? "error" : "success", 5.0);
+        }).CallDeferred();
     }
 
     private static async Task RunAsync(string realmPath, bool readCollections, int progressId)
