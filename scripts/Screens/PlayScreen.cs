@@ -3563,21 +3563,26 @@ public sealed partial class PlayScreen : Screen
             return Math.Clamp(height, 0, judgeY * 0.95f);
         }
 
-        /// <summary>下隐遮挡高度（像素）。beatoraja 只有上隐跟随 SV，这里下隐同样支持。</summary>
-        private float HideBottomPx(float judgeY)
+        /// <summary>
+        /// 下隐遮挡高度（像素）：下隐在判定线的「出口侧」，
+        /// 即下滚时在判定线下方、上滚时在判定线上方，音符通过判定线后才消失。
+        /// 高度按进入侧的滚动距离换算，保证不同滚动方向下的隐藏时间一致。
+        /// </summary>
+        private float HideBottomPx(float travel)
         {
             var tuning = _game._tuning;
             if (!tuning.HiddenEnabled) return 0;
 
+            travel = Math.Max(1f, travel);
             float ratio = Math.Clamp(tuning.HiddenHeight, 0f, 0.95f);
-            float height = judgeY * ratio;
+            float height = travel * ratio;
             if (tuning.HiddenFollowSv) height *= CurrentSvMultiplier();
-            return Math.Clamp(height, 0, judgeY * 0.95f);
+            return Math.Clamp(height, 0, travel * 0.95f);
         }
 
         /// <summary>
         /// 音符在遮挡区内的可见度：
-        /// - 渐变模式：上隐从顶部 0 渐到边界 1（淡入）；下隐从边界 1 渐到判定线 0（淡出）
+        /// - 渐变模式：上隐从进入侧边缘 0 渐到边界 1（淡入）；下隐从判定线 0 渐到出口侧 1（淡出）
         /// - 硬切模式：不参与 alpha（由调用方直接裁剪）
         /// </summary>
         private float CoverAlphaAt(float y, float judgeY, float hideTop, float hideBottom, bool up = false)
@@ -3587,12 +3592,12 @@ public sealed partial class PlayScreen : Screen
 
             if (up)
             {
-                // 向上滚动：上隐在屏幕底部（进入侧），下隐在判定线下方（判定侧）
+                // 向上滚动：上隐在屏幕底部（进入侧），下隐在判定线上方（出口侧）
                 if (hideTop > 0.5f && tuning.SuddenGradient)
                     alpha *= Mathf.Clamp((Size.Y - y) / hideTop, 0f, 1f);
 
                 if (hideBottom > 0.5f && tuning.HiddenGradient)
-                    alpha *= Mathf.Clamp((y - judgeY) / hideBottom, 0f, 1f);
+                    alpha *= 1f - Mathf.Clamp((judgeY - y) / hideBottom, 0f, 1f);
                 return alpha;
             }
 
@@ -3600,7 +3605,7 @@ public sealed partial class PlayScreen : Screen
                 alpha *= Mathf.Clamp(y / hideTop, 0f, 1f);
 
             if (hideBottom > 0.5f && tuning.HiddenGradient)
-                alpha *= Mathf.Clamp((judgeY - y) / hideBottom, 0f, 1f);
+                alpha *= 1f - Mathf.Clamp((y - judgeY) / hideBottom, 0f, 1f);
 
             return alpha;
         }
@@ -3639,7 +3644,8 @@ public sealed partial class PlayScreen : Screen
 
             if (hideBottom > 0.5f)
             {
-                float top = up ? judgeY : judgeY - hideBottom;
+                // 下滚时下隐在判定线下方（出口侧），上滚时在上方
+                float top = up ? judgeY - hideBottom : judgeY;
                 float height = Math.Max(0, hideBottom - 2.5f);
                 if (height <= 0.5f) return;
 
@@ -3744,13 +3750,13 @@ public sealed partial class PlayScreen : Screen
                 float clipBottom;
                 if (up)
                 {
-                    clipTop = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge + hideBottom : -10000f;
+                    clipTop = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge - hideBottom : -10000f;
                     clipBottom = hideTop > 0.5f && !tuning.SuddenGradient ? Size.Y - hideTop : Size.Y + 10000f;
                 }
                 else
                 {
                     clipTop = hideTop > 0.5f && !tuning.SuddenGradient ? hideTop : -10000f;
-                    clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge - hideBottom : laneJudge + 10000f;
+                    clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge + hideBottom : Size.Y + 10000f;
                 }
 
                 float y = NoteY(note.Data.Time, c);

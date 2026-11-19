@@ -775,7 +775,9 @@ public sealed partial class SkinEditorScreen : Screen
 
             if (_tuning.HiddenEnabled)
             {
-                float h = (judgeY - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f);
+                // 预览是下滚：下隐在判定线下方，音符通过判定线后才消失
+                float h = Math.Min((judgeY - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f),
+                    bottom - judgeY);
                 if (_tuning.HiddenGradient)
                 {
                     const int bands = 10;
@@ -784,14 +786,14 @@ public sealed partial class SkinEditorScreen : Screen
                     {
                         float t = i / (float)bands;
                         float a = 0.94f * t * t;
-                        DrawRect(new Rect2(left, judgeY - h + i * bandH, laneW, bandH + 0.5f),
+                        DrawRect(new Rect2(left, judgeY + i * bandH, laneW, bandH + 0.5f),
                             cover with { A = a });
                     }
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, judgeY - h, laneW, Math.Max(0, h - 2)), cover);
-                    DrawRect(new Rect2(left, judgeY - h, laneW, 1), edge);
+                    DrawRect(new Rect2(left, judgeY, laneW, Math.Max(0, h - 2)), cover);
+                    DrawRect(new Rect2(left, judgeY, laneW, 1), edge);
                 }
 
                 if (font != null)
