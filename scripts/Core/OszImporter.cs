@@ -33,7 +33,8 @@ public sealed class ImportSummary
 }
 
 /// <summary>
-/// osz 导入：osz 就是 zip。按 AudioFilename 把一个 osz 里的谱面分组，每组落成 Mapset 下的一个歌曲文件夹。
+/// osz 导入：osz 就是 zip。按 Title 把一个 osz 里的谱面分组——
+/// Title 一致的难度合并成同一个歌曲文件夹（多难度、各自音频），Title 不同才拆分。
 /// 组内文件按 zip 内原始相对路径解包，谱面里写的相对路径因此保持有效。
 /// </summary>
 public static class OszImporter
@@ -133,14 +134,6 @@ public static class OszImporter
                 return summary;
             }
 
-            // 统计每个 Title 出现的分组数，用来识别合辑（Title 被写成包名的情况）
-            var titleCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var group in groups.Values)
-            {
-                string title = group[0].Info.Title;
-                titleCounts[title] = titleCounts.TryGetValue(title, out int c) ? c + 1 : 1;
-            }
-
             // 每组（= 一首歌）解包前报一次「正在处理第几首」，解包完再报一次已完成数量，
             // 这样进度条和「3/30」都能对上，单曲包也不会卡在 0%。
             int done = 0;
@@ -155,7 +148,7 @@ public static class OszImporter
                 try
                 {
                     var files = CollectGroupFiles(entries, group);
-                    string folder = CreateSongFolder(group, titleCounts, targetRoot);
+                    string folder = CreateSongFolder(group, targetRoot);
                     ExtractFiles(files, folder, summary);
                     summary.Songs++;
                     summary.Charts += group.Count;
@@ -222,13 +215,12 @@ public static class OszImporter
         }
     }
 
-    private static string CreateSongFolder(List<ZipChart> group, IReadOnlyDictionary<string, int> titleCounts,
-        string? targetRoot = null)
+    private static string CreateSongFolder(List<ZipChart> group, string? targetRoot = null)
     {
         string root = string.IsNullOrWhiteSpace(targetRoot) ? ChartLibrary.MapsetPath : targetRoot!;
         Directory.CreateDirectory(root);
 
-        string sanitized = Sanitize(SongFolderName(group, titleCounts));
+        string sanitized = Sanitize(SongFolderName(group));
         string folder = Path.Combine(root, sanitized);
 
         // 重复导入同一首歌：复用已有文件夹，直接覆盖（避免出现 "xxx (2)" 的重复条目）
@@ -242,16 +234,17 @@ public static class OszImporter
         return folder;
     }
 
-    private static string SongFolderName(List<ZipChart> group, IReadOnlyDictionary<string, int> titleCounts)
+    private static string SongFolderName(List<ZipChart> group)
     {
         var info = group[0].Info;
+        string title = info.Title.Trim();
 
-        // 合辑类 osz 里 Title 常被写成包名（所有分组都一样），真正的曲名在 Version 里。
-        // 这种情况直接用 Version 当名字，避免一堆文件夹都以包名开头。
-        if (titleCounts.TryGetValue(info.Title, out int count) && count > 1 && info.Version.Length > 0)
-            return info.Version;
+        // 组内 Artist 一致才带 Artist；合辑（Artist 不一）只显示 Title
+        string artist = info.Artist.Trim();
+        bool sameArtist = group.All(c =>
+            string.Equals(c.Info.Artist.Trim(), artist, StringComparison.OrdinalIgnoreCase));
 
-        string name = $"{info.Artist} - {info.Title}".Trim(' ', '-');
+        string name = sameArtist && artist.Length > 0 ? $"{artist} - {title}" : title;
         if (name.Length == 0) name = group[0].EntryName;
         if (name.Length == 0) name = "Imported";
         return name;
@@ -298,27 +291,17 @@ public static class OszImporter
         => path.Replace('\\', '/').Trim().TrimStart('/');
 
     /// <summary>
-    /// 谱面包内分组：默认按音频文件分组；同一首歌的不同倍速版本音频文件不同，
-    /// 但 Title/Artist 相同且 Version 带 x0.75 这类速率标记时，合并成同一组，
-    /// 避免在选歌列表里被拆成多首歌。
+    /// 谱面包内分组：按 Title 分组。同一个谱包里 Title 一致的难度合并成一首歌
+    /// （多难度、各自音频）；Title 不同（合辑包）才拆成多首歌。
+    /// 没写 Title 的谱面退回按音频文件分组，避免把无关谱面并成一团。
     /// </summary>
     private static string GroupKeyFor(ChartInfo info, string entryName)
     {
-        if (LooksLikeRateVersion(info.Version))
-        {
-            string meta = $"{info.Artist}\u0001{info.Title}".ToLowerInvariant();
-            if (meta.Trim('\u0001', ' ').Length > 0) return "meta:" + meta;
-        }
+        string title = info.Title.Trim();
+        if (title.Length > 0) return "title:" + title;
 
         string key = NormalizeZipPath(info.AudioPath);
         return key.Length > 0 ? "audio:" + key : "entry:" + entryName;
-    }
-
-    private static bool LooksLikeRateVersion(string version)
-    {
-        if (string.IsNullOrWhiteSpace(version)) return false;
-        return System.Text.RegularExpressions.Regex.IsMatch(
-            version, @"(?i)(?:\bx\d+(?:\.\d+)?\b|\b\d+(?:\.\d+)?x\b)");
     }
 
     private static string Sanitize(string name)

@@ -215,6 +215,13 @@ public static class ChartLibrary
 
         if (song.Charts.Count == 0) return null;
 
+        // 合辑包（按 Title 合并、组内 Artist 不一致）时清空 Artist，
+        // 避免显示成其中某一首的作者
+        var artists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in song.Charts) artists.Add(c.Artist.Trim());
+        artists.Remove("");
+        if (artists.Count > 1) song.Artist = "";
+
         song.Charts.Sort((a, b) =>
         {
             int k = a.KeyCount.CompareTo(b.KeyCount);
