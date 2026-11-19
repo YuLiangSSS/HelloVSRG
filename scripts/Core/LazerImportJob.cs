@@ -102,6 +102,7 @@ public static class LazerImportJob
     private static async Task RunAsync(string realmPath, bool readCollections, int progressId)
     {
         LazerImportSummary summary;
+        long lastUiUpdate = 0;
         try
         {
             summary = await LazerImporter.ReadAsync(realmPath, readCollections, (ratio, detail) =>
@@ -113,8 +114,14 @@ public static class LazerImportJob
                     _version++;
                 }
 
-                // NotificationCenter.UpdateProgress 内部会把后台线程调用转回主线程
-                HelloVSRG.Game.Instance?.UpdateProgress(progressId, ratio, detail);
+                // 3 万+ 首歌时每个分组都投递一次 UI 回调会把主线程淹没；节流到 100ms。
+                long now = System.Environment.TickCount64;
+                if (ratio < 0f || ratio >= 1f || now - lastUiUpdate >= 100)
+                {
+                    lastUiUpdate = now;
+                    // NotificationCenter.UpdateProgress 内部会把后台线程调用转回主线程
+                    HelloVSRG.Game.Instance?.UpdateProgress(progressId, ratio, detail);
+                }
             });
 
             // 只缓存元数据；歌曲音频仍从 lazer files 哈希库按需读取
