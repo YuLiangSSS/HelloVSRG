@@ -309,10 +309,14 @@ public static class KeyBindings
             return true;
         }
 
-        // 与全局动作冲突
+        // 与全局动作冲突：只有不带修饰键的动作才会和轨道按键真正撞车。
+        // 例如「重新加载皮肤」是 Ctrl+Alt+Shift+S，按下单键 S 不会触发它，
+        // 不能把这类组合键按主键拆开算冲突。
         foreach (var action in Order)
         {
-            if (Get(action) != key) continue;
+            var combo = GetCombo(action);
+            if (combo.HasModifiers) continue;
+            if (combo.Key != key) continue;
             conflictWith = Ui_T(LabelKey(action));
             return true;
         }
