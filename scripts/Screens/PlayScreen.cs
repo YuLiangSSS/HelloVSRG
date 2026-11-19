@@ -3785,17 +3785,6 @@ public sealed partial class PlayScreen : Screen
                     float trim = w * _game._tuning.HoldTrim;
                     tailY += up ? -trim : trim;
 
-                    float bodyTop = Math.Min(y, tailY);
-                    float bodyBottom = Math.Max(y, tailY);
-                    if (note.Hit)
-                    {
-                        if (up) bodyTop = Math.Max(bodyTop, laneJudge);
-                        else bodyBottom = Math.Min(bodyBottom, laneJudge);
-                    }
-
-                    float drawTop = Math.Max(bodyTop, clipTop);
-                    float drawBottom = Math.Min(bodyBottom, clipBottom);
-
                     float baseAlpha = note.Missed ? 0.35f : 1f;
                     float headAlpha = baseAlpha;
                     float bodyAlpha = baseAlpha;
@@ -3809,49 +3798,69 @@ public sealed partial class PlayScreen : Screen
                         tailTint = _game.ColorFxColorAt(note.Data.EndTime, c);
                     }
 
-                    if (drawBottom > drawTop && bodyAlpha > 0.01f)
-                    {
-                        if (holdGrad)
-                        {
-                            const int bands = 24;
-                            float span = tailY - y;
-                            float bandH = (drawBottom - drawTop) / bands;
-                            for (int bi = 0; bi < bands; bi++)
-                            {
-                                float y0 = drawTop + bi * bandH;
-                                float tp = Math.Abs(span) < 0.001f ? 0f : Mathf.Clamp((y0 - y) / span, 0f, 1f);
-                                var col = headTint.Lerp(tailTint, tp) with { A = bodyAlpha };
-                                DrawRect(new Rect2(x + w * 0.18f, y0, w * 0.64f, bandH + 0.6f), col);
-                            }
-                        }
-                        else
-                        {
-                            var body = skin?.NoteBody[c] ?? skin?.Note[c];
-                            if (body != null)
-                            {
-                                // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
-                                bool shrink = skin?.BodyShouldRepeat ?? false;
-                                DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
-                            }
-                            else
-                            {
-                                DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
-                                    NoteColor(c, bodyAlpha));
-                            }
-                        }
-                    }
+                    // 缩尾 / 极短面条：面尾越过面头贴图的边缘（面条缩得比一颗音符还短），
+                    // 此时不再绘制面身与面尾，只保留面头，避免身体翻到面头的另一侧
+                    bool tailSwallowed = up
+                        ? tailY <= y + _noteHeightRef * 0.5f
+                        : tailY >= y - _noteHeightRef * 0.5f;
 
-                    if (tailY >= clipTop && tailY <= clipBottom)
+                    if (!tailSwallowed)
                     {
-                        float tailAlpha = baseAlpha;
-                        if (tailAlpha > 0.01f)
+                        float bodyTop = Math.Min(y, tailY);
+                        float bodyBottom = Math.Max(y, tailY);
+                        if (note.Hit)
                         {
-                            var tail = skin?.NoteTail[c];
-                            if (tail != null)
-                                DrawSkinTail(tail, c, x, w, tailY, tailAlpha, holdGrad ? tailTint : (Color?)null);
+                            if (up) bodyTop = Math.Max(bodyTop, laneJudge);
+                            else bodyBottom = Math.Min(bodyBottom, laneJudge);
+                        }
+
+                        float drawTop = Math.Max(bodyTop, clipTop);
+                        float drawBottom = Math.Min(bodyBottom, clipBottom);
+
+                        if (drawBottom > drawTop && bodyAlpha > 0.01f)
+                        {
+                            if (holdGrad)
+                            {
+                                const int bands = 24;
+                                float span = tailY - y;
+                                float bandH = (drawBottom - drawTop) / bands;
+                                for (int bi = 0; bi < bands; bi++)
+                                {
+                                    float y0 = drawTop + bi * bandH;
+                                    float tp = Math.Abs(span) < 0.001f ? 0f : Mathf.Clamp((y0 - y) / span, 0f, 1f);
+                                    var col = headTint.Lerp(tailTint, tp) with { A = bodyAlpha };
+                                    DrawRect(new Rect2(x + w * 0.18f, y0, w * 0.64f, bandH + 0.6f), col);
+                                }
+                            }
                             else
-                                DrawRect(new Rect2(x, tailY - 4, w, 8),
-                                    holdGrad ? tailTint with { A = tailAlpha } : NoteColor(c, tailAlpha));
+                            {
+                                var body = skin?.NoteBody[c] ?? skin?.Note[c];
+                                if (body != null)
+                                {
+                                    // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
+                                    bool shrink = skin?.BodyShouldRepeat ?? false;
+                                    DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
+                                }
+                                else
+                                {
+                                    DrawRect(new Rect2(x + w * 0.18f, drawTop, w * 0.64f, drawBottom - drawTop),
+                                        NoteColor(c, bodyAlpha));
+                                }
+                            }
+                        }
+
+                        if (tailY >= clipTop && tailY <= clipBottom)
+                        {
+                            float tailAlpha = baseAlpha;
+                            if (tailAlpha > 0.01f)
+                            {
+                                var tail = skin?.NoteTail[c];
+                                if (tail != null)
+                                    DrawSkinTail(tail, c, x, w, tailY, tailAlpha, holdGrad ? tailTint : (Color?)null);
+                                else
+                                    DrawRect(new Rect2(x, tailY - 4, w, 8),
+                                        holdGrad ? tailTint with { A = tailAlpha } : NoteColor(c, tailAlpha));
+                            }
                         }
                     }
 
