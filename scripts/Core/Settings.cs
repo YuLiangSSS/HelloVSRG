@@ -585,7 +585,7 @@ public static class Settings
     /// <summary>启动时的音乐播放模式。</summary>
     public enum PlayOnLaunchMode
     {
-        /// <summary>继续播放上次的歌（含上次进度）。</summary>
+        /// <summary>继续播放上次的歌（从谱面预览点开始）。</summary>
         ResumeLast,
         /// <summary>随机播放一首。</summary>
         Random,

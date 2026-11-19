@@ -205,7 +205,7 @@ public sealed partial class MusicManager : Node
     }
 
     /// <summary>
-    /// 恢复上次播放的歌曲。返回是否成功。
+    /// 恢复上次播放的歌曲，从谱面预览点开始。返回是否成功。
     /// </summary>
     public bool ResumeLast()
     {
@@ -215,7 +215,7 @@ public sealed partial class MusicManager : Node
         var song = FindSong(folder);
         if (song == null) return false;
 
-        Play(song, Settings.LastSongPosMs);
+        Play(song, -1);
         return true;
     }
 

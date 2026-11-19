@@ -92,16 +92,35 @@ public sealed partial class Game : Control
         Music = new MusicManager();
         AddChild(Music);
         Music.Init();
-        _applicationFocused = DisplayServer.GetName() == "headless"
-            || DisplayServer.WindowIsFocused(GetWindow().GetWindowId());
-        Music.SetApplicationFocused(_applicationFocused);
 
+        // 窗口焦点在 _Ready 阶段还没稳定，真正的焦点状态要等一帧再读取。
+        // 否则批量脚本启动时会误判为失焦，把启动音乐永久静音。
         GetWindow().FilesDropped += OnFilesDropped;
 
         ShowMainMenu();
 
-        // 启动播放：随机播放，或继续上次的歌（若有曲库）
+        CallDeferred(nameof(InitializeWindowFocus));
+        // 启动播放：随机播放，或继续上次的歌（从预览点开始）
         CallDeferred(nameof(StartLaunchMusic));
+    }
+
+    /// <summary>
+    /// 启动后主动把游戏窗口拉到前台并同步真实的焦点状态。
+    /// Windows 从 run.bat / 终端启动时，_Ready 里查询焦点经常还是 false，
+    /// 而随后的 FocusIn 通知又可能早于节点初始化，导致音乐一直按失焦静音。
+    /// </summary>
+    private void InitializeWindowFocus()
+    {
+        var window = GetWindow();
+        if (DisplayServer.GetName() != "headless")
+        {
+            DisplayServer.WindowMoveToForeground(window.GetWindowId());
+            window.GrabFocus();
+        }
+
+        _applicationFocused = DisplayServer.GetName() == "headless"
+            || DisplayServer.WindowIsFocused(window.GetWindowId());
+        Music.SetApplicationFocused(_applicationFocused);
     }
 
     /// <summary>按设置决定启动时是否/如何播放音乐。</summary>
