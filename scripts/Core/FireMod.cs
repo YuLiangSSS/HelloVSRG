@@ -23,6 +23,8 @@ public sealed class FireMod : ModDef
         ModOption.Int("embers", "mods.fire.embers", 0, 100, 40, 5),
         ModOption.ColorHex("color", "mods.fire.color", "#FF7A2F"),
         ModOption.Toggle("distortHud", "mods.fire.distortHud", true),
+        ModOption.Toggle("comboLink", "mods.fire.comboLink", false),
+        ModOption.Int("comboFull", "mods.comboFull", 10, 2000, 150, 10),
     };
 
     public override string Label(GameMods mods) => "FIRE";

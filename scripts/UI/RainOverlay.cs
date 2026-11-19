@@ -40,6 +40,12 @@ public sealed partial class RainOverlay : Control
         _color = color;
     }
 
+    /// <summary>连击联动：动态调整雨量（0..1）。</summary>
+    public void SetAmount(float amount01)
+    {
+        _amount = Mathf.Clamp(amount01, 0f, 1f);
+    }
+
     public void Tick(double delta, float flash)
     {
         _time += (float)delta * _speed;

@@ -106,6 +106,14 @@ void fragment() {
         QueueRedraw();
     }
 
+    /// <summary>连击联动：动态调整火势（0..1）。</summary>
+    public void SetStrength(float strength01)
+    {
+        _strength = Mathf.Clamp(strength01, 0f, 1f);
+        Visible = _strength > 0.002f || _shimmer > 0.002f;
+        QueueRedraw();
+    }
+
     public override void _Draw()
     {
         if (_strength <= 0.002f && _shimmer <= 0.002f) return;

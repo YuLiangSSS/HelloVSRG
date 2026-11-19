@@ -166,6 +166,8 @@ public static class ModRegistry
         Register(new PlayfieldScaleMod());
         Register(new RainMod());
         Register(new WindMod());
+        Register(new SnowMod());
+        Register(new SandstormMod());
         Register(new SWaveMod());
         Register(new ZigzagMod());
         Register(new SquareWaveMod());

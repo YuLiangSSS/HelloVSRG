@@ -33,6 +33,8 @@ public sealed class RaysMod : ModDef
         ModOption.Choice("scope", "mods.rays.scope", "all",
             new ModOptionChoice("all", "mods.rays.scopeAll"),
             new ModOptionChoice("tracks", "mods.rays.scopeTracks")),
+        ModOption.Toggle("comboLink", "mods.rays.comboLink", false),
+        ModOption.Int("comboFull", "mods.comboFull", 10, 2000, 150, 10),
     };
 
     public override string Label(GameMods mods) => "RAYS";

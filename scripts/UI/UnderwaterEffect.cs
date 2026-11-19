@@ -176,6 +176,13 @@ void fragment() {
         _mat.SetShaderParameter("u_rect", new Vector4(x0, 0f, x1, 1f));
     }
 
+    /// <summary>连击联动：动态调整气泡量（0..1）。</summary>
+    public void SetBubbles(float bubbles01)
+    {
+        if (!_ready) return;
+        _mat.SetShaderParameter("u_bubbles", Mathf.Clamp(bubbles01, 0f, 1f));
+    }
+
     public void Tick(double delta)
     {
         if (!_ready) return;

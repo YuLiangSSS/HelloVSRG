@@ -158,6 +158,14 @@ void fragment() {
         _mat.SetShaderParameter("u_rect", new Vector4(x0, 0f, x1, 1f));
     }
 
+    /// <summary>连击联动：动态调整强度与密度（0..1）。</summary>
+    public void SetIntensity(float strength01, float density01)
+    {
+        if (!_ready) return;
+        _mat.SetShaderParameter("u_intensity", Mathf.Clamp(strength01, 0f, 1f));
+        _mat.SetShaderParameter("u_density", Mathf.Clamp(density01, 0.1f, 1f));
+    }
+
     public void Tick(double delta)
     {
         if (!_ready) return;

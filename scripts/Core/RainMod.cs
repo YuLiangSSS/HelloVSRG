@@ -31,6 +31,9 @@ public sealed class RainMod : ModDef
         ModOption.Toggle("sound", "mods.rain.sound", true),
         ModOption.Int("soundVolume", "mods.rain.soundVolume", 0, 100, 55, 5),
         ModOption.Toggle("soundThunder", "mods.rain.soundThunder", true),
+        ModOption.Toggle("comboRain", "mods.rain.comboRain", false),
+        ModOption.Toggle("comboThunder", "mods.rain.comboThunder", false),
+        ModOption.Int("comboFull", "mods.comboFull", 10, 2000, 150, 10),
     };
 
     public override string Label(GameMods mods) => "RAIN";

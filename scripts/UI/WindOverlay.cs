@@ -235,6 +235,14 @@ void fragment() {
         _mat.SetShaderParameter("u_dir", Mathf.Clamp(dir, -1f, 1f));
     }
 
+    /// <summary>连击联动：动态调整风力（0..1）。</summary>
+    public void SetStrength(float strength01)
+    {
+        if (!_ready) return;
+        _strength = Mathf.Clamp(strength01, 0f, 1f);
+        _mat.SetShaderParameter("u_strength", _strength);
+    }
+
     /// <summary>更新根部（判定线）归一化 Y。</summary>
     public void SetBaseY(float baseY01)
     {

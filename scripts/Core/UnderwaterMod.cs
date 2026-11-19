@@ -28,6 +28,8 @@ public sealed class UnderwaterMod : ModDef
         ModOption.Choice("scope", "mods.underwater.scope", "all",
             new ModOptionChoice("all", "mods.underwater.scopeAll"),
             new ModOptionChoice("tracks", "mods.underwater.scopeTracks")),
+        ModOption.Toggle("comboLink", "mods.underwater.comboLink", false),
+        ModOption.Int("comboFull", "mods.comboFull", 10, 2000, 150, 10),
     };
 
     public override string Label(GameMods mods) => "WATER";

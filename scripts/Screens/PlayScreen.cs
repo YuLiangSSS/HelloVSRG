@@ -165,8 +165,48 @@ public sealed partial class PlayScreen : Screen
     private bool _thunderSound;
     private float _rainVolume;
     private float _rainAmount01 = 0.5f;
+    private float _rainAmountBase = 0.5f;
     private bool _windSound;
     private float _windVolume;
+
+    // ---------- 下雪 / 沙尘暴 Mod ----------
+    private SnowOverlay? _snow;
+    private SandstormOverlay? _sandstorm;
+    private bool _sandstormSound = true;
+    private float _sandstormVolume = 0.45f;
+
+    // ---------- 天气系连击联动 ----------
+    private bool _rainComboRain;
+    private bool _rainComboThunder;
+    private int _rainComboFull = 150;
+    private bool _windCombo;
+    private int _windComboFull = 150;
+    private bool _windBendField;
+    private bool _fireCombo;
+    private int _fireComboFull = 150;
+    private bool _uwCombo;
+    private int _uwComboFull = 150;
+    private float _uwBubbles = 0.35f;
+    private bool _raysCombo;
+    private int _raysComboFull = 150;
+    private float _raysStrength = 0.55f;
+    private float _raysDensity = 0.55f;
+    private bool _snowCombo;
+    private int _snowComboFull = 150;
+    private float _snowAmount = 0.5f;
+    private bool _sandCombo;
+    private int _sandComboFull = 150;
+    private float _sandStrength = 0.55f;
+    private float _sandStrengthEff;
+    private float _windStrengthEff;
+    private float _thunderComboScale = 1f;   // 雷暴间隔缩放（1 = 原间隔）
+    private float _comboLevelRain;
+    private float _comboLevelWind;
+    private float _comboLevelFire;
+    private float _comboLevelUw;
+    private float _comboLevelRays;
+    private float _comboLevelSnow;
+    private float _comboLevelSand;
 
     // ---------- 刮风 Mod ----------
     private PlayfieldWarpEffect? _playfieldWarp;
@@ -517,6 +557,10 @@ public sealed partial class PlayScreen : Screen
             _windCurveMode = curve.Equals("straight", StringComparison.OrdinalIgnoreCase) ? 0
                 : curve.Equals("s", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
             _windStrength = Mathf.Clamp(_mods.GetInt("wind", "strength", 35) / 100f, 0f, 1f);
+            _windStrengthEff = _windStrength;
+            _windBendField = windBend;
+            _windCombo = _mods.GetBool("wind", "comboLink", false);
+            _windComboFull = Mathf.Max(1, _mods.GetInt("wind", "comboFull", 150));
             _windGust = Mathf.Clamp(_mods.GetInt("wind", "gust", 35) / 100f, 0f, 1f);
             _windSpeed = Mathf.Clamp(_mods.GetInt("wind", "speed", 100) / 100f, 0.1f, 5f);
             _windLinesAmount = Mathf.Clamp(_mods.GetInt("wind", "lines", 35) / 100f, 0f, 1f);
@@ -639,6 +683,8 @@ public sealed partial class PlayScreen : Screen
             _fireSpeed = Mathf.Clamp(_mods.GetInt("fire", "speed", 100) / 100f, 0.1f, 5f);
             _fireEmbers = Mathf.Clamp(_mods.GetInt("fire", "embers", 40) / 100f, 0f, 1f);
             _fireColor = ParseModColor(_mods.GetText("fire", "color", "#FF7A2F"));
+            _fireCombo = _mods.GetBool("fire", "comboLink", false);
+            _fireComboFull = Mathf.Max(1, _mods.GetInt("fire", "comboFull", 150));
 
             if (!_fireDistortHud) CreateFire();
         }
@@ -705,6 +751,9 @@ public sealed partial class PlayScreen : Screen
             _uwEnabled = true;
             _uwAll = _mods.GetText("underwater", "scope", "all")
                 .Equals("all", StringComparison.OrdinalIgnoreCase);
+            _uwCombo = _mods.GetBool("underwater", "comboLink", false);
+            _uwComboFull = Mathf.Max(1, _mods.GetInt("underwater", "comboFull", 150));
+            _uwBubbles = Mathf.Clamp(_mods.GetInt("underwater", "bubbles", 35) / 100f, 0f, 1f);
             if (!_uwAll) CreateUnderwater();
         }
 
@@ -714,6 +763,10 @@ public sealed partial class PlayScreen : Screen
             _raysEnabled = true;
             _raysAll = _mods.GetText("rays", "scope", "all")
                 .Equals("all", StringComparison.OrdinalIgnoreCase);
+            _raysCombo = _mods.GetBool("rays", "comboLink", false);
+            _raysComboFull = Mathf.Max(1, _mods.GetInt("rays", "comboFull", 150));
+            _raysStrength = Mathf.Clamp(_mods.GetInt("rays", "strength", 55) / 100f, 0f, 1f);
+            _raysDensity = Mathf.Clamp(_mods.GetInt("rays", "density", 55) / 100f, 0.1f, 1f);
             if (!_raysAll) CreateRays();
         }
 
@@ -2542,6 +2595,10 @@ public sealed partial class PlayScreen : Screen
             _thunderSound = _mods.GetBool("rain", "soundThunder", true);
             _rainVolume = Mathf.Clamp(_mods.GetInt("rain", "soundVolume", 55) / 100f, 0f, 1f);
             _rainAmount01 = Mathf.Clamp(_mods.GetInt("rain", "amount", 50) / 100f, 0f, 1f);
+            _rainAmountBase = _rainAmount01;
+            _rainComboRain = _mods.GetBool("rain", "comboRain", false);
+            _rainComboThunder = _mods.GetBool("rain", "comboThunder", false);
+            _rainComboFull = Mathf.Max(1, _mods.GetInt("rain", "comboFull", 150));
             _flashMs = Mathf.Clamp(_mods.GetInt("rain", "flashMs", 140), 40, 400);
             _thunderMinMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMin", 15), 3, 120) * 1000;
             _thunderMaxMs = Mathf.Clamp(_mods.GetInt("rain", "thunderMax", 35), 3, 180) * 1000;
@@ -2560,16 +2617,68 @@ public sealed partial class PlayScreen : Screen
         // 波光整屏模式与雨幕 / 风痕同层（HUD 之上、暂停层之下）
         if (_raysEnabled && _raysAll) CreateRays();
 
-        // 天气音效（代码合成）：有雨或风就创建，开关/音量由各 Mod 参数控制
-        if (_rain != null || _windEnabled)
+        // 下雪：与雨幕同层的纯视觉覆盖
+        if (_mods.IsActive("snow"))
+        {
+            _snow = new SnowOverlay();
+            Ui.Fill(_snow);
+            AddChild(_snow);
+            _snowAmount = Mathf.Clamp(_mods.GetInt("snow", "amount", 50) / 100f, 0f, 1f);
+            _snow.Configure(
+                _mods.GetInt("snow", "amount", 50),
+                _mods.GetInt("snow", "speed", 70),
+                _mods.GetInt("snow", "size", 100),
+                _mods.GetInt("snow", "sway", 60),
+                _mods.GetInt("snow", "angle", 10),
+                _mods.GetInt("snow", "opacity", 90),
+                ParseModColor(_mods.GetText("snow", "color", "#FFFFFF")));
+            _snowCombo = _mods.GetBool("snow", "comboLink", false);
+            _snowComboFull = Mathf.Max(1, _mods.GetInt("snow", "comboFull", 150));
+        }
+
+        // 沙尘暴：与雨幕同层的纯视觉覆盖（风声复用天气音效）
+        if (_mods.IsActive("sandstorm"))
+        {
+            _sandstorm = new SandstormOverlay();
+            Ui.Fill(_sandstorm);
+            AddChild(_sandstorm);
+            _sandStrength = Mathf.Clamp(_mods.GetInt("sandstorm", "strength", 55) / 100f, 0f, 1f);
+            _sandStrengthEff = _sandStrength;
+            _sandstorm.Configure(
+                _mods.GetInt("sandstorm", "strength", 55),
+                _mods.GetInt("sandstorm", "particles", 60),
+                _mods.GetInt("sandstorm", "haze", 45),
+                _mods.GetInt("sandstorm", "gust", 45),
+                _mods.GetInt("sandstorm", "speed", 120),
+                _mods.GetText("sandstorm", "direction", "right")
+                    .Equals("left", StringComparison.OrdinalIgnoreCase) ? -1f : 1f,
+                ParseModColor(_mods.GetText("sandstorm", "color", "#C89B5E")));
+            _sandCombo = _mods.GetBool("sandstorm", "comboLink", false);
+            _sandComboFull = Mathf.Max(1, _mods.GetInt("sandstorm", "comboFull", 150));
+            _sandstormSound = _mods.GetBool("sandstorm", "sound", true);
+            _sandstormVolume = Mathf.Clamp(_mods.GetInt("sandstorm", "soundVolume", 45) / 100f, 0f, 1f);
+        }
+
+        // 天气音效（代码合成）：有雨或风或沙尘暴就创建，开关/音量由各 Mod 参数控制
+        if (_rain != null || _windEnabled || _sandstorm != null)
             _weatherAudio = new WeatherAudio(this);
     }
 
-    /// <summary>推进下雨 / 闪电 / 刮风。暂停时不会被调用，动画自然冻结。</summary>
+    /// <summary>推进下雨 / 闪电 / 刮风 / 下雪 / 沙尘暴。暂停时不会被调用，动画自然冻结。</summary>
     private void UpdateWeather(double delta)
     {
         if (_rain != null)
         {
+            // 连击联动：雨量变大 / 雷暴变频繁（两个开关独立，共用满连击数）
+            float comboLevel = ComboLevel(delta, ref _comboLevelRain,
+                _rainComboRain || _rainComboThunder, _rainComboFull);
+            if (_rainComboRain)
+            {
+                _rainAmount01 = Mathf.Lerp(_rainAmountBase, 1f, comboLevel);
+                _rain.SetAmount(_rainAmount01);
+            }
+            _thunderComboScale = _rainComboThunder ? Mathf.Lerp(1f, 0.30f, comboLevel) : 1f;
+
             if (_rainThunder && _flashRemaining <= 0)
             {
                 _thunderTimer -= delta;
@@ -2596,7 +2705,24 @@ public sealed partial class PlayScreen : Screen
 
         if (_windEnabled) UpdateWind(delta);
 
-        // 天气音效音量跟随雨量 / 风力
+        if (_snow != null)
+        {
+            // 连击联动：连击越高雪越大
+            float level = ComboLevel(delta, ref _comboLevelSnow, _snowCombo, _snowComboFull);
+            if (_snowCombo) _snow.SetAmount(Mathf.Lerp(_snowAmount, 1f, level));
+            _snow.Tick(delta);
+        }
+
+        if (_sandstorm != null)
+        {
+            // 连击联动：连击越高沙暴越猛（沙雾 / 飞沙 / 尘带全部跟着增强）
+            float level = ComboLevel(delta, ref _comboLevelSand, _sandCombo, _sandComboFull);
+            _sandStrengthEff = _sandCombo ? Mathf.Lerp(_sandStrength, 1f, level) : _sandStrength;
+            _sandstorm.SetStrength(_sandStrengthEff);
+            _sandstorm.Tick(delta);
+        }
+
+        // 天气音效音量跟随雨量 / 风力 / 沙暴
         if (_weatherAudio != null)
         {
             float rainLevel = _rainSound && _rain != null
@@ -2605,10 +2731,29 @@ public sealed partial class PlayScreen : Screen
             _weatherAudio.SetRainLevel(rainLevel);
 
             float windLevel = _windSound && _windEnabled
-                ? _windVolume * (0.30f + 0.70f * _windStrength)
+                ? _windVolume * (0.30f + 0.70f * _windStrengthEff)
                 : 0f;
-            _weatherAudio.SetWindLevel(windLevel, _windStrength);
+            if (_sandstorm != null && _sandstormSound)
+                windLevel = MathF.Max(windLevel, _sandstormVolume * (0.35f + 0.65f * _sandStrengthEff));
+            _weatherAudio.SetWindLevel(windLevel,
+                Mathf.Max(_windEnabled ? _windStrengthEff : 0f, _sandStrengthEff));
         }
+    }
+
+    /// <summary>
+    /// 天气系连击联动：level = 连击 / 满连击数（0..1），指数平滑避免跳变。
+    /// 未启用或满连击数非法时恒为 0（保持基础强度）。
+    /// </summary>
+    private float ComboLevel(double delta, ref float level, bool enabled, int fullCombo)
+    {
+        if (!enabled || fullCombo <= 0)
+        {
+            level = 0f;
+            return 0f;
+        }
+        float target = Mathf.Clamp((float)_combo / fullCombo, 0f, 1f);
+        level = Mathf.Lerp(level, target, 1f - Mathf.Exp(-5f * (float)delta));
+        return level;
     }
 
     private void TriggerLightning()
@@ -2622,19 +2767,23 @@ public sealed partial class PlayScreen : Screen
     {
         int lo = Math.Min(_thunderMinMs, _thunderMaxMs);
         int hi = Math.Max(_thunderMinMs, _thunderMaxMs);
-        if (hi <= lo) return lo / 1000.0;
-        return (lo + Random.Shared.NextDouble() * (hi - lo)) / 1000.0;
+        if (hi <= lo) return lo / 1000.0 * _thunderComboScale;
+        return (lo + Random.Shared.NextDouble() * (hi - lo)) / 1000.0 * _thunderComboScale;
     }
 
     /// <summary>闪电高亮时是否把音符画成纯黑（黑白对比便于读谱）。</summary>
     private bool NoteFlashBlackActive => _flashBlackNotes && _lightningFlash > 0.25f;
 
-    /// <summary>推进刮风：游玩区域弯曲 + HUD 倾斜 + 风痕。</summary>
+    /// <summary>推进刮风：游玩区域弯曲 + HUD 倾斜 + 风痕（连击联动时风越打越大）。</summary>
     private void UpdateWind(double delta)
     {
         if (!_windEnabled) return;
 
         _windTime += (float)delta * _windSpeed;
+
+        // 连击联动：连击越高风越大（弯曲、HUD 倾斜、风痕、风声全部跟随）
+        float level = ComboLevel(delta, ref _comboLevelWind, _windCombo, _windComboFull);
+        _windStrengthEff = _windCombo ? Mathf.Lerp(_windStrength, 1f, level) : _windStrength;
 
         // 来回变：方向用连续正弦（会平滑地从左到右再到左），其余模式是固定 ±1
         float dirSigned = _windSwing ? Mathf.Sin(_windTime * 1.6f) : _windDir;
@@ -2644,6 +2793,7 @@ public sealed partial class PlayScreen : Screen
             float baseY = _area.JudgeLineY() / Mathf.Max(1f, Size.Y);
             _playfieldWarp.SetBaseY(baseY);
             _playfieldWarp.SetDirection(dirSigned);
+            if (_windBendField) _playfieldWarp.SetStrength(_windStrengthEff);
             _playfieldWarp.Tick(delta, _windSpeed, _windGust);
         }
 
@@ -2651,7 +2801,7 @@ public sealed partial class PlayScreen : Screen
         {
             float sway = 1f + _windGust * (0.35f * Mathf.Sin(_windTime * 2.1f) + 0.15f * Mathf.Sin(_windTime * 5.3f + 1.7f));
             // 以底部为基准轻微倾斜 HUD，像被风吹弯
-            float k = dirSigned * _windStrength * 0.05f * sway;
+            float k = dirSigned * _windStrengthEff * 0.05f * sway;
             float angle = Mathf.Atan(k);
             var pivot = new Vector2(Size.X * 0.5f, Size.Y);
             _hudRoot.PivotOffset = pivot;
@@ -2661,7 +2811,8 @@ public sealed partial class PlayScreen : Screen
         }
 
         if (_windLines != null)
-            _windLines.Tick(delta, dirSigned, _windStrength, _windSpeed, _windLinesAmount, _windGust);
+            _windLines.Tick(delta, dirSigned, _windStrengthEff, _windSpeed,
+                _windCombo ? Mathf.Lerp(_windLinesAmount, 1f, level) : _windLinesAmount, _windGust);
     }
 
     /// <summary>创建 S 形扭曲后处理层。</summary>
@@ -2710,10 +2861,14 @@ public sealed partial class PlayScreen : Screen
         _fire.Configure(_fireStrength, _fireHeight, _fireShimmer, _fireSpeed, _fireEmbers, _fireColor);
     }
 
-    /// <summary>推进火焰动画与热扰动。</summary>
+    /// <summary>推进火焰动画与热扰动（连击联动时火越烧越旺）。</summary>
     private void UpdateFire(double delta)
     {
-        if (_fireEnabled) _fire?.Tick(delta);
+        if (!_fireEnabled || _fire == null) return;
+
+        float level = ComboLevel(delta, ref _comboLevelFire, _fireCombo, _fireComboFull);
+        if (_fireCombo) _fire.SetStrength(Mathf.Lerp(_fireStrength, 1f, level));
+        _fire.Tick(delta);
     }
 
     /// <summary>
@@ -2814,10 +2969,13 @@ public sealed partial class PlayScreen : Screen
             _uwAll);
     }
 
-    /// <summary>推进水下效果；仅轨道模式时更新遮罩范围。</summary>
+    /// <summary>推进水下效果；仅轨道模式时更新遮罩范围（连击联动时气泡变多）。</summary>
     private void UpdateUnderwater(double delta)
     {
         if (!_uwEnabled || _underwater == null) return;
+
+        float level = ComboLevel(delta, ref _comboLevelUw, _uwCombo, _uwComboFull);
+        _underwater.SetBubbles(_uwCombo ? Mathf.Lerp(_uwBubbles, 1f, level) : _uwBubbles);
 
         if (!_uwAll)
         {
@@ -2849,10 +3007,14 @@ public sealed partial class PlayScreen : Screen
             _raysAll);
     }
 
-    /// <summary>推进波光效果；仅轨道模式时更新遮罩范围。</summary>
+    /// <summary>推进波光效果；仅轨道模式时更新遮罩范围（连击联动时光更强更亮更密）。</summary>
     private void UpdateRays(double delta)
     {
         if (!_raysEnabled || _rays == null) return;
+
+        float level = ComboLevel(delta, ref _comboLevelRays, _raysCombo, _raysComboFull);
+        if (_raysCombo)
+            _rays.SetIntensity(Mathf.Lerp(_raysStrength, 1f, level), Mathf.Lerp(_raysDensity, 1f, level));
 
         if (!_raysAll)
         {
