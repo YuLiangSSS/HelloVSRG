@@ -768,13 +768,13 @@ public static class Settings
 
     // ---------- 音量（0~1 线性值） ----------
 
-    private static float _volumeMaster = 0.8f;
-    private static float _volumeMusic = 0.8f;
-    private static float _volumeSfx = 0.8f;
-    private static float _volumeHitSound = 0.8f;
+    private static float _volumeMaster = 0.2f;
+    private static float _volumeMusic = 0.35f;
+    private static float _volumeSfx = 0.85f;
+    private static float _volumeHitSound = 0f;
 
     /// <summary>窗口失焦时音乐降低的比例（0 = 不降低，1 = 完全静音）。</summary>
-    private static float _musicFocusDuck = 0.5f;
+    private static float _musicFocusDuck = 1f;
 
     /// <summary>主音量（全局）。</summary>
     public static float VolumeMaster => _volumeMaster;
@@ -928,11 +928,11 @@ public static class Settings
         // 避免默认停在「无限制」把 GPU 跑满引出微抖动。
         _frameLimitInitialized = (bool)config.GetValue(Section, "frame_limit_initialized", false);
 
-        _volumeMaster = ReadVolume(config, "volume_master", 0.8f);
-        _volumeMusic = ReadVolume(config, "volume_music", 0.8f);
-        _volumeSfx = ReadVolume(config, "volume_sfx", 0.8f);
-        _volumeHitSound = ReadVolume(config, "volume_hit", 0.8f);
-        _musicFocusDuck = ReadVolume(config, "music_focus_duck", 0.5f);
+        _volumeMaster = ReadVolume(config, "volume_master", 0.2f);
+        _volumeMusic = ReadVolume(config, "volume_music", 0.35f);
+        _volumeSfx = ReadVolume(config, "volume_sfx", 0.85f);
+        _volumeHitSound = ReadVolume(config, "volume_hit", 0f);
+        _musicFocusDuck = ReadVolume(config, "music_focus_duck", 1f);
 
         string locale = (string)config.GetValue(Section, "language", Loc.ZhCn);
         _language = locale == Loc.En ? Loc.En : Loc.ZhCn;
@@ -1035,11 +1035,11 @@ public static class Settings
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;
-        _volumeMaster = 0.8f;
-        _volumeMusic = 0.8f;
-        _volumeSfx = 0.8f;
-        _volumeHitSound = 0.8f;
-        _musicFocusDuck = 0.5f;
+        _volumeMaster = 0.2f;
+        _volumeMusic = 0.35f;
+        _volumeSfx = 0.85f;
+        _volumeHitSound = 0f;
+        _musicFocusDuck = 1f;
         ChartOffsets.Clear();
     }
 

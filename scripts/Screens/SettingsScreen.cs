@@ -538,19 +538,19 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(6));
 
         box.AddChild(MakeVolumeRow("settings.volumeMaster",
-            Settings.VolumeMaster, Settings.SetVolumeMaster, 0.8, null));
+            Settings.VolumeMaster, Settings.SetVolumeMaster, 0.2, null));
 
         box.AddChild(MakeVolumeRow("settings.volumeMusic",
-            Settings.VolumeMusic, Settings.SetVolumeMusic, 0.8, null));
+            Settings.VolumeMusic, Settings.SetVolumeMusic, 0.35, null));
 
         box.AddChild(MakeVolumeRow("settings.volumeSfx",
-            Settings.VolumeSfx, Settings.SetVolumeSfx, 0.8, UiSounds.Click));
+            Settings.VolumeSfx, Settings.SetVolumeSfx, 0.85, UiSounds.Click));
 
         box.AddChild(MakeVolumeRow("settings.volumeHit",
-            Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.8, UiSounds.Switch));
+            Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.0, UiSounds.Switch));
 
         box.AddChild(MakeVolumeRow("settings.musicFocusDuck",
-            Settings.MusicFocusDuck, Settings.SetMusicFocusDuck, 0.5, null));
+            Settings.MusicFocusDuck, Settings.SetMusicFocusDuck, 1.0, null));
 
         var focusNote = Ui.MakeLabel(Ui.T("settings.musicFocusDuckNote"), 15, TextDim);
         focusNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;

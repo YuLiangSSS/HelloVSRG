@@ -161,7 +161,7 @@ public sealed partial class ListeningScreen : Screen
             NudgeStep = 0.05,
         };
         vol.SetValueSilent(Settings.VolumeMusic);
-        vol.WithDefault(0.8);
+        vol.WithDefault(0.35);
         vol.ValueChanged += v => Settings.SetVolumeMusic((float)v);
         ctrl.AddChild(vol);
 
