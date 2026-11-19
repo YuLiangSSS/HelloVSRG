@@ -3569,26 +3569,34 @@ public sealed partial class PlayScreen : Screen
 
         // ---------- 上隐 / 下隐（视觉设置，属于皮肤微调） ----------
 
+        /// <summary>渐变带高度占黑块高度的比例（约 45%，贴着黑块边缘往可见区延伸）。</summary>
+        private const float CoverFadeRatio = 0.45f;
+
+        /// <summary>遮挡块颜色（接近纯黑）。</summary>
+        private static readonly Color CoverColor = new(0.02f, 0.03f, 0.05f, 0.94f);
+
         /// <summary>当前 SV 倍率（用于「跟随 SV」的隐藏高度）。</summary>
         private float CurrentSvMultiplier()
             => (float)Math.Clamp(_game.VisualScrollMultiplier(_game._visualSongTime), 0.05, 20.0);
 
-        /// <summary>上隐遮挡高度（像素）。跟随 SV 时按倍率缩放，保持隐藏的时间窗口一致。</summary>
-        private float HideTopPx(float judgeY)
+        /// <summary>
+        /// 上隐（进入侧）黑块高度：下滚挡住屏幕顶部，上滚挡住屏幕底部。
+        /// </summary>
+        private float HideTopPx(float travel)
         {
             var tuning = _game._tuning;
             if (!tuning.SuddenEnabled) return 0;
 
+            travel = Math.Max(1f, travel);
             float ratio = Math.Clamp(tuning.SuddenHeight, 0f, 0.95f);
-            float height = judgeY * ratio;
+            float height = travel * ratio;
             if (tuning.SuddenFollowSv) height *= CurrentSvMultiplier();
-            return Math.Clamp(height, 0, judgeY * 0.95f);
+            return Math.Clamp(height, 0, travel * 0.95f);
         }
 
         /// <summary>
-        /// 下隐遮挡高度（像素）：下隐在判定线的「出口侧」，
-        /// 即下滚时在判定线下方、上滚时在判定线上方，音符通过判定线后才消失。
-        /// 高度按进入侧的滚动距离换算，保证不同滚动方向下的隐藏时间一致。
+        /// 下隐（出口侧）黑块高度：从判定线往出口方向铺（下滚在判定线下方，上滚在上方）。
+        /// 高度按进入侧滚动距离换算，超出出口侧时自然被屏幕边缘裁掉。
         /// </summary>
         private float HideBottomPx(float travel)
         {
@@ -3599,40 +3607,15 @@ public sealed partial class PlayScreen : Screen
             float ratio = Math.Clamp(tuning.HiddenHeight, 0f, 0.95f);
             float height = travel * ratio;
             if (tuning.HiddenFollowSv) height *= CurrentSvMultiplier();
-            return Math.Clamp(height, 0, travel * 0.95f);
+            return height;
         }
 
         /// <summary>
-        /// 音符在遮挡区内的可见度：
-        /// - 渐变模式：上隐从进入侧边缘 0 渐到边界 1（淡入）；下隐从判定线 0 渐到出口侧 1（淡出）
-        /// - 硬切模式：不参与 alpha（由调用方直接裁剪）
+        /// 绘制单条轨道的遮挡区域：
+        /// - 黑块始终是纯色实体：下隐从判定线往出口方向铺，上隐挡住进入侧；
+        /// - 渐变形式：在黑块靠可见区的一侧再画一条渐变带（高度 = 黑块 × 45%），
+        ///   音符经过渐变带时被逐渐盖暗，没入黑块后完全消失。
         /// </summary>
-        private float CoverAlphaAt(float y, float judgeY, float hideTop, float hideBottom, bool up = false)
-        {
-            var tuning = _game._tuning;
-            float alpha = 1f;
-
-            if (up)
-            {
-                // 向上滚动：上隐在屏幕底部（进入侧），下隐在判定线上方（出口侧）
-                if (hideTop > 0.5f && tuning.SuddenGradient)
-                    alpha *= Mathf.Clamp((Size.Y - y) / hideTop, 0f, 1f);
-
-                if (hideBottom > 0.5f && tuning.HiddenGradient)
-                    alpha *= 1f - Mathf.Clamp((judgeY - y) / hideBottom, 0f, 1f);
-                return alpha;
-            }
-
-            if (hideTop > 0.5f && tuning.SuddenGradient)
-                alpha *= Mathf.Clamp(y / hideTop, 0f, 1f);
-
-            if (hideBottom > 0.5f && tuning.HiddenGradient)
-                alpha *= 1f - Mathf.Clamp((y - judgeY) / hideBottom, 0f, 1f);
-
-            return alpha;
-        }
-
-        /// <summary>绘制单条轨道的遮挡区域（上/下隐）。向上滚动的轨道镜像到另一侧。</summary>
         private void DrawCover(int column, float x, float w, float judgeY, float hideTop, float hideBottom, bool up)
         {
             if (hideTop <= 0.5f && hideBottom <= 0.5f) return;
@@ -3641,53 +3624,61 @@ public sealed partial class PlayScreen : Screen
             float left = x - 4;
             float width = w + 8;
 
+            // 上隐：进入侧。下滚黑块在屏幕顶部，上滚在屏幕底部。
             if (hideTop > 0.5f)
             {
-                float top = up ? Size.Y - hideTop : 0;
+                float blockTop = up ? Size.Y - hideTop : 0;
+                DrawRect(new Rect2(left, blockTop, width, hideTop), CoverColor);
+
                 if (tuning.SuddenGradient)
                 {
-                    const int bands = 28;
-                    float bandH = hideTop / bands;
-                    for (int i = 0; i < bands; i++)
-                    {
-                        float t = (i + 1) / (float)bands;
-                        float a = 0.94f * (up ? t * t : (1f - t) * (1f - t));
-                        float y = up ? top + i * bandH : i * bandH;
-                        DrawRect(new Rect2(left, y, width, bandH + 0.6f), new Color(0.02f, 0.03f, 0.05f, a));
-                    }
+                    // 渐变带贴在黑块靠屏幕中心的一侧（音符来的方向）
+                    float fade = hideTop * CoverFadeRatio;
+                    float bandTop = up ? blockTop - fade : hideTop;
+                    DrawFadeBand(left, width, bandTop, fade, solidAtTop: !up);
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, top, width, hideTop), new Color(0.02f, 0.03f, 0.05f, 0.94f));
-                    float edgeY = up ? top : top + hideTop - 2;
+                    float edgeY = up ? blockTop : hideTop - 2;
                     DrawRect(new Rect2(left, edgeY, width, 2), new Color(1, 1, 1, 0.10f));
                 }
             }
 
+            // 下隐：出口侧。下滚黑块从判定线往下，上滚从判定线往上。
             if (hideBottom > 0.5f)
             {
-                // 下滚时下隐在判定线下方（出口侧），上滚时在上方
-                float top = up ? judgeY - hideBottom : judgeY;
-                float height = Math.Max(0, hideBottom - 2.5f);
-                if (height <= 0.5f) return;
+                float blockTop = up ? judgeY - hideBottom : judgeY;
+                DrawRect(new Rect2(left, blockTop, width, hideBottom), CoverColor);
 
                 if (tuning.HiddenGradient)
                 {
-                    const int bands = 28;
-                    float bandH = height / bands;
-                    for (int i = 0; i < bands; i++)
-                    {
-                        float t = i / (float)bands;
-                        float a = 0.94f * (up ? (1f - t) * (1f - t) : t * t);
-                        DrawRect(new Rect2(left, top + i * bandH, width, bandH + 0.6f),
-                            new Color(0.02f, 0.03f, 0.05f, a));
-                    }
+                    // 渐变带贴在黑块靠可见区的一侧（判定线附近）
+                    float fade = hideBottom * CoverFadeRatio;
+                    float bandTop = up ? judgeY : judgeY - fade;
+                    DrawFadeBand(left, width, bandTop, fade, solidAtTop: up);
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, top, width, height), new Color(0.02f, 0.03f, 0.05f, 0.94f));
-                    DrawRect(new Rect2(left, top, width, 2), new Color(1, 1, 1, 0.10f));
+                    float edgeY = up ? judgeY - 2 : judgeY;
+                    DrawRect(new Rect2(left, edgeY, width, 2), new Color(1, 1, 1, 0.10f));
                 }
+            }
+        }
+
+        /// <summary>画一条渐变带：贴黑块的一端最暗（0.94），往另一端平方衰减到全透明。</summary>
+        private void DrawFadeBand(float left, float width, float top, float height, bool solidAtTop)
+        {
+            if (height <= 0.5f) return;
+
+            const int bands = 24;
+            float bandH = height / bands;
+            for (int i = 0; i < bands; i++)
+            {
+                float t = (i + 0.5f) / bands;    // 0 = 带顶，1 = 带底
+                float a = 0.94f * (solidAtTop ? 1f - t : t);
+                a *= a;                          // 平方曲线：贴黑块处变化更陡，接近图示效果
+                DrawRect(new Rect2(left, top + i * bandH, width, bandH + 0.6f),
+                    CoverColor with { A = a });
             }
         }
 
@@ -3767,22 +3758,22 @@ public sealed partial class PlayScreen : Screen
                 float hideTop = HideTopPx(coverDist);
                 float hideBottom = HideBottomPx(coverDist);
 
-                // 硬切模式：进入遮挡区直接裁剪；渐变模式：不裁剪，按位置算 alpha 淡入/淡出
+                // 音符裁到黑块边缘：黑块区域内的部分直接裁掉（防残影），
+                // 渐变带内的部分保持原样，交给画在音符之后的遮罩带盖出渐隐效果
                 float clipTop;
                 float clipBottom;
                 if (up)
                 {
-                    clipTop = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge - hideBottom : -10000f;
-                    clipBottom = hideTop > 0.5f && !tuning.SuddenGradient ? Size.Y - hideTop : Size.Y + 10000f;
+                    clipTop = hideBottom > 0.5f ? laneJudge : -10000f;
+                    clipBottom = hideTop > 0.5f ? Size.Y - hideTop : Size.Y + 10000f;
                 }
                 else
                 {
-                    clipTop = hideTop > 0.5f && !tuning.SuddenGradient ? hideTop : -10000f;
-                    clipBottom = hideBottom > 0.5f && !tuning.HiddenGradient ? laneJudge + hideBottom : Size.Y + 10000f;
+                    clipTop = hideTop > 0.5f ? hideTop : -10000f;
+                    clipBottom = hideBottom > 0.5f ? laneJudge : Size.Y + 10000f;
                 }
 
                 float y = NoteY(note.Data.Time, c);
-                float coverAlpha = CoverAlphaAt(y, laneJudge, hideTop, hideBottom, up);
 
                 if (note.Data.IsHold)
                 {
@@ -3804,11 +3795,8 @@ public sealed partial class PlayScreen : Screen
                     float drawBottom = Math.Min(bodyBottom, clipBottom);
 
                     float baseAlpha = note.Missed ? 0.35f : 1f;
-                    float headAlpha = baseAlpha * coverAlpha;
-                    // 长条体可能跨过遮挡渐变区：取两端可见度的较大值，避免整条突然消失
-                    float bodyAlpha = baseAlpha * Mathf.Max(
-                        CoverAlphaAt(drawTop, laneJudge, hideTop, hideBottom, up),
-                        CoverAlphaAt(drawBottom, laneJudge, hideTop, hideBottom, up));
+                    float headAlpha = baseAlpha;
+                    float bodyAlpha = baseAlpha;
 
                     // 高级：长条头尾不同色（面头=头时刻颜色，面尾=尾时刻颜色，面身渐变）
                     bool holdGrad = _game.ColorFxHoldGradient && !NoteBlack;
@@ -3853,7 +3841,7 @@ public sealed partial class PlayScreen : Screen
 
                     if (tailY >= clipTop && tailY <= clipBottom)
                     {
-                        float tailAlpha = baseAlpha * CoverAlphaAt(tailY, laneJudge, hideTop, hideBottom, up);
+                        float tailAlpha = baseAlpha;
                         if (tailAlpha > 0.01f)
                         {
                             var tail = skin?.NoteTail[c];
@@ -3872,11 +3860,11 @@ public sealed partial class PlayScreen : Screen
                         else DrawFallbackNote(c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
                     }
                 }
-                else if (!note.Missed && y >= clipTop && y <= clipBottom && coverAlpha > 0.01f)
+                else if (!note.Missed && y >= clipTop && y <= clipBottom)
                 {
                     var tex = skin?.Note[c];
-                    if (tex != null) DrawSkinNote(tex, c, x, w, y, coverAlpha);
-                    else DrawFallbackNote(c, x, w, y, coverAlpha);
+                    if (tex != null) DrawSkinNote(tex, c, x, w, y, 1f);
+                    else DrawFallbackNote(c, x, w, y, 1f);
                 }
             }
 
