@@ -135,4 +135,22 @@ public sealed class SvTimeline
 
     /// <summary>from → to 的视觉滚动距离（SV 加权毫秒）。</summary>
     public double Distance(double fromMs, double toMs) => IntegralAt(toMs) - IntegralAt(fromMs);
+
+    /// <summary>
+    /// 带固定 1x 前摇的滚动距离：第一颗音符之前（包括第一颗音符本身的下落过程）始终按 1.0 倍率，
+    /// 不受谱面开头 SV（常见 0.9x 之类）影响；到第一颗音符之后才恢复正常 SV。
+    /// </summary>
+    public double DistanceWithFlatLeadIn(double fromMs, double toMs, double leadInEndMs)
+    {
+        if (leadInEndMs < 0) return Distance(fromMs, toMs);
+
+        // 已经越过第一颗音符（且不在负时间）就完全按谱面 SV。
+        if (fromMs >= leadInEndMs && fromMs >= 0) return Distance(fromMs, toMs);
+
+        // 整段都在第一颗音符之前：按纯 1x 的时间差走。
+        if (toMs <= leadInEndMs) return toMs - fromMs;
+
+        // 第一颗音符之前固定 1x，之后才按谱面 SV 计算。
+        return (leadInEndMs - fromMs) + Distance(leadInEndMs, toMs);
+    }
 }

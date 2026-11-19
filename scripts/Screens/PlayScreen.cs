@@ -36,6 +36,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>谱面的滚动速度时间轴（SV）。无 SV 时是平直时间轴。</summary>
     private SvTimeline _svTimeline = SvTimeline.Flat;
 
+    /// <summary>第一颗音符的时间（毫秒）。在此之前是前摇，固定 1x，不吃谱面开头的 SV。</summary>
+    private double _firstNoteTime = double.PositiveInfinity;
+
     private Toast _toast = null!;
 
     private double _songTime;         // 歌曲时间（毫秒），可为负（准备阶段）
@@ -401,6 +404,12 @@ public sealed partial class PlayScreen : Screen
 
         // Constant Speed 等 Mod 可以忽略谱面的 BPM / SV 变速
         _svTimeline = _mods.IgnoresScrollVelocity ? SvTimeline.Flat : chart.ScrollTimeline;
+
+        // 前摇固定 1x：谱面开头常见的 0.9x 等 SV 是给正式段落用的，
+        // 不能让准备阶段慢一拍、到第一颗音符时又突然变快。
+        _firstNoteTime = double.PositiveInfinity;
+        foreach (var n in _notes) _firstNoteTime = Math.Min(_firstNoteTime, n.Time);
+        if (double.IsInfinity(_firstNoteTime) || _firstNoteTime < 0) _firstNoteTime = 0;
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
@@ -799,10 +808,7 @@ public sealed partial class PlayScreen : Screen
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
         // 才补足差值——给足「完整下落 + 空段落」的准备时间；本来就有长前奏的谱面不额外加空白。
         // 起始 songTime 从负值推进到 0 才播音频，所以音频与音符是同步延后的。
-        double firstNoteMs = double.PositiveInfinity;
-        foreach (var n in _notes) firstNoteMs = Math.Min(firstNoteMs, n.Time);
-        if (double.IsInfinity(firstNoteMs)) firstNoteMs = 0;
-        firstNoteMs = Math.Max(0, firstNoteMs);
+        double firstNoteMs = _firstNoteTime;
 
         double prepTarget = Math.Max(0, Settings.PreRollMs);
         double preRollExtra = Math.Max(0, prepTarget - firstNoteMs);
@@ -1464,6 +1470,17 @@ public sealed partial class PlayScreen : Screen
         _lastNoteTime = last;
     }
 
+    /// <summary>
+    /// 音符绘制用的滚动距离：第一颗音符之前固定 1x（前摇不被谱面开头 SV 拖慢/加速），
+    /// 之后按谱面的 BPM / SV 时间轴计算。判定时间完全不受影响。
+    /// </summary>
+    private double VisualScrollDistance(double fromMs, double toMs)
+        => _svTimeline.DistanceWithFlatLeadIn(fromMs, toMs, _firstNoteTime);
+
+    /// <summary>当前实际用于画面/隐藏效果的 SV 倍率（前摇固定 1x）。</summary>
+    private double VisualScrollMultiplier(double timeMs)
+        => timeMs < _firstNoteTime ? 1.0 : _svTimeline.MultiplierAt(timeMs);
+
     private void UpdateTime(double delta)
     {
         if (!_started)
@@ -1531,7 +1548,7 @@ public sealed partial class PlayScreen : Screen
     {
         // 进入可视区：时间差小于滚动时长的音符都放进来（可能跨帧一次进多个）
         while (_nextIndex < _notes.Length
-               && _svTimeline.Distance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
+               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -1895,7 +1912,7 @@ public sealed partial class PlayScreen : Screen
     {
         // 进入可视区：按「SV 加权后的滚动距离」判断，SV 变速时才不会提前/延后出现
         while (_nextIndex < _notes.Length
-               && _svTimeline.Distance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
+               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -2825,7 +2842,7 @@ public sealed partial class PlayScreen : Screen
     {
         if (_svHudLabel == null) return;
 
-        int permille = (int)Math.Round(_svTimeline.MultiplierAt(_songTime) * 1000);
+        int permille = (int)Math.Round(VisualScrollMultiplier(_songTime) * 1000);
         if (permille == _shownSvPermille) return;
         _shownSvPermille = permille;
         _svHudLabel.Text = $"SV {permille / 1000.0:0.00}x";
@@ -3494,7 +3511,7 @@ public sealed partial class PlayScreen : Screen
             float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
             if (modScroll <= 0.001f) modScroll = 1f;
             float judge = JudgeYFor(column);
-            float delta = (float)(_game._svTimeline.Distance(_game._visualSongTime, time)) * PixelsPerMsFor(column) * modScroll;
+            float delta = (float)(_game.VisualScrollDistance(_game._visualSongTime, time)) * PixelsPerMsFor(column) * modScroll;
             return IsUp(column) ? judge + delta : judge - delta;
         }
 
@@ -3502,7 +3519,7 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>当前 SV 倍率（用于「跟随 SV」的隐藏高度）。</summary>
         private float CurrentSvMultiplier()
-            => (float)Math.Clamp(_game._svTimeline.MultiplierAt(_game._visualSongTime), 0.05, 20.0);
+            => (float)Math.Clamp(_game.VisualScrollMultiplier(_game._visualSongTime), 0.05, 20.0);
 
         /// <summary>上隐遮挡高度（像素）。跟随 SV 时按倍率缩放，保持隐藏的时间窗口一致。</summary>
         private float HideTopPx(float judgeY)
