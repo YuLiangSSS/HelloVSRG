@@ -782,26 +782,28 @@ public sealed partial class SkinEditorScreen : Screen
 
             if (_tuning.HiddenEnabled)
             {
-                // 预览是下滚：下隐黑块从判定线往下铺（出口侧），始终纯色
-                float h = (judgeY - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f);
-                DrawRect(new Rect2(left, judgeY, laneW, Math.Max(0, Math.Min(h, bottom - judgeY))), cover);
+                // 预览是下滚：下隐黑块贴预览底部往上盖（与上隐镜像，会盖过判定线附近）
+                float h = (bottom - top) * Math.Clamp(_tuning.HiddenHeight, 0f, 0.95f);
+                float blockTop = Math.Max(top, bottom - h);
+                DrawRect(new Rect2(left, blockTop, laneW, bottom - blockTop), cover);
 
                 if (_tuning.HiddenGradient)
                 {
-                    // 渐变带贴在黑块上边缘往上（音符接近判定线时渐隐）
+                    // 渐变带贴在黑块上边缘往上（音符接近黑块时渐隐）
                     float fade = h * CoverFadeRatio;
+                    float bandTop = blockTop - fade;
                     const int bands = 10;
                     float bandH = Math.Max(0.5f, fade / bands);
                     for (int i = 0; i < bands; i++)
                     {
                         float t = (i + 0.5f) / bands;
                         float a = 0.94f * t * t;
-                        DrawRect(new Rect2(left, judgeY - fade + i * bandH, laneW, bandH + 0.5f), cover with { A = a });
+                        DrawRect(new Rect2(left, bandTop + i * bandH, laneW, bandH + 0.5f), cover with { A = a });
                     }
                 }
                 else
                 {
-                    DrawRect(new Rect2(left, judgeY, laneW, 1), edge);
+                    DrawRect(new Rect2(left, blockTop, laneW, 1), edge);
                 }
 
                 if (font != null)

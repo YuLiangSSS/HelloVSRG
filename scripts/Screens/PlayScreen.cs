@@ -3595,24 +3595,24 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>
-        /// 下隐（出口侧）黑块高度：从判定线往出口方向铺（下滚在判定线下方，上滚在上方）。
-        /// 高度按进入侧滚动距离换算，超出出口侧时自然被屏幕边缘裁掉。
+        /// 下隐（出口端）黑块高度：与上隐镜像——上隐顶边贴屏幕顶往下盖，
+        /// 下隐底边贴屏幕底往上盖（下滚），会盖过判定线附近的区域。
         /// </summary>
-        private float HideBottomPx(float travel)
+        private float HideBottomPx()
         {
             var tuning = _game._tuning;
             if (!tuning.HiddenEnabled) return 0;
 
-            travel = Math.Max(1f, travel);
             float ratio = Math.Clamp(tuning.HiddenHeight, 0f, 0.95f);
-            float height = travel * ratio;
+            float height = Size.Y * ratio;
             if (tuning.HiddenFollowSv) height *= CurrentSvMultiplier();
             return height;
         }
 
         /// <summary>
         /// 绘制单条轨道的遮挡区域：
-        /// - 黑块始终是纯色实体：下隐从判定线往出口方向铺，上隐挡住进入侧；
+        /// - 黑块始终是纯色实体：上隐顶边贴屏幕顶往下盖（进入侧），
+        ///   下隐底边贴屏幕底往上盖（出口端，会盖过判定线附近）；
         /// - 渐变形式：在黑块靠可见区的一侧再画一条渐变带（高度 = 黑块 × 45%），
         ///   音符经过渐变带时被逐渐盖暗，没入黑块后完全消失。
         /// </summary>
@@ -3644,22 +3644,22 @@ public sealed partial class PlayScreen : Screen
                 }
             }
 
-            // 下隐：出口侧。下滚黑块从判定线往下，上滚从判定线往上。
+            // 下隐：出口端。下滚黑块贴屏幕底往上盖，上滚贴屏幕顶往下盖。
             if (hideBottom > 0.5f)
             {
-                float blockTop = up ? judgeY - hideBottom : judgeY;
+                float blockTop = up ? 0 : Size.Y - hideBottom;
                 DrawRect(new Rect2(left, blockTop, width, hideBottom), CoverColor);
 
                 if (tuning.HiddenGradient)
                 {
-                    // 渐变带贴在黑块靠可见区的一侧（判定线附近）
+                    // 渐变带贴在黑块靠屏幕中心的一侧（判定线附近）
                     float fade = hideBottom * CoverFadeRatio;
-                    float bandTop = up ? judgeY : judgeY - fade;
+                    float bandTop = up ? hideBottom : blockTop - fade;
                     DrawFadeBand(left, width, bandTop, fade, solidAtTop: up);
                 }
                 else
                 {
-                    float edgeY = up ? judgeY - 2 : judgeY;
+                    float edgeY = up ? hideBottom - 2 : blockTop;
                     DrawRect(new Rect2(left, edgeY, width, 2), new Color(1, 1, 1, 0.10f));
                 }
             }
@@ -3756,7 +3756,7 @@ public sealed partial class PlayScreen : Screen
                 float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
 
                 float hideTop = HideTopPx(coverDist);
-                float hideBottom = HideBottomPx(coverDist);
+                float hideBottom = HideBottomPx();
 
                 // 音符裁到黑块边缘：黑块区域内的部分直接裁掉（防残影），
                 // 渐变带内的部分保持原样，交给画在音符之后的遮罩带盖出渐隐效果
@@ -3764,13 +3764,15 @@ public sealed partial class PlayScreen : Screen
                 float clipBottom;
                 if (up)
                 {
-                    clipTop = hideBottom > 0.5f ? laneJudge : -10000f;
+                    // 上滚：下隐黑块贴屏幕顶 [0, hideBottom]，上隐黑块贴屏幕底
+                    clipTop = hideBottom > 0.5f ? hideBottom : -10000f;
                     clipBottom = hideTop > 0.5f ? Size.Y - hideTop : Size.Y + 10000f;
                 }
                 else
                 {
+                    // 下滚：上隐黑块贴屏幕顶 [0, hideTop]，下隐黑块贴屏幕底往上盖
                     clipTop = hideTop > 0.5f ? hideTop : -10000f;
-                    clipBottom = hideBottom > 0.5f ? laneJudge : Size.Y + 10000f;
+                    clipBottom = hideBottom > 0.5f ? Size.Y - hideBottom : Size.Y + 10000f;
                 }
 
                 float y = NoteY(note.Data.Time, c);
@@ -3878,7 +3880,7 @@ public sealed partial class PlayScreen : Screen
                     float laneJudge = JudgeYFor(c);
                     float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
                     DrawCover(c, _colLeft[c], _colWidth[c], laneJudge,
-                        HideTopPx(coverDist), HideBottomPx(coverDist), up);
+                        HideTopPx(coverDist), HideBottomPx(), up);
                 }
             }
 

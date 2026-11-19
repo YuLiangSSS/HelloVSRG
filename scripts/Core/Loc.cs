@@ -255,10 +255,10 @@ public static class Loc
 
         // 上隐 / 下隐（皮肤编辑器）
         ["skin.coverSection"] = ("上隐 / 下隐", "Sudden / Hidden"),
-        ["skin.coverNote"] = ("隐藏轨道的一部分来增加读谱难度：上隐挡住进入侧（音符接近判定线才出现），下隐从判定线往出口方向铺纯黑块（音符过线后消失）。\n" +
+        ["skin.coverNote"] = ("隐藏轨道的一部分来增加读谱难度：上隐从屏幕顶往下盖住进入侧（音符接近判定线才出现），下隐从屏幕底往上盖住出口端（黑块会盖过判定线附近，音符没入黑块后消失）。\n" +
             "渐变形式下黑块保持纯色，只在黑块边缘往可见区加一条渐变带（黑块高度的 45%），音符先渐隐再没入黑块。\n" +
             "这些是纯视觉设置，不影响判定，也不作为 Mod 记录。默认皮肤与所有自定义皮肤都会保存。",
-            "Hide part of the lane to raise reading difficulty: Sudden covers the entry side (notes appear late), Hidden lays a solid block from the judgement line toward the exit (notes disappear after passing it).\n" +
+            "Hide part of the lane to raise reading difficulty: Sudden covers downward from the top (entry side, notes appear late), Hidden covers upward from the bottom (exit end — the block overlaps the area around the judgement line, notes vanish inside it).\n" +
             "With the gradient style the block stays solid and an extra fade band (45% of the block height) is added on its edge toward the visible area — notes fade out before sinking into the block.\n" +
             "These are pure visual settings — they don't affect judgement and aren't recorded as mods. Works for the default skin and custom skins."),
         ["skin.sudden"] = ("启用上隐（Sudden）", "Enable Sudden"),
