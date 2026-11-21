@@ -41,6 +41,21 @@ public sealed partial class SongSelectScreen : Screen
     private static SongSort _sort = SongSort.Title;
     private static SongGroup _group;
 
+    /// <summary>右侧难度列表排序（跨实例记忆，回到选歌界面时不丢）。</summary>
+    private static ChartSortMode _chartSort = ChartSortMode.Default;
+
+    private enum ChartSortMode
+    {
+        /// <summary>默认：键数升序 → 难度名自然序。</summary>
+        Default = 0,
+        /// <summary>按难度名自然序。</summary>
+        Name = 1,
+        /// <summary>按键数升序。</summary>
+        Keys = 2,
+        /// <summary>按星级（从难到易，Sunny 优先、无 Sunny 用 osu 星）。</summary>
+        Stars = 3,
+    }
+
     /// <summary>搜索延迟计时（0 = 立即）。</summary>
     private double _searchDelayTimer;
     private bool _searchPending;
@@ -572,7 +587,27 @@ public sealed partial class SongSelectScreen : Screen
         _chartSection.AddThemeConstantOverride("separation", 6);
         info.AddChild(_chartSection);
 
-        _chartSection.AddChild(Ui.MakeLabel(Ui.T("select.difficulties"), 16, TextDim));
+        // 难度区标题行：左边「难度」，右边排序下拉
+        var chartHead = new HBoxContainer();
+        chartHead.AddThemeConstantOverride("separation", 10);
+        chartHead.AddChild(Ui.MakeLabel(Ui.T("select.difficulties"), 16, TextDim));
+        chartHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var chartSortOption = Ui.MakeOption(14);
+        chartSortOption.CustomMinimumSize = new Vector2(200, 34);
+        Ui.FillOption(chartSortOption,
+            Ui.T("chartsort.default"),
+            Ui.T("chartsort.name"),
+            Ui.T("chartsort.keys"),
+            Ui.T("chartsort.stars"));
+        chartSortOption.Selected = (int)_chartSort;
+        chartSortOption.ItemSelected += index =>
+        {
+            _chartSort = (ChartSortMode)Mathf.Clamp((int)index, 0, (int)ChartSortMode.Stars);
+            ApplyChartSort();
+        };
+        chartHead.AddChild(chartSortOption);
+        _chartSection.AddChild(chartHead);
 
         _chartList = new ItemList
         {
@@ -2202,6 +2237,60 @@ public sealed partial class SongSelectScreen : Screen
     private bool IsHeaderRow(int itemIndex)
         => itemIndex >= 0 && itemIndex < _rowEntries.Count && _rowEntries[itemIndex].Song == null;
 
+    // ---------- 难度列表排序 ----------
+
+    /// <summary>按当前下拉选择重排当前歌曲的难度（就地排序 + 按路径找回选中）。</summary>
+    private void ApplyChartSort()
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+
+        string keep = CurrentChartPath();
+        SortChartsInPlace(_song.Charts);
+
+        // 重排后下标会变：按路径找回原来选中的难度
+        int found = keep.Length > 0
+            ? _song.Charts.FindIndex(c => string.Equals(c.ChartPath, keep, StringComparison.OrdinalIgnoreCase))
+            : -1;
+        _lastSelectedChartIndex = found >= 0 ? found : 0;
+
+        int visible = _visible.IndexOf(_song);
+        if (visible >= 0) SelectSong(visible);
+    }
+
+    /// <summary>难度排序：默认/键数 = 键数升序 → 难度名自然序；名称 = 难度名自然序；星级 = 从难到易。</summary>
+    private void SortChartsInPlace(List<ChartInfo> charts)
+    {
+        switch (_chartSort)
+        {
+            case ChartSortMode.Name:
+                charts.Sort((a, b) => NaturalSort.Compare(a.Version, b.Version));
+                break;
+
+            case ChartSortMode.Stars:
+                charts.Sort((a, b) =>
+                {
+                    int c = StarOf(b).CompareTo(StarOf(a));
+                    return c != 0 ? c : NaturalSort.Compare(a.Version, b.Version);
+                });
+                break;
+
+            default:
+                charts.Sort((a, b) =>
+                {
+                    int k = a.KeyCount.CompareTo(b.KeyCount);
+                    return k != 0 ? k : NaturalSort.Compare(a.Version, b.Version);
+                });
+                break;
+        }
+    }
+
+    /// <summary>排序用的星级：Sunny 优先，没有（或不适用）用 osu 星。</summary>
+    private double StarOf(ChartInfo chart)
+    {
+        var star = ChartDifficulty.For(chart, _mods);
+        return star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
+    }
+
     private void SelectSong(int index, bool autoPreview = true)
     {
         if (index < 0 || index >= _visible.Count) return;
@@ -2209,6 +2298,9 @@ public sealed partial class SongSelectScreen : Screen
         string folderBefore = _lastSelectedFolder;
         _song = _visible[index];
         _lastSelectedFolder = _song.FolderPath;
+
+        // 按当前下拉选择排序难度（换歌也保持所选的排序方式）
+        SortChartsInPlace(_song.Charts);
 
         int itemIndex = VisibleToItemIndex(index);
         if (itemIndex >= 0)

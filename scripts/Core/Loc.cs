@@ -593,6 +593,12 @@ public static class Loc
         ["settings.importAutoRefresh"] = ("导入完成后立即刷新歌曲列表", "Refresh song list right after importing"),
         ["notify.emptyChart"] = ("这个谱面解析不出音符，无法开始", "This chart has no notes and cannot be played"),
 
+        // 难度列表排序
+        ["chartsort.default"] = ("默认（键数 → 名称）", "Default (keys → name)"),
+        ["chartsort.name"] = ("按难度名", "By chart name"),
+        ["chartsort.keys"] = ("按键数", "By key count"),
+        ["chartsort.stars"] = ("按星级（从难到易）", "By stars (hard first)"),
+
         // 全谱预览
         ["preview.open"] = ("全谱预览", "Chart Preview"),
         ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · 时长 {3}",

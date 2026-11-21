@@ -327,7 +327,7 @@ public static class ChartLibrary
         song.Charts.Sort((a, b) =>
         {
             int k = a.KeyCount.CompareTo(b.KeyCount);
-            return k != 0 ? k : string.Compare(a.Version, b.Version, StringComparison.OrdinalIgnoreCase);
+            return k != 0 ? k : NaturalSort.Compare(a.Version, b.Version);
         });
 
         if (song.BackgroundPath.Length == 0)
