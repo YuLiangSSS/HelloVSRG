@@ -578,6 +578,7 @@ public static class Loc
         // 选歌界面右键菜单：删除歌曲 / 谱面
         ["songmenu.deleteSong"] = ("删除歌曲", "Delete Song"),
         ["songmenu.deleteCharts"] = ("删除谱面…", "Delete Chart…"),
+        ["songmenu.deleteChart"] = ("删除谱面", "Delete Chart"),
         ["songmenu.confirmDelete"] = ("删除", "Delete"),
         ["songmenu.deleteSongConfirm"] = ("确定要删除歌曲「{0}」吗？\n整个歌曲文件夹（{1} 个谱面、音频与图片）会被永久删除。",
             "Delete song \"{0}\"?\nThe whole song folder ({1} charts, audio and images) will be permanently deleted."),

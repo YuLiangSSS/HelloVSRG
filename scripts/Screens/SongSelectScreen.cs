@@ -151,13 +151,16 @@ public sealed partial class SongSelectScreen : Screen
     // ---------- 曲目列表右键菜单（删除歌曲 / 谱面） ----------
     private PopupMenu? _songContextMenu;
     private PopupMenu? _chartSubMenu;
+    private PopupMenu? _chartContextMenu;
     private ConfirmationDialog? _deleteDialog;
     private Label? _deleteMessage;
     private Action? _pendingDelete;
     private SongSet? _contextSong;
+    private ChartInfo? _contextChart;
 
-    /// <summary>右键菜单里的「删除歌曲」项 id（谱面项的 id = song.Charts 的下标）。</summary>
+    /// <summary>右键菜单项 id：1 = 删除歌曲，2 = 删除谱面（左侧谱面子菜单里的项 id = song.Charts 的下标）。</summary>
     private const int SongMenuDeleteSong = 1;
+    private const int SongMenuDeleteChart = 2;
 
     // ---------- 右侧「历史成绩」滑出抽屉 ----------
     private Control? _historyRoot;
@@ -577,6 +580,7 @@ public sealed partial class SongSelectScreen : Screen
             if (!_updatingChartList) StartPreview();
         };
         _chartList.ItemActivated += _ => StartSelected();
+        _chartList.ItemClicked += OnChartItemRightClicked;
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
 
         // 谱面概览：KPS 密度折线 + 米/面 比例胶囊
@@ -1654,6 +1658,62 @@ public sealed partial class SongSelectScreen : Screen
         ConfirmDeleteChart(song, song.Charts[(int)id]);
     }
 
+    // ---------- 右侧难度列表右键菜单（删除谱面 / 删除歌曲） ----------
+
+    private void OnChartItemRightClicked(long index, Vector2 at, long button)
+    {
+        if (button != (long)MouseButton.Right) return;
+        if (_song == null || index < 0 || index >= _song.Charts.Count) return;
+
+        var song = _song;
+        var chart = song.Charts[(int)index];
+
+        _chartContextMenu ??= BuildChartContextMenu();
+        if (_chartContextMenu.GetParent() == null) AddChild(_chartContextMenu);
+        FillChartContextMenu(_chartContextMenu, song, chart);
+
+        // ItemClicked 的坐标是 ItemList 局部坐标，换算成画布坐标再弹
+        var pos = _chartList.GetGlobalTransform() * at;
+        _chartContextMenu.Position = new Vector2I((int)pos.X, (int)pos.Y);
+        _chartContextMenu.Popup();
+    }
+
+    private PopupMenu BuildChartContextMenu()
+    {
+        var menu = new PopupMenu();
+        menu.IdPressed += OnChartContextMenuPressed;
+        return menu;
+    }
+
+    private void FillChartContextMenu(PopupMenu menu, SongSet song, ChartInfo chart)
+    {
+        _contextSong = song;
+        _contextChart = chart;
+        menu.Clear();
+
+        if (!ChartLibrary.IsSongDeletable(song))
+        {
+            // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
+            menu.AddItem(Ui.T("songmenu.lazerHint"));
+            menu.SetItemDisabled(0, true);
+            return;
+        }
+
+        menu.AddItem(Ui.T("songmenu.deleteChart"), SongMenuDeleteChart);
+        menu.AddSeparator();
+        menu.AddItem(Ui.T("songmenu.deleteSong"), SongMenuDeleteSong);
+    }
+
+    private void OnChartContextMenuPressed(long id)
+    {
+        var song = _contextSong;
+        var chart = _contextChart;
+        if (song == null || chart == null) return;
+
+        if (id == SongMenuDeleteChart) ConfirmDeleteChart(song, chart);
+        else if (id == SongMenuDeleteSong) ConfirmDeleteSong(song);
+    }
+
     private void ConfirmDeleteSong(SongSet song)
     {
         _deleteDialog ??= BuildDeleteDialog();
@@ -1742,6 +1802,9 @@ public sealed partial class SongSelectScreen : Screen
         Collections.ForgetCharts(new[] { chart.ChartPath });
         Game.Instance?.Notify(Ui.T("songmenu.chartDeleted", chart.DiffTag), "success", 2.5);
 
+        // 删除前记住当前选中的谱面，删除后按路径找回（避免下标漂移选错难度）
+        string selectedPath = _song == song ? CurrentChartPath() : "";
+
         song.Charts.Remove(chart);
 
         // 没有谱面了 → 这首歌从曲库消失（只剩音频的文件夹扫描不再收录）
@@ -1762,7 +1825,13 @@ public sealed partial class SongSelectScreen : Screen
         // 删的是当前选中的歌 → 重建难度列表与右侧信息
         if (_song == song)
         {
-            _lastSelectedChartIndex = Math.Clamp(_lastSelectedChartIndex, 0, song.Charts.Count - 1);
+            int found = selectedPath.Length > 0
+                ? song.Charts.FindIndex(c => string.Equals(c.ChartPath, selectedPath, StringComparison.OrdinalIgnoreCase))
+                : -1;
+            // 删的就是选中的那条 → 顺延到相邻难度
+            _lastSelectedChartIndex = found >= 0
+                ? found
+                : Math.Clamp(_lastSelectedChartIndex, 0, song.Charts.Count - 1);
             int visible = _visible.IndexOf(song);
             if (visible >= 0) SelectSong(visible);
             else RequestFilter();
