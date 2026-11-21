@@ -184,6 +184,10 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>上次在选歌界面选中的谱面（难度）下标（跨实例记忆，回到选歌界面时恢复）。</summary>
     private static int _lastSelectedChartIndex = 0;
 
+    /// <summary>最近一次跟随过的「正在播放的歌」。选中与音频不强关联：
+    /// 手动选中没音频的歌时音乐还停在上一首，只有播放的歌真的切了才跟随。</summary>
+    private string _followedSongFolder = "";
+
     private static readonly Vector2 JacketSize = new(150, 150);
 
     protected override void Build()
@@ -217,6 +221,9 @@ public sealed partial class SongSelectScreen : Screen
         ScoreStore.Changed += OnScoresChanged;
         Collections.Changed += OnCollectionsChanged;
 
+        // 导入完成后（设置开启时）立即重扫曲库，新歌不用回主页再进就能看到
+        ChartLibrary.Imported += OnLibraryImported;
+
         _lastDiffRevision = ChartDifficulty.Revision;
 
         // 右侧「历史成绩」滑出抽屉（悬停卡片边缘滑出）
@@ -233,6 +240,13 @@ public sealed partial class SongSelectScreen : Screen
         if (_collectionFilter != null) BuildCollectionOptions();
         if (_favoritesOnly || _collectionMode >= 2) RequestFilter();
         RefreshFavoriteButton();
+    }
+
+    /// <summary>导入完成（且设置开启）→ 立即重扫曲库并刷新列表。</summary>
+    private void OnLibraryImported()
+    {
+        if (!IsInstanceValid(this)) return;
+        LoadLibraryAsync();
     }
 
     private void OnNotificationsChanged()
@@ -3302,7 +3316,17 @@ public sealed partial class SongSelectScreen : Screen
 
         int chartIndex = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         var chart = _song.Charts[chartIndex];
-        if (chart.AudioPath.Length == 0) return;
+
+        // 谱面与音频不强关联：选中没带音频的谱面（guest difficulty / 异常包很常见）
+        // 也能正常选中查看，只是没有试听——停掉当前预览，保持安静即可。
+        if (chart.AudioPath.Length == 0)
+        {
+            if (music.IsPlaying || music.IsPaused) music.Stop();
+            _previewDuration = 0;
+            _previewBar.SetValueSilent(0);
+            _previewTime.Text = "0:00";
+            return;
+        }
 
         // 全局同步：同一首歌且同一倍速版本才保持原样；切换难度/倍速要换对应音频。
         bool sameSong = music.CurrentSong != null
@@ -3406,11 +3430,22 @@ public sealed partial class SongSelectScreen : Screen
                 if (_ppPlay.Text != want) _ppPlay.Text = want;
             }
 
-            if (mm.CurrentSong != null && _visible.Count > 0
-                && (_song == null || !string.Equals(mm.CurrentSong.FolderPath, _song.FolderPath, StringComparison.OrdinalIgnoreCase)))
+            if (mm.CurrentSong != null && _visible.Count > 0)
             {
-                int idx = _visible.FindIndex(s => string.Equals(s.FolderPath, mm.CurrentSong.FolderPath, StringComparison.OrdinalIgnoreCase));
-                if (idx >= 0) SelectSong(idx, autoPreview: false);
+                // 只在「正在播放的歌真的切了」时跟随选中（顶栏切歌 / 听歌模式自动切歌）。
+                // 不能拿「选中 != 正在播」当条件：手动选中一首没音频的歌时，音乐还停在
+                // 上一首，按旧逻辑会把选中弹回去，表现为「点了选不中」。
+                // 谱面与音频不强关联：能不能试听不影响能不能选中。
+                string playing = mm.CurrentSong.FolderPath;
+                if (!string.Equals(playing, _followedSongFolder, StringComparison.OrdinalIgnoreCase))
+                {
+                    _followedSongFolder = playing;
+                    if (_song == null || !string.Equals(_song.FolderPath, playing, StringComparison.OrdinalIgnoreCase))
+                    {
+                        int idx = _visible.FindIndex(s => string.Equals(s.FolderPath, playing, StringComparison.OrdinalIgnoreCase));
+                        if (idx >= 0) SelectSong(idx, autoPreview: false);
+                    }
+                }
             }
         }
 
@@ -3457,6 +3492,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         ScoreStore.Changed -= OnScoresChanged;
         Collections.Changed -= OnCollectionsChanged;
+        ChartLibrary.Imported -= OnLibraryImported;
         if (Game.Instance?.Notifications is { } notifications)
             notifications.Changed -= OnNotificationsChanged;
         // 离开选歌/进入游玩时停止后台难度预计算，避免占用游玩 CPU

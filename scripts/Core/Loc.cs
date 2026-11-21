@@ -589,6 +589,10 @@ public static class Loc
         ["songmenu.deleteFailed"] = ("删除失败：{0}", "Delete failed: {0}"),
         ["songmenu.lazerHint"] = ("lazer 曲库的歌曲请在 lazer 里删除", "Delete lazer library songs from inside lazer"),
 
+        // 导入与空谱面容错
+        ["settings.importAutoRefresh"] = ("导入完成后立即刷新歌曲列表", "Refresh song list right after importing"),
+        ["notify.emptyChart"] = ("这个谱面解析不出音符，无法开始", "This chart has no notes and cannot be played"),
+
         // 全谱预览
         ["preview.open"] = ("全谱预览", "Chart Preview"),
         ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · 时长 {3}",

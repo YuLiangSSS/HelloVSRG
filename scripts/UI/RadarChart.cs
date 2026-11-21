@@ -67,6 +67,8 @@ public sealed partial class RadarChart : Control
         {
             double v = Math.Clamp(Values[i], 0, MaxValue);
             float r = radius * (float)(v / MaxValue);
+            // 全 0 或尖谷时多边形会退化/自接触，Godot 三角化会报错，钳一个最小半径
+            r = Math.Max(r, 1.5f);
             valPts[i] = center + Dir(i, n) * r;
         }
         var fill = new Color(Accent.R, Accent.G, Accent.B, 0.22f);

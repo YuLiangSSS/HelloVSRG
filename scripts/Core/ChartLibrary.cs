@@ -37,6 +37,16 @@ public static class ChartLibrary
         }
     }
 
+    /// <summary>曲库因导入而变化后触发（选歌界面监听它立即重扫，不用回主页再进）。</summary>
+    public static event Action? Imported;
+
+    /// <summary>导入完成后调用：失效扫描缓存并广播变化。</summary>
+    public static void NotifyImported()
+    {
+        InvalidateCache();
+        Imported?.Invoke();
+    }
+
     // ---------- 删除（选歌界面右键菜单用） ----------
 
     /// <summary>

@@ -497,6 +497,10 @@ public sealed partial class LibraryScreen : Screen
         AppendLog("");
         AppendLog(Ui.T("library.allDone", songs, charts, skins));
         AppendLog(Ui.T("library.goSelect"));
+
+        // 曲库变了：失效扫描缓存；设置开启时广播，让选歌界面当场重扫
+        ChartLibrary.InvalidateCache();
+        if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
     }
 
     // ---------- 歌曲文件夹系统 ----------

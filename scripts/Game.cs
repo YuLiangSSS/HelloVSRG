@@ -339,10 +339,13 @@ public sealed partial class Game : Control
 
     public void StartPlay(ChartInfo chart, GameMods? mods = null, PracticeSettings? practice = null)
     {
+        // 空谱面容错：解析不出音符（格式千奇百怪 / 文件损坏）就留在原地并提示，
+        // 不强行换屏（在选歌界面时不要重建整个界面）。
         if (chart.Notes.Length == 0)
         {
             GD.PushWarning($"谱面没有音符，无法开始：{chart.ChartPath}");
-            ShowSongSelect();
+            Notify(Ui.T("notify.emptyChart"), "error");
+            if (_current is not SongSelectScreen) ShowSongSelect();
             return;
         }
 
@@ -360,7 +363,8 @@ public sealed partial class Game : Control
         if (chart.Notes.Length == 0)
         {
             GD.PushWarning($"谱面没有音符，无法回放：{chart.ChartPath}");
-            ShowSongSelect();
+            Notify(Ui.T("notify.emptyChart"), "error");
+            if (_current is not SongSelectScreen) ShowSongSelect();
             return;
         }
 
@@ -496,8 +500,10 @@ public sealed partial class Game : Control
 
         _importing = false;
 
-        // 导入改变了曲库：清扫描缓存，返回选歌/主菜单时能看到新歌
+        // 导入改变了曲库：清扫描缓存，返回选歌/主菜单时能看到新歌；
+        // 设置开启时广播「导入完成」，选歌界面当场重扫（不用回主页再进）
         ChartLibrary.InvalidateCache();
+        if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
 
         // 完成通知：把进度条换成一句话结果
         if (failures.Count == 0)

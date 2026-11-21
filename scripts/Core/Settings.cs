@@ -627,10 +627,21 @@ public static class Settings
     private static string _lazerDataRoot = DefaultLazerDataRoot();
     private static readonly List<string> _lazerRealms = new();
 
+    /// <summary>导入完成后是否立即刷新歌曲列表（关掉则保持旧行为：重进选歌界面才看到新歌）。</summary>
+    private static bool _importAutoRefresh = true;
+
     public static OszImportTarget OszTarget => _oszTarget;
     public static string OsuSongsFolder => _osuSongsFolder;
     public static string LazerDataRoot => _lazerDataRoot;
     public static IReadOnlyList<string> LazerRealms => _lazerRealms;
+    public static bool ImportAutoRefresh => _importAutoRefresh;
+
+    public static void SetImportAutoRefresh(bool on)
+    {
+        _importAutoRefresh = on;
+        MarkModified();
+        Save();
+    }
 
     public static void SetOszTarget(OszImportTarget target)
     {
@@ -837,6 +848,7 @@ public static class Settings
 
         int oszTarget = (int)config.GetValue(Section, "osz_import_target", (int)OszImportTarget.Mapset);
         _oszTarget = oszTarget is >= 0 and <= 2 ? (OszImportTarget)oszTarget : OszImportTarget.Mapset;
+        _importAutoRefresh = (bool)config.GetValue(Section, "import_auto_refresh", true);
         _osuSongsFolder = (string)config.GetValue(Section, "osu_songs_folder", DefaultOsuSongsFolder());
         _lazerDataRoot = (string)config.GetValue(Section, "lazer_data_root", DefaultLazerDataRoot());
         _lazerRealms.Clear();
@@ -985,6 +997,7 @@ public static class Settings
         _lastSongFolder = "";
         _lastSongPosMs = 0;
         _oszTarget = OszImportTarget.Mapset;
+        _importAutoRefresh = true;
         _osuSongsFolder = DefaultOsuSongsFolder();
         _lazerDataRoot = DefaultLazerDataRoot();
         _lazerRealms.Clear();
@@ -1063,6 +1076,7 @@ public static class Settings
         config.SetValue(Section, "last_song_folder", _lastSongFolder);
         config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
         config.SetValue(Section, "osz_import_target", (int)_oszTarget);
+        config.SetValue(Section, "import_auto_refresh", _importAutoRefresh);
         config.SetValue(Section, "osu_songs_folder", _osuSongsFolder);
         config.SetValue(Section, "lazer_data_root", _lazerDataRoot);
         config.SetValue(Section, "lazer_realms", string.Join('|', _lazerRealms));

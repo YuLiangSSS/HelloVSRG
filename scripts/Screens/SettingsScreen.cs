@@ -1720,6 +1720,16 @@ public sealed partial class SettingsScreen : Screen
         };
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.oszTarget"), target));
 
+        // 导入完成后是否立即刷新歌曲列表（默认开；关掉则保持旧行为）
+        var autoRefresh = new CheckBox
+        {
+            Text = Ui.T("settings.importAutoRefresh"),
+            ButtonPressed = Settings.ImportAutoRefresh,
+            CustomMinimumSize = new Vector2(0, 40),
+        };
+        autoRefresh.Toggled += on => Settings.SetImportAutoRefresh(on);
+        box.AddChild(autoRefresh);
+
         if (Settings.OszTarget == Settings.OszImportTarget.OsuSongs)
         {
             box.AddChild(MakePathRow(Ui.T("settings.osuSongsFolder"), Settings.OsuSongsFolder, path =>
