@@ -1974,6 +1974,12 @@ public sealed partial class PlayScreen : Screen
         return judge;
     }
 
+    /// <summary>按住不松时的判定上限：-1 = 直接 Miss（最差档），0~N = 最高该档。</summary>
+    private int OverholdCapOf(JudgeSet js)
+        => _mechanics.OverholdCap < 0
+            ? js.WorstIndex
+            : Math.Clamp(_mechanics.OverholdCap, 0, js.WorstIndex);
+
     /// <summary>是否属于「只判面头」一类的机制（面身 / 面尾不参与准确率）。</summary>
     private static bool IsHeadOnlyFamily(HoldMechanicKind kind)
         => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
@@ -2110,7 +2116,11 @@ public sealed partial class PlayScreen : Screen
                         note.Overheld = true;
                         note.ReleaseDelta = _songTime - note.Data.EndTime;
                         note.HoldDone = true;
-                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true), note);
+                        // 按头精度给中段档，再套「按住不松判定上限」（默认 = 最差档，即 Miss）
+                        int judge = Math.Max(
+                            JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true),
+                            OverholdCapOf(js));
+                        AddJudgement(judge, note);
                         _visual.RemoveAt(i);
                         continue;
                     }
@@ -2146,13 +2156,15 @@ public sealed partial class PlayScreen : Screen
                     continue;
                 }
 
-                // 按住不松：超过设定阈值判 Miss
+                // 按住不松：超过设定阈值按「按住不松判定上限」结算（默认 = 最差档，即 Miss）
                 if (_mechanics.OverholdMissMs > 0 && releaseDelta > _mechanics.OverholdMissMs)
                 {
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
                     note.Overheld = true;
-                    AddJudgement(js.WorstIndex, note);
+                    // 先按尾判（含断手续接上限）算，再套按住不松上限（取更差的一档）
+                    int judge = Math.Max(TailJudge(js, releaseDelta, note.Rebounded), OverholdCapOf(js));
+                    AddJudgement(judge, note);
                     _visual.RemoveAt(i);
                     continue;
                 }

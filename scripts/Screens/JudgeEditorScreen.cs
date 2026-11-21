@@ -682,13 +682,44 @@ public sealed partial class JudgeEditorScreen : Screen
                 }));
         }
 
-        // 头尾分开 / 断面身专属：按住不松阈值 / 面尾续接上限 /（断面身）断身变色
-        if (mech.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        // 按住不松：阈值 + 判定上限（头尾结合 / 头尾分开 / 断面身通用）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.overholdMiss"), 0, 1000, 10,
                 mech.OverholdMissMs, editable,
                 v => { mech.OverholdMissMs = v; SaveEdits(); }));
 
+            // 判定上限下拉：列出每一档（含 MISS），选哪档最高就只能拿到哪档
+            var overholdRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            overholdRow.AddThemeConstantOverride("separation", 12);
+            var overholdLabel = Ui.MakeLabel(Ui.T("hold.overholdCap"), 16, Ui.Text);
+            overholdLabel.CustomMinimumSize = new Vector2(150, 0);
+            overholdLabel.VerticalAlignment = VerticalAlignment.Center;
+            overholdRow.AddChild(overholdLabel);
+
+            var overholdOption = Ui.MakeOption(15);
+            overholdOption.CustomMinimumSize = new Vector2(280, 28);
+            int worst = set.Windows.Count - 1;
+            for (int i = 0; i <= worst; i++)
+                overholdOption.AddItem(Ui.T("hold.overholdCapItem", set.NameOf(i)));
+            overholdOption.Selected = mech.OverholdCap < 0
+                ? worst
+                : Math.Clamp(mech.OverholdCap, 0, worst);
+            overholdOption.Disabled = !editable;
+            overholdOption.ItemSelected += index =>
+            {
+                // 选最差档（MISS）时存 -1：档位增减后永远指向 Miss
+                mech.OverholdCap = (int)index >= worst ? -1 : (int)index;
+                SaveEdits();
+            };
+            overholdRow.AddChild(overholdOption);
+            overholdRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            box.AddChild(overholdRow);
+        }
+
+        // 头尾分开 / 断面身专属：面尾续接上限
+        if (mech.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
                 mech.ReboundMaxTier, editable,
                 v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));

@@ -70,10 +70,24 @@ public static class ScoreRecalc
         // 头尾分开 / 断面身的面尾判定：按乘数扩窗 +（断手续接过时）按续接上限降级
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
-            int judge = JudgeTailV2(js, mech!, v.Tail);
+            int judge = JudgeTailV2(js, mech, v.Tail);
             if (v.Rebounded)
-                judge = Math.Max(judge, Math.Clamp(mech!.ReboundMaxTier, 0, js.WorstIndex));
+                judge = Math.Max(judge, Math.Clamp(mech.ReboundMaxTier, 0, js.WorstIndex));
+
+            // 按住不松的结算按目标判定集的「按住不松判定上限」重算（-1 = 最差档，即 Miss）
+            if (v.Overheld)
+                judge = Math.Max(judge,
+                    mech.OverholdCap < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdCap, 0, js.WorstIndex));
+
             return judge;
+        }
+
+        // 头尾结合：按住不松按目标判定集的「按住不松判定上限」重算
+        if (v.Overheld && kind == HoldMechanicKind.Combined && mech != null)
+        {
+            int judge = JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
+            return Math.Max(judge,
+                mech.OverholdCap < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdCap, 0, js.WorstIndex));
         }
 
         return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);

@@ -232,6 +232,7 @@ public static class JudgeSets
         public int HoldMechanic { get; set; }
         public double TailMultiplier { get; set; } = 1.5;
         public double OverholdMissMs { get; set; } = 120;
+        public int OverholdCap { get; set; } = -1;
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
         public double BrokenBodyFade { get; set; } = 0.55;
@@ -288,6 +289,7 @@ public static class JudgeSets
                             : HoldMechanicKind.Combined,
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         OverholdMissMs = Math.Clamp(sm.OverholdMissMs, 0, 2000),
+                        OverholdCap = sm.OverholdCap,
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
                         BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
@@ -341,6 +343,7 @@ public static class JudgeSets
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
+                    OverholdCap = set.HoldMechanics.OverholdCap,
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
                     BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,
