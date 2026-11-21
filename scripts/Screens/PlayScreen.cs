@@ -418,6 +418,12 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>V2：松手时刻（song time，毫秒）。</summary>
         public double ReboundAt;
+
+        /// <summary>面尾结算前断过手又续接过（尾判按「面尾续接上限」降级）。</summary>
+        public bool Rebounded;
+
+        /// <summary>当前处于断面身状态（视觉变暗提示，续接后恢复）。</summary>
+        public bool Broken;
     }
 
     public void Setup(ChartInfo chart, Autoplay? autoplay = null, GameMods? mods = null,
@@ -1956,6 +1962,18 @@ public sealed partial class PlayScreen : Screen
         return js.WorstIndex;
     }
 
+    /// <summary>
+    /// 面尾统一结算：按乘数扩窗判档；断手续接过（capped）时按
+    /// 「面尾续接上限」降级——松手再精确也只能拿到该档，不够精确则更低。
+    /// </summary>
+    private int TailJudge(JudgeSet js, double releaseDelta, bool capped)
+    {
+        int judge = JudgeTailV2(js, releaseDelta);
+        if (capped)
+            judge = Math.Max(judge, Math.Clamp(_mechanics.ReboundMaxTier, 0, js.WorstIndex));
+        return judge;
+    }
+
     /// <summary>是否属于「只判面头」一类的机制（面身 / 面尾不参与准确率）。</summary>
     private static bool IsHeadOnlyFamily(HoldMechanicKind kind)
         => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
@@ -2037,8 +2055,9 @@ public sealed partial class PlayScreen : Screen
                         continue;
                     }
                 }
-                else if (_mechanics.Kind == HoldMechanicKind.Separate)
+                else if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
                 {
+                    bool breakBody = _mechanics.Kind == HoldMechanicKind.BreakBody;
                     double tailDelta = _songTime - note.Data.EndTime;
 
                     // 到尾 / 过尾：松手就直接判尾，没松手就等松手（或按住超时）
@@ -2049,7 +2068,7 @@ public sealed partial class PlayScreen : Screen
                             note.ReleaseDelta = tailDelta;
                             note.HoldDone = true;
                             note.ReleaseJudged = true;
-                            AddJudgement(JudgeTailV2(js, tailDelta), note);
+                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
                             _visual.RemoveAt(i);
                             continue;
                         }
@@ -2058,23 +2077,26 @@ public sealed partial class PlayScreen : Screen
                         continue;
                     }
 
-                    // 还没到尾：只要松手点落在面尾窗口内（允许提前松）就算正常尾判
+                    // 还没到尾：松手 = 断手
                     if (!held)
                     {
+                        // 头尾分开：松手点已落在面尾窗口内 → 直接按尾判结算（保留原行为）
+                        // 断面身机制同样如此（「断面身」指面尾窗口打开之前的松手）
                         if (Math.Abs(tailDelta) <= MaxTailWindow(js))
                         {
                             note.ReleaseDelta = tailDelta;
                             note.HoldDone = true;
                             note.ReleaseJudged = true;
                             note.Holding = false;
-                            AddJudgement(JudgeTailV2(js, tailDelta), note);
+                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
                             _visual.RemoveAt(i);
                             continue;
                         }
 
-                        // 早于所有非 Miss 档的面尾窗口：才算真正的中途断
+                        // 断手：进入等待续接状态（不产生判定，面尾时刻未接上直接 Miss）
                         note.Holding = false;
                         note.ReleaseDelta = tailDelta;
+                        note.Broken = true;
                         note.AwaitingRebound = true;
                         note.ReboundAt = _songTime;
                         continue;
@@ -2106,8 +2128,9 @@ public sealed partial class PlayScreen : Screen
                 }
             }
 
-            // ---- V2 机制：到尾之后等松手的已结算长条 ----
-            if (_mechanics.Kind == HoldMechanicKind.Separate && note.HoldDone && note.Hit
+            // ---- 头尾分开 / 断面身：到尾之后等松手的已结算长条 ----
+            if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                && note.HoldDone && note.Hit
                 && !note.ReleaseJudged && _songTime >= note.Data.EndTime)
             {
                 double releaseDelta = _songTime - note.Data.EndTime;
@@ -2115,10 +2138,10 @@ public sealed partial class PlayScreen : Screen
 
                 if (!stillHeld)
                 {
-                    // 松手了：按乘数扩窗后的尾巴窗口判
+                    // 松手了：按乘数扩窗后的尾巴窗口判（断手续接过则按上限降级）
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
-                    AddJudgement(JudgeTailV2(js, releaseDelta), note);
+                    AddJudgement(TailJudge(js, releaseDelta, note.Rebounded), note);
                     _visual.RemoveAt(i);
                     continue;
                 }
@@ -2135,18 +2158,19 @@ public sealed partial class PlayScreen : Screen
                 }
             }
 
-            // ---- V2 机制：补按超时 ----
-            if (_mechanics.Kind == HoldMechanicKind.Separate && note.AwaitingRebound)
+            // ---- 断手等待续接：到面尾绝对时刻（0ms 误差）仍未接上 → 立刻判 Miss ----
+            // 不拖到最晚时刻才结算，避免长尾 Miss 卡住下一颗音符的头判定造成连崩
+            if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                && note.AwaitingRebound && _songTime >= note.Data.EndTime)
             {
-                // 补按检测在 TryHitColumn 里做；这里负责超时放弃
-                if (_songTime > note.Data.EndTime + _mechanics.ReboundWindowMs)
-                {
-                    note.AwaitingRebound = false;
-                    note.ReleaseJudged = true;
-                    note.Dropped = true;
-                    AddJudgement(js.WorstIndex, note); // 超时未补按 -> 最终判 Miss（只记一次）
-                    continue;
-                }
+                note.AwaitingRebound = false;
+                note.Broken = false;
+                note.HoldDone = true;
+                note.ReleaseJudged = true;
+                note.Dropped = true;
+                AddJudgement(js.WorstIndex, note);
+                _visual.RemoveAt(i);
+                continue;
             }
 
             // 漏掉的头判 Miss
@@ -2154,19 +2178,18 @@ public sealed partial class PlayScreen : Screen
             {
                 note.Missed = true;
                 AddJudgement(js.WorstIndex, note);
-                // 头尾分开：没按到的长条面头/面尾各记一条 Miss（合计两条）
-                if (note.Data.IsHold && _mechanics.Kind == HoldMechanicKind.Separate)
+                // 头尾分开 / 断面身：没按到的长条面头/面尾各记一条 Miss（合计两条）
+                if (note.Data.IsHold && _mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
                     AddJudgement(js.WorstIndex, note);
             }
 
             // 结束的清理
             if (note.Data.IsHold)
             {
-                if (_mechanics.Kind == HoldMechanicKind.Separate)
+                if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
                 {
-                    // V2：给松手 / 补按 / 按过头留足时间，避免在正常松手之前就把长条清掉
-                    double grace = Math.Max(MaxTailWindow(js),
-                        Math.Max(_mechanics.OverholdMissMs, _mechanics.ReboundWindowMs));
+                    // 给松手 / 按过头留足时间，避免在正常松手之前就把长条清掉
+                    double grace = Math.Max(MaxTailWindow(js), _mechanics.OverholdMissMs);
                     if (_songTime > note.Data.EndTime + grace + 100)
                     {
                         // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条面尾 Miss，
@@ -2203,27 +2226,20 @@ public sealed partial class PlayScreen : Screen
         if (_finished || _autoplay != null) return;
         if (column < 0 || column >= _keyCount) return;
 
-        // ---- V2 机制：先看有没有等待补按的长条 ----
-        if (_mechanics.Kind == HoldMechanicKind.Separate)
+        // ---- 头尾分开 / 断面身：先看有没有等待续接的长条 ----
+        if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             foreach (var note in _visual)
             {
                 if (!note.AwaitingRebound || note.Data.Column != column) continue;
 
-                // 补按窗口内：把之前判的 Miss 替换成「补按档位」封顶的判定
-                if (_songTime <= note.Data.EndTime + _mechanics.ReboundWindowMs)
-                {
-                    double delta = note.Data.EndTime - _songTime;
-                    int capped = Math.Min(
-                        JudgeOf(ResolveForNote(note.Data.Time), delta),
-                        _mechanics.ReboundMaxTier);
-
-                    note.ReleaseJudged = true;
-                    AddJudgement(capped, note);
-                    note.AwaitingRebound = false;
-                    _sfx.Play(1f + column * 0.03f);
-                    return;
-                }
+                // 续接：恢复按住状态，不产生额外判定。
+                // 面尾判定推迟到松手 / 面尾时刻结算，并按「面尾续接上限」降级。
+                note.AwaitingRebound = false;
+                note.Holding = true;
+                note.Rebounded = true;
+                _sfx.Play(1f + column * 0.03f);
+                return;
             }
         }
 
@@ -2252,9 +2268,9 @@ public sealed partial class PlayScreen : Screen
         {
             target.Holding = true;
 
-            if (_mechanics.Kind == HoldMechanicKind.Separate)
+            if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
             {
-                // 头尾分开：面头立即记一条判定，面尾松手时再单独记一条
+                // 头尾分开 / 断面身：面头立即记一条判定，面尾松手时再单独记一条
                 //（一根长条 = 两条判定记录，与 osu!lazer score v2 一致）。
                 AddJudgement(judge, target, separateHead: true);
             }
@@ -2365,7 +2381,9 @@ public sealed partial class PlayScreen : Screen
         Overheld = note.Overheld,
         SeparateHead = separateHead,
         SeparateTail = note.Data.IsHold
-            && _mechanics.Kind == HoldMechanicKind.Separate && note.ReleaseJudged,
+            && _mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+            && note.ReleaseJudged,
+        Rebounded = note.Rebounded,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };
@@ -4001,7 +4019,10 @@ public sealed partial class PlayScreen : Screen
                     float trim = w * _game._tuning.HoldTrim;
                     tailY += up ? -trim : trim;
 
+                    // 断面身状态：整根长条按「断身变色程度」变暗（0 = 不变色）
                     float baseAlpha = note.Missed ? 0.35f : 1f;
+                    if (note.Broken)
+                        baseAlpha *= 1f - Mathf.Clamp((float)_game._mechanics.BrokenBodyFade, 0f, 1f);
                     float headAlpha = baseAlpha;
                     float bodyAlpha = baseAlpha;
 

@@ -234,6 +234,7 @@ public static class JudgeSets
         public double OverholdMissMs { get; set; } = 120;
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
+        public double BrokenBodyFade { get; set; } = 0.55;
     }
 
     private sealed class WindowModel
@@ -282,13 +283,14 @@ public static class JudgeSets
                     ReferenceBpm = sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120,
                     HoldMechanics = new HoldMechanics
                     {
-                        Kind = sm.HoldMechanic is >= 0 and <= 4
+                        Kind = sm.HoldMechanic is >= 0 and <= 5
                             ? (HoldMechanicKind)sm.HoldMechanic
                             : HoldMechanicKind.Combined,
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         OverholdMissMs = Math.Clamp(sm.OverholdMissMs, 0, 2000),
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
+                        BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
                     },
                 };
 
@@ -341,6 +343,7 @@ public static class JudgeSets
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
+                    BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,
                 };
                 foreach (var w in set.Windows)
                 {

@@ -655,12 +655,13 @@ public sealed partial class JudgeEditorScreen : Screen
             Ui.T("hold.separate"),
             Ui.T("hold.noTailCombo"),
             Ui.T("hold.bodyNoCombo"),
-            Ui.T("hold.headOnly"));
+            Ui.T("hold.headOnly"),
+            Ui.T("hold.breakBody"));
         kindOption.Selected = (int)mech.Kind;
         kindOption.Disabled = !editable;
         kindOption.ItemSelected += index =>
         {
-            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 4);
+            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 5);
             SaveEdits();
             RebuildDetail();   // 切换机制后说明文字要变
         };
@@ -668,8 +669,8 @@ public sealed partial class JudgeEditorScreen : Screen
         kindRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(kindRow);
 
-        // 面尾乘数（头尾结合 / 头尾分开用得上；只判面头类机制与它无关）
-        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate)
+        // 面尾乘数（头尾结合 / 头尾分开 / 断面身用得上；只判面头类机制与它无关）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.tailMultiplier"), 0.5, 4.0, 0.05,
                 mech.TailWindowMultiplier, editable,
@@ -681,8 +682,8 @@ public sealed partial class JudgeEditorScreen : Screen
                 }));
         }
 
-        // 头尾分开专属：不松阈值 / 补按档位 / 补按窗口
-        if (mech.Kind == HoldMechanicKind.Separate)
+        // 头尾分开 / 断面身专属：按住不松阈值 / 面尾续接上限 /（断面身）断身变色
+        if (mech.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.overholdMiss"), 0, 1000, 10,
                 mech.OverholdMissMs, editable,
@@ -691,10 +692,14 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
                 mech.ReboundMaxTier, editable,
                 v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));
+        }
 
-            box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundWindow"), 0, 1000, 10,
-                mech.ReboundWindowMs, editable,
-                v => { mech.ReboundWindowMs = v; SaveEdits(); }));
+        // 断面身专属：断身变色程度（0 = 不变色）
+        if (mech.Kind == HoldMechanicKind.BreakBody)
+        {
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.brokenFade"), 0, 1, 0.05,
+                mech.BrokenBodyFade, editable,
+                v => { mech.BrokenBodyFade = v; SaveEdits(); }));
         }
 
         // 说明区：把当前参数下「实际怎么算」讲清楚
@@ -750,13 +755,23 @@ public sealed partial class JudgeEditorScreen : Screen
         if (m.Kind == HoldMechanicKind.HeadOnly)
             return Ui.T("hold.explainHeadOnly", $"{bestWindow:0.#}");
 
+        if (m.Kind == HoldMechanicKind.BreakBody)
+        {
+            return Ui.T("hold.explainBreakBody",
+                $"{m.TailWindowMultiplier:0.00}",
+                $"{bestWindow:0.#}",
+                $"{bestWindow * m.TailWindowMultiplier:0.#}",
+                m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}",
+                Ui.T("hold.tierOrdinal", m.ReboundMaxTier),
+                $"{m.OverholdMissMs:0}");
+        }
+
         return Ui.T("hold.explainSeparate",
             $"{m.TailWindowMultiplier:0.00}",
             $"{bestWindow:0.#}",
             $"{bestWindow * m.TailWindowMultiplier:0.#}",
             $"{m.OverholdMissMs:0}",
-            Ui.T("hold.tierOrdinal", m.ReboundMaxTier),
-            $"{m.ReboundWindowMs:0}");
+            Ui.T("hold.tierOrdinal", m.ReboundMaxTier));
     }
 
     /// <summary>一行滑条（带数值），用于机制参数。</summary>

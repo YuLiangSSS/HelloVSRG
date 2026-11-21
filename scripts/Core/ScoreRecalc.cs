@@ -67,9 +67,14 @@ public static class ScoreRecalc
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
             return js.Judge(v.Head);
 
-        // 头尾分开的尾巴判定 vs 头尾结合合成
-        if (kind == HoldMechanicKind.Separate && v.SeparateTail)
-            return JudgeTailV2(js, mech!, v.Tail);
+        // 头尾分开 / 断面身的面尾判定：按乘数扩窗 +（断手续接过时）按续接上限降级
+        if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
+        {
+            int judge = JudgeTailV2(js, mech!, v.Tail);
+            if (v.Rebounded)
+                judge = Math.Max(judge, Math.Clamp(mech!.ReboundMaxTier, 0, js.WorstIndex));
+            return judge;
+        }
 
         return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
     }

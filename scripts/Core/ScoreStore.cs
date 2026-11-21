@@ -41,6 +41,9 @@ public sealed class NoteVerdict
     /// <summary>头尾分开机制下，这条判定来自「面尾单独判定」。</summary>
     public bool SeparateTail { get; set; }
 
+    /// <summary>这根长条面尾结算前断过手又续接过（尾判按「面尾续接上限」降级）。</summary>
+    public bool Rebounded { get; set; }
+
     /// <summary>该音符所在红线区间的 BPM（BPM 关联判定换算用；绝对判定忽略）。</summary>
     public double Bpm { get; set; } = 120;
 

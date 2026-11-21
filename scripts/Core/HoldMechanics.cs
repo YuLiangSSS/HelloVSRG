@@ -40,6 +40,13 @@ public enum HoldMechanicKind
     /// 面身、面尾完全无判定——中途松手不影响任何结果（不断连、不影响准确率）。
     /// </summary>
     HeadOnly = 4,
+
+    /// <summary>
+    /// 断面身·可续接：按住中松手 = 断面身，长条变暗提示（可调）；
+    /// 在面尾绝对时刻（0ms 误差）前接上可继续，面尾判定上限降到「面尾续接上限」；
+    /// 到面尾绝对时刻仍未接上 → 直接判 Miss（不拖到最晚时刻，避免连崩）。
+    /// </summary>
+    BreakBody = 5,
 }
 
 /// <summary>
@@ -82,6 +89,12 @@ public sealed class HoldMechanics
     /// <summary>补按窗口（毫秒）：松手后多久之内补按算有效。</summary>
     public double ReboundWindowMs = 200;
 
+    /// <summary>
+    /// 断面身机制的变色程度（0~1）：长条断手后变暗的比例。
+    /// 0 = 不变色；默认 0.55（明显变灰但不消失）。
+    /// </summary>
+    public double BrokenBodyFade = 0.55;
+
     public HoldMechanics Clone() => new()
     {
         Kind = Kind,
@@ -89,6 +102,7 @@ public sealed class HoldMechanics
         OverholdMissMs = OverholdMissMs,
         ReboundMaxTier = ReboundMaxTier,
         ReboundWindowMs = ReboundWindowMs,
+        BrokenBodyFade = BrokenBodyFade,
     };
 
     /// <summary>
