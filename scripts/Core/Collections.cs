@@ -301,4 +301,31 @@ public static class Collections
         Load();
         return Playlists.Values.Any(s => s.Contains(chartPath));
     }
+
+    /// <summary>
+    /// 把一组谱面从收藏与所有歌单里移除（谱面文件被删除后调用）。
+    /// 返回清掉的引用数；没有任何变化时不写盘、不发通知。
+    /// </summary>
+    public static int ForgetCharts(IEnumerable<string> chartPaths)
+    {
+        Load();
+        var paths = new HashSet<string>(chartPaths, StringComparer.OrdinalIgnoreCase);
+        if (paths.Count == 0) return 0;
+
+        int removed = 0;
+        foreach (string path in paths)
+        {
+            if (Favorites.Remove(path)) removed++;
+            foreach (var set in Playlists.Values)
+                if (set.Remove(path)) removed++;
+        }
+
+        if (removed > 0)
+        {
+            _dirty = true;
+            Save();
+            Changed?.Invoke();
+        }
+        return removed;
+    }
 }

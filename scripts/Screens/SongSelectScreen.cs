@@ -148,6 +148,17 @@ public sealed partial class SongSelectScreen : Screen
     private LineEdit? _playlistName;
     private Label? _playlistStatus;
 
+    // ---------- 曲目列表右键菜单（删除歌曲 / 谱面） ----------
+    private PopupMenu? _songContextMenu;
+    private PopupMenu? _chartSubMenu;
+    private ConfirmationDialog? _deleteDialog;
+    private Label? _deleteMessage;
+    private Action? _pendingDelete;
+    private SongSet? _contextSong;
+
+    /// <summary>右键菜单里的「删除歌曲」项 id（谱面项的 id = song.Charts 的下标）。</summary>
+    private const int SongMenuDeleteSong = 1;
+
     // ---------- 右侧「历史成绩」滑出抽屉 ----------
     private Control? _historyRoot;
     private PanelContainer? _historyTab;
@@ -415,6 +426,7 @@ public sealed partial class SongSelectScreen : Screen
         };
         _songList.RowSelected += OnSongRowSelected;
         _songList.RowActivated += OnSongRowActivated;
+        _songList.RowRightClicked += OnSongRowRightClicked;
         Ui.Fill(_songList);
         listHolder.AddChild(_songList);
         ApplyListRowHeight();
@@ -1572,6 +1584,194 @@ public sealed partial class SongSelectScreen : Screen
         if (visibleIndex < 0) return;
         SelectSong(visibleIndex);
         StartSelected();
+    }
+
+    // ---------- 曲目列表右键菜单（删除歌曲 / 谱面） ----------
+
+    private void OnSongRowRightClicked(int rowIndex)
+    {
+        int visibleIndex = ItemToVisibleIndex(rowIndex);
+        if (visibleIndex < 0 || visibleIndex >= _visible.Count) return;   // 分组标题没有菜单
+
+        var song = _visible[visibleIndex];
+
+        _songContextMenu ??= BuildSongContextMenu();
+        if (_songContextMenu.GetParent() == null) AddChild(_songContextMenu);
+        FillSongContextMenu(_songContextMenu, song);
+
+        // 弹在鼠标位置（Screen 根在画布原点，画布坐标即弹出窗口坐标）
+        var mouse = GetGlobalMousePosition();
+        _songContextMenu.Position = new Vector2I((int)mouse.X, (int)mouse.Y);
+        _songContextMenu.Popup();
+    }
+
+    private PopupMenu BuildSongContextMenu()
+    {
+        var menu = new PopupMenu();
+        menu.IdPressed += OnSongMenuPressed;
+
+        // 谱面子菜单：每行一个难度，点谁删谁
+        _chartSubMenu = new PopupMenu { Name = "ChartSubMenu" };
+        _chartSubMenu.IdPressed += OnChartMenuPressed;
+        menu.AddChild(_chartSubMenu);
+
+        return menu;
+    }
+
+    private void FillSongContextMenu(PopupMenu menu, SongSet song)
+    {
+        _contextSong = song;
+        menu.Clear();
+
+        if (!ChartLibrary.IsSongDeletable(song))
+        {
+            // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
+            menu.AddItem(Ui.T("songmenu.lazerHint"));
+            menu.SetItemDisabled(0, true);
+            return;
+        }
+
+        menu.AddItem(Ui.T("songmenu.deleteSong"), SongMenuDeleteSong);
+        menu.AddSeparator();
+
+        if (_chartSubMenu == null) return;
+        _chartSubMenu.Clear();
+        for (int i = 0; i < song.Charts.Count; i++)
+            _chartSubMenu.AddItem(song.Charts[i].DiffTag, i);
+        menu.AddSubmenuNodeItem(Ui.T("songmenu.deleteCharts"), _chartSubMenu);
+    }
+
+    private void OnSongMenuPressed(long id)
+    {
+        if (id == SongMenuDeleteSong && _contextSong != null)
+            ConfirmDeleteSong(_contextSong);
+    }
+
+    private void OnChartMenuPressed(long id)
+    {
+        var song = _contextSong;
+        if (song == null || id < 0 || id >= song.Charts.Count) return;
+        ConfirmDeleteChart(song, song.Charts[(int)id]);
+    }
+
+    private void ConfirmDeleteSong(SongSet song)
+    {
+        _deleteDialog ??= BuildDeleteDialog();
+        if (_deleteDialog.GetParent() == null) AddChild(_deleteDialog);
+
+        _pendingDelete = () => ExecuteDeleteSong(song);
+        _deleteDialog.Title = Ui.T("songmenu.deleteSong");
+        if (_deleteMessage != null)
+            _deleteMessage.Text = Ui.T("songmenu.deleteSongConfirm", song.DisplayName, song.Charts.Count);
+        _deleteDialog.PopupCentered(new Vector2I(620, 240));
+    }
+
+    private void ConfirmDeleteChart(SongSet song, ChartInfo chart)
+    {
+        _deleteDialog ??= BuildDeleteDialog();
+        if (_deleteDialog.GetParent() == null) AddChild(_deleteDialog);
+
+        _pendingDelete = () => ExecuteDeleteChart(song, chart);
+        _deleteDialog.Title = Ui.T("songmenu.deleteCharts");
+        if (_deleteMessage != null)
+            _deleteMessage.Text = Ui.T("songmenu.deleteChartConfirm", chart.DiffTag);
+        _deleteDialog.PopupCentered(new Vector2I(620, 240));
+    }
+
+    private ConfirmationDialog BuildDeleteDialog()
+    {
+        var dialog = new ConfirmationDialog
+        {
+            OkButtonText = Ui.T("songmenu.confirmDelete"),
+            CancelButtonText = Ui.T("folders.cancel"),
+            Exclusive = true,
+        };
+
+        _deleteMessage = Ui.MakeLabel("", 15, Ui.Text);
+        _deleteMessage.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _deleteMessage.CustomMinimumSize = new Vector2(560, 90);
+        dialog.AddChild(_deleteMessage);
+
+        dialog.Confirmed += () =>
+        {
+            var action = _pendingDelete;
+            _pendingDelete = null;
+            action?.Invoke();
+        };
+        return dialog;
+    }
+
+    /// <summary>删除整首歌：停掉正在播的预览 → 删文件夹 → 清成绩/收藏/歌单引用 → 刷新列表。</summary>
+    private void ExecuteDeleteSong(SongSet song)
+    {
+        var music = Game.Instance?.Music;
+        if (music?.CurrentSong != null
+            && string.Equals(music.CurrentSong.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase))
+        {
+            music.Stop();   // 先停，避免音频/谱面文件被占用
+            if (_song == song) _previewDuration = 0;
+        }
+
+        if (!ChartLibrary.DeleteSong(song, out string error))
+        {
+            Game.Instance?.Notify(Ui.T("songmenu.deleteFailed", error), "error");
+            return;
+        }
+
+        ScoreStore.RemoveCharts(song.Charts.Select(c => c.ChartPath));
+        Collections.ForgetCharts(song.Charts.Select(c => c.ChartPath));
+        Game.Instance?.Notify(Ui.T("songmenu.deleted", song.DisplayName), "success", 2.5);
+
+        // 本地列表同步移除（筛选基于内存列表，立即少一行，不用整库重扫）
+        _songs.RemoveAll(s => s == song
+            || string.Equals(s.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase));
+        if (_song == song) _song = null;
+        RequestFilter();
+    }
+
+    /// <summary>删除单个谱面：删 .osu 文件 → 清成绩/收藏引用 → 同步界面；删到最后一个难度则整首歌消失。</summary>
+    private void ExecuteDeleteChart(SongSet song, ChartInfo chart)
+    {
+        if (!ChartLibrary.DeleteChart(chart, out string error))
+        {
+            Game.Instance?.Notify(Ui.T("songmenu.deleteFailed", error), "error");
+            return;
+        }
+
+        ScoreStore.RemoveCharts(new[] { chart.ChartPath });
+        Collections.ForgetCharts(new[] { chart.ChartPath });
+        Game.Instance?.Notify(Ui.T("songmenu.chartDeleted", chart.DiffTag), "success", 2.5);
+
+        song.Charts.Remove(chart);
+
+        // 没有谱面了 → 这首歌从曲库消失（只剩音频的文件夹扫描不再收录）
+        if (song.Charts.Count == 0)
+        {
+            var music = Game.Instance?.Music;
+            if (music?.CurrentSong != null
+                && string.Equals(music.CurrentSong.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase))
+                music.Stop();
+
+            _songs.RemoveAll(s => s == song
+                || string.Equals(s.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase));
+            if (_song == song) _song = null;
+            RequestFilter();
+            return;
+        }
+
+        // 删的是当前选中的歌 → 重建难度列表与右侧信息
+        if (_song == song)
+        {
+            _lastSelectedChartIndex = Math.Clamp(_lastSelectedChartIndex, 0, song.Charts.Count - 1);
+            int visible = _visible.IndexOf(song);
+            if (visible >= 0) SelectSong(visible);
+            else RequestFilter();
+        }
+        else
+        {
+            // 行文字里带键数等信息，让可见行重绘一下
+            _songList.RefreshRows();
+        }
     }
 
     // ---------- 搜索 / 筛选 / 排序 / 分组 ----------

@@ -36,6 +36,9 @@ public sealed partial class SongListView : Control
     public event Action<int>? RowSelected;
     public event Action<int>? RowActivated;
 
+    /// <summary>在某行上按下右键（用于弹出右键菜单；不改当前选中）。</summary>
+    public event Action<int>? RowRightClicked;
+
     public float RowHeight { get; set; } = 42f;
     public int RowFontSize { get; set; } = 18;
 
@@ -174,6 +177,23 @@ public sealed partial class SongListView : Control
                     QueueRedraw();
                 }
                 AcceptEvent();
+                return;
+            }
+
+            if (mb.ButtonIndex == MouseButton.Right)
+            {
+                if (mb.Pressed)
+                {
+                    int row = RowAt(mb.Position.Y);
+                    if (row >= 0)
+                    {
+                        // 右键不改变当前选中（osu 同款），只把行号交给外层弹菜单
+                        _lastClickMs = 0;
+                        _lastClickRow = -1;
+                        RowRightClicked?.Invoke(row);
+                    }
+                    AcceptEvent();
+                }
                 return;
             }
 

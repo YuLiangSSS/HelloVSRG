@@ -37,6 +37,98 @@ public static class ChartLibrary
         }
     }
 
+    // ---------- 删除（选歌界面右键菜单用） ----------
+
+    /// <summary>
+    /// 这首歌是否可以直接删除磁盘文件。
+    /// 只有「扫描得到的真实歌曲文件夹」可以删；lazer 虚拟歌（FolderPath 形如 realm::hash，
+    /// 文件在 lazer 的 files 哈希库里）由 lazer 自己管理，游戏里删会弄坏它的数据库。
+    /// </summary>
+    public static bool IsSongDeletable(SongSet song)
+    {
+        if (song == null) return false;
+
+        // lazer 虚拟路径带 "::" 分隔符，直接判掉
+        if (song.FolderPath.Contains("::")) return false;
+
+        try
+        {
+            string full = Path.GetFullPath(song.FolderPath);
+            if (!Directory.Exists(full)) return false;
+
+            // 防呆：不允许把扫描根目录本身（Mapset 或注册的谱面文件夹根）当歌曲删
+            if (string.Equals(full, Path.GetFullPath(MapsetPath), StringComparison.OrdinalIgnoreCase))
+                return false;
+            foreach (var reg in SongFolders.All)
+            {
+                if (string.Equals(full, Path.GetFullPath(reg.Path), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+
+            // 至少要真的是一首歌的文件夹（有 .osu）
+            return Directory.GetFiles(full, "*.osu", SearchOption.TopDirectoryOnly).Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>删除整首歌：把歌曲文件夹（谱面 + 音频 + 图片）整个移除。失败返回 false 并带上原因。</summary>
+    public static bool DeleteSong(SongSet song, out string error)
+    {
+        error = "";
+        if (!IsSongDeletable(song))
+        {
+            error = "not a deletable song folder";
+            return false;
+        }
+
+        try
+        {
+            Directory.Delete(Path.GetFullPath(song.FolderPath), true);
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+            return false;
+        }
+
+        InvalidateCache();
+        return true;
+    }
+
+    /// <summary>删除一个谱面文件（.osu）。失败返回 false 并带上原因。</summary>
+    public static bool DeleteChart(ChartInfo chart, out string error)
+    {
+        error = "";
+        if (chart == null || string.IsNullOrWhiteSpace(chart.ChartPath))
+        {
+            error = "empty chart path";
+            return false;
+        }
+
+        try
+        {
+            string full = Path.GetFullPath(chart.ChartPath);
+            if (!File.Exists(full))
+            {
+                error = "chart file missing";
+                return false;
+            }
+
+            File.Delete(full);
+        }
+        catch (Exception e)
+        {
+            error = e.Message;
+            return false;
+        }
+
+        InvalidateCache();
+        return true;
+    }
+
     /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存）。</summary>
     public static List<SongSet> Scan()
     {

@@ -421,4 +421,34 @@ public static class ScoreStore
         ReplayStore.DeleteAll();
         Changed?.Invoke();
     }
+
+    /// <summary>
+    /// 删掉一组谱面的全部成绩（连同回放文件）。
+    /// 谱面文件被删除后调用，避免 scores.json 里留下永远打不开的幽灵记录。
+    /// </summary>
+    public static void RemoveCharts(IEnumerable<string> chartPaths)
+    {
+        Load();
+        bool removed = false;
+
+        foreach (string path in chartPaths)
+        {
+            if (string.IsNullOrEmpty(path)) continue;
+            if (!Data.TryGetValue(path, out var entry)) continue;
+
+            // 先收走回放 id 再移除记录，回放文件一起清掉
+            foreach (var rec in entry.History)
+            {
+                if (rec.HasReplay) ReplayStore.Delete(rec.ReplayId);
+            }
+
+            Data.Remove(path);
+            removed = true;
+        }
+
+        if (!removed) return;
+        _dirty = true;
+        Save();
+        Changed?.Invoke();
+    }
 }

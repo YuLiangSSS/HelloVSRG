@@ -575,6 +575,19 @@ public static class Loc
         ["playlist.empty"] = ("还没有歌单，先在上面新建一个。", "No playlists yet — create one above."),
         ["playlist.count"] = ("{0} 首", "{0} charts"),
 
+        // 选歌界面右键菜单：删除歌曲 / 谱面
+        ["songmenu.deleteSong"] = ("删除歌曲", "Delete Song"),
+        ["songmenu.deleteCharts"] = ("删除谱面…", "Delete Chart…"),
+        ["songmenu.confirmDelete"] = ("删除", "Delete"),
+        ["songmenu.deleteSongConfirm"] = ("确定要删除歌曲「{0}」吗？\n整个歌曲文件夹（{1} 个谱面、音频与图片）会被永久删除。",
+            "Delete song \"{0}\"?\nThe whole song folder ({1} charts, audio and images) will be permanently deleted."),
+        ["songmenu.deleteChartConfirm"] = ("确定要删除谱面「{0}」吗？\n谱面文件与该谱面的成绩、收藏、回放会被永久删除。",
+            "Delete chart \"{0}\"?\nThe chart file, plus its scores, favorites and replays, will be permanently deleted."),
+        ["songmenu.deleted"] = ("已删除歌曲「{0}」", "Deleted song \"{0}\""),
+        ["songmenu.chartDeleted"] = ("已删除谱面「{0}」", "Deleted chart \"{0}\""),
+        ["songmenu.deleteFailed"] = ("删除失败：{0}", "Delete failed: {0}"),
+        ["songmenu.lazerHint"] = ("lazer 曲库的歌曲请在 lazer 里删除", "Delete lazer library songs from inside lazer"),
+
         // 全谱预览
         ["preview.open"] = ("全谱预览", "Chart Preview"),
         ["preview.info"] = ("{0} 音符 · {1} 长条 · {2}K · 时长 {3}",
