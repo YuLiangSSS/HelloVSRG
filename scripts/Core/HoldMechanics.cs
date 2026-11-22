@@ -101,6 +101,12 @@ public sealed class HoldMechanics
     /// </summary>
     public double BrokenBodyFade = 0.55;
 
+    /// <summary>
+    /// 断面身时是否直接强制判 Miss（当作提前尾判，整根立刻结算完毕）。
+    /// 默认 false：断手后可续接，面尾时刻未接上才判 Miss。
+    /// </summary>
+    public bool BreakForceMiss;
+
     public HoldMechanics Clone() => new()
     {
         Kind = Kind,
@@ -110,6 +116,7 @@ public sealed class HoldMechanics
         ReboundMaxTier = ReboundMaxTier,
         ReboundWindowMs = ReboundWindowMs,
         BrokenBodyFade = BrokenBodyFade,
+        BreakForceMiss = BreakForceMiss,
     };
 
     /// <summary>

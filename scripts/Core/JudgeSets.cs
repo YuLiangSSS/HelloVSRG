@@ -236,6 +236,7 @@ public static class JudgeSets
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
         public double BrokenBodyFade { get; set; } = 0.55;
+        public bool BreakForceMiss { get; set; }
     }
 
     private sealed class WindowModel
@@ -293,6 +294,7 @@ public static class JudgeSets
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
                         BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
+                        BreakForceMiss = sm.BreakForceMiss,
                     },
                 };
 
@@ -347,6 +349,7 @@ public static class JudgeSets
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
                     BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,
+                    BreakForceMiss = set.HoldMechanics.BreakForceMiss,
                 };
                 foreach (var w in set.Windows)
                 {

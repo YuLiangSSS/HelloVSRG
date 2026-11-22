@@ -277,6 +277,16 @@ public static class Loc
         ["skin.defaultScope"] = ("当前使用内置默认皮肤；下面的设置依然会保存并生效（存在 user://）。",
             "You are using the built-in default skin. Settings below still save and apply (stored under user://)."),
 
+        // 音符消失方式
+        ["skin.disappearSection"] = ("音符消失方式", "Note Disappear"),
+        ["skin.disappearNote"] = ("米与面尾分别设置判定后的消失方式（面头不存在消失）。不同消失时机会有不同的视觉手感，可按喜好搭配，例如米消失而面不消失。",
+            "Choose how taps and hold tails disappear after being judged (hold heads never disappear). Different timings feel different — mix and match, e.g. taps vanish while holds scroll on."),
+        ["skin.tapDisappear"] = ("米（单点）判定后", "Tap after judge"),
+        ["skin.holdTailDisappear"] = ("面尾结算后", "Hold tail after judge"),
+        ["skin.disappearScroll"] = ("滚出屏幕才消失", "Scroll off screen"),
+        ["skin.disappearInstant"] = ("判定瞬间消失", "Vanish on judge"),
+        ["skin.disappearPastLine"] = ("过判定线就消失", "Vanish past judge line"),
+
         // 轨道光效
         ["skin.laneLightSection"] = ("轨道光效", "Lane Light"),
         ["skin.laneLightNote"] = ("按下时从判定线向上渐隐的光效，不再整条轨道一起闪；高度、强度与颜色都可调。",
@@ -431,6 +441,9 @@ public static class Loc
         ["hold.reboundWindow"] = ("补按窗口", "Rebound Window"),
         ["hold.brokenFade"] = ("断身变色程度", "Broken Body Fade"),
         ["hold.brokenFadeOff"] = ("不变色", "no tint"),
+        ["hold.breakForceMiss"] = ("断面身直接判 Miss", "Force Miss on Break"),
+        ["hold.breakForceMissNote"] = ("开启后，断面身的瞬间就按面尾 Miss 结算整根长条（提前尾判）；关闭时断手后可续接，面尾时刻未接上才判 Miss。两种情况长条都不会整根消失，按皮肤里的「面尾消失方式」滚动离场。",
+            "When on, the moment you break the hold the tail is judged as a Miss and the whole note is settled (early tail judge); when off you can rejoin before the tail moment, otherwise it is a Miss. Either way the hold does not vanish instantly — it scrolls off per the skin's hold-tail disappear setting."),
         ["hold.tierOrdinal"] = ("第 {0} 高档", "Tier {0}"),
         ["hold.explainCombined"] = ("头尾结合：面头与面尾的误差取加权均值，再与头误差一起逐档比较。\n面尾乘数 {0} 会把面尾误差缩小后再参与计算，乘数越大面尾越宽容。\n例如面头完美、面尾偏 {1}ms → 折算为 {2}ms → 均值为 {3}ms → 判为「{4}」（最好档窗口 {5}ms）。",
             "Combined: head and tail error are averaged (tail scaled by the multiplier) and compared per tier along with the head error.\nA multiplier of {0} shrinks the tail error before averaging — bigger means more forgiving on the tail.\nExample: perfect head, tail off by {1}ms → scaled to {2}ms → mean {3}ms → judged \"{4}\" (best tier {5}ms)."),

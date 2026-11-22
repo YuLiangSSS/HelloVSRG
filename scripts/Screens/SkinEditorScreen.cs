@@ -316,6 +316,21 @@ public sealed partial class SkinEditorScreen : Screen
 
         _paramBox.AddChild(Ui.Spacer(12));
 
+        // ---- 音符判定后的消失方式 ----
+        _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.disappearSection"), 18));
+
+        var disappearNote = Ui.MakeLabel(Ui.T("skin.disappearNote"), 13, TextDim);
+        disappearNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(disappearNote);
+
+        _paramBox.AddChild(DisappearRow(Ui.T("skin.tapDisappear"), _tuning.TapDisappear,
+            v => { _tuning.TapDisappear = v; ApplyAndPreview(); }));
+
+        _paramBox.AddChild(DisappearRow(Ui.T("skin.holdTailDisappear"), _tuning.HoldTailDisappear,
+            v => { _tuning.HoldTailDisappear = v; ApplyAndPreview(); }));
+
+        _paramBox.AddChild(Ui.Spacer(12));
+
         BuildLaneDirectionSection();
 
         _paramBox.AddChild(Ui.Spacer(10));
@@ -336,6 +351,28 @@ public sealed partial class SkinEditorScreen : Screen
     }
 
     // ---------- 轨道滚动方向（本游戏专用，写入 VSRGConfig.json） ----------
+
+    /// <summary>消失方式下拉（0 = 滚出屏幕，1 = 判定瞬间，2 = 过判定线）。</summary>
+    private Control DisappearRow(string title, int value, Action<int> onChanged)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", 10);
+        var label = Ui.MakeLabel(title, 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var option = Ui.MakeOption(15);
+        option.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Ui.FillOption(option,
+            Ui.T("skin.disappearScroll"),
+            Ui.T("skin.disappearInstant"),
+            Ui.T("skin.disappearPastLine"));
+        option.Selected = Math.Clamp(value, 0, 2);
+        option.ItemSelected += index => onChanged((int)index);
+        row.AddChild(option);
+        return row;
+    }
 
     private void BuildLaneDirectionSection()
     {

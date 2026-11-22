@@ -75,6 +75,14 @@ public sealed class SkinTuning
     /// <summary>下隐形式：true = 渐变淡出，false = 纯色块硬切。</summary>
     public bool HiddenGradient { get; set; } = true;
 
+    // ---------- 音符判定后的消失方式（纯视觉/手感偏好） ----------
+
+    /// <summary>米（单点）判定后的消失方式：0 = 滚出屏幕，1 = 命中瞬间，2 = 过判定线。</summary>
+    public int TapDisappear { get; set; } = 1;
+
+    /// <summary>面尾结算后的消失方式：0 = 滚出屏幕（默认，判 Miss 后不整根突然消失），1 = 结算瞬间，2 = 过判定线。</summary>
+    public int HoldTailDisappear { get; set; } = 0;
+
     // ---------- 轨道光效（按下时从判定线向上渐隐，不再整条轨道闪烁） ----------
 
     /// <summary>光效高度，占判定线到顶部距离的比例（0.02 ~ 0.8）。</summary>

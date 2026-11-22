@@ -725,12 +725,21 @@ public sealed partial class JudgeEditorScreen : Screen
                 v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));
         }
 
-        // 断面身专属：断身变色程度（0 = 不变色）
+        // 断面身专属：断身变色程度（0 = 不变色）+ 是否断手直接强制 Miss
         if (mech.Kind == HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.brokenFade"), 0, 1, 0.05,
                 mech.BrokenBodyFade, editable,
                 v => { mech.BrokenBodyFade = v; SaveEdits(); }));
+
+            var forceMiss = new CheckBox
+            {
+                Text = Ui.T("hold.breakForceMiss"),
+                ButtonPressed = mech.BreakForceMiss,
+                TooltipText = Ui.T("hold.breakForceMissNote"),
+            };
+            forceMiss.Toggled += on => { mech.BreakForceMiss = on; SaveEdits(); };
+            box.AddChild(forceMiss);
         }
 
         // 说明区：把当前参数下「实际怎么算」讲清楚

@@ -424,6 +424,9 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>当前处于断面身状态（视觉变暗提示，续接后恢复）。</summary>
         public bool Broken;
+
+        /// <summary>判定已完毕（米命中/漏接，或面尾已结算），按消失方式等待移除。</summary>
+        public bool JudgeDone;
     }
 
     public void Setup(ChartInfo chart, Autoplay? autoplay = null, GameMods? mods = null,
@@ -1980,6 +1983,22 @@ public sealed partial class PlayScreen : Screen
             ? js.WorstIndex
             : Math.Clamp(_mechanics.OverholdCap, 0, js.WorstIndex);
 
+    /// <summary>
+    /// 已判定音符是否到了按消失方式移除的时刻。
+    /// 0 = 滚出屏幕才消失（留出判定线以下的出口区余量），1 = 判定瞬间，2 = 过判定线。
+    /// </summary>
+    private bool PastDisappearTime(RuntimeNote note)
+    {
+        int mode = note.Data.IsHold ? _tuning.HoldTailDisappear : _tuning.TapDisappear;
+        double baseTime = note.Data.IsHold ? note.Data.EndTime : note.Data.Time;
+        return mode switch
+        {
+            0 => _songTime >= baseTime + _scrollMs * 0.3,
+            2 => _songTime >= baseTime,
+            _ => true,
+        };
+    }
+
     /// <summary>是否属于「只判面头」一类的机制（面身 / 面尾不参与准确率）。</summary>
     private static bool IsHeadOnlyFamily(HoldMechanicKind kind)
         => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
@@ -2020,6 +2039,14 @@ public sealed partial class PlayScreen : Screen
         for (int i = _visual.Count - 1; i >= 0; i--)
         {
             var note = _visual[i];
+
+            // 已判定音符：按消失方式等待移除（米 / 面尾分别设置），不再参与判定逻辑
+            if (note.JudgeDone)
+            {
+                if (PastDisappearTime(note)) _visual.RemoveAt(i);
+                continue;
+            }
+
             bool held = IsColumnHeld(note.Data.Column);
             var js = ResolveForNote(note.Data.Time); // BPM 关联判定：按该音符红线 BPM 解析窗口
 
@@ -2057,7 +2084,7 @@ public sealed partial class PlayScreen : Screen
                         note.HoldDone = true;
                         // 准确率只取面头档位（PendingJudge）；连击按机制在 AddJudgement 里处理
                         AddJudgement(note.PendingJudge, note);
-                        _visual.RemoveAt(i);
+                        note.JudgeDone = true;
                         continue;
                     }
                 }
@@ -2075,7 +2102,7 @@ public sealed partial class PlayScreen : Screen
                             note.HoldDone = true;
                             note.ReleaseJudged = true;
                             AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
-                            _visual.RemoveAt(i);
+                            note.JudgeDone = true;
                             continue;
                         }
 
@@ -2095,7 +2122,7 @@ public sealed partial class PlayScreen : Screen
                             note.ReleaseJudged = true;
                             note.Holding = false;
                             AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
-                            _visual.RemoveAt(i);
+                            note.JudgeDone = true;
                             continue;
                         }
 
@@ -2103,6 +2130,19 @@ public sealed partial class PlayScreen : Screen
                         note.Holding = false;
                         note.ReleaseDelta = tailDelta;
                         note.Broken = true;
+
+                        if (breakBody && _mechanics.BreakForceMiss)
+                        {
+                            // 断面身强制 Miss：当作提前尾判，整根立刻结算完毕
+                            //（不整根消失，按「面尾消失方式」保留滚动）
+                            note.HoldDone = true;
+                            note.ReleaseJudged = true;
+                            note.Dropped = true;
+                            AddJudgement(js.WorstIndex, note);
+                            note.JudgeDone = true;
+                            continue;
+                        }
+
                         note.AwaitingRebound = true;
                         note.ReboundAt = _songTime;
                         continue;
@@ -2121,7 +2161,7 @@ public sealed partial class PlayScreen : Screen
                             JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true),
                             OverholdCapOf(js));
                         AddJudgement(judge, note);
-                        _visual.RemoveAt(i);
+                        note.JudgeDone = true;
                         continue;
                     }
 
@@ -2132,7 +2172,7 @@ public sealed partial class PlayScreen : Screen
                         note.Dropped = true;
                         note.ReleaseDelta = _songTime - note.Data.EndTime;
                         AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, true, false), note);
-                        _visual.RemoveAt(i);
+                        note.JudgeDone = true;
                         continue;
                     }
                 }
@@ -2152,7 +2192,7 @@ public sealed partial class PlayScreen : Screen
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
                     AddJudgement(TailJudge(js, releaseDelta, note.Rebounded), note);
-                    _visual.RemoveAt(i);
+                    note.JudgeDone = true;
                     continue;
                 }
 
@@ -2165,7 +2205,7 @@ public sealed partial class PlayScreen : Screen
                     // 先按尾判（含断手续接上限）算，再套按住不松上限（取更差的一档）
                     int judge = Math.Max(TailJudge(js, releaseDelta, note.Rebounded), OverholdCapOf(js));
                     AddJudgement(judge, note);
-                    _visual.RemoveAt(i);
+                    note.JudgeDone = true;
                     continue;
                 }
             }
@@ -2176,12 +2216,12 @@ public sealed partial class PlayScreen : Screen
                 && note.AwaitingRebound && _songTime >= note.Data.EndTime)
             {
                 note.AwaitingRebound = false;
-                note.Broken = false;
                 note.HoldDone = true;
                 note.ReleaseJudged = true;
                 note.Dropped = true;
                 AddJudgement(js.WorstIndex, note);
-                _visual.RemoveAt(i);
+                // 不整根突然消失：按「面尾消失方式」保留滚动
+                note.JudgeDone = true;
                 continue;
             }
 
@@ -2190,9 +2230,24 @@ public sealed partial class PlayScreen : Screen
             {
                 note.Missed = true;
                 AddJudgement(js.WorstIndex, note);
-                // 头尾分开 / 断面身：没按到的长条面头/面尾各记一条 Miss（合计两条）
-                if (note.Data.IsHold && _mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
-                    AddJudgement(js.WorstIndex, note);
+
+                if (!note.Data.IsHold)
+                {
+                    // 米漏接：整颗判定完毕
+                    note.JudgeDone = true;
+                }
+                else if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+                {
+                    // 头尾分开 / 断面身：面头 Miss 后长条保留，面身期间接上按断面身处理
+                    //（面尾按续接上限结算），面尾时刻仍未接上 → 面尾 Miss
+                    note.AwaitingRebound = true;
+                    note.Broken = true;
+                }
+                else
+                {
+                    // 头尾结合 / 只判面头类：整根已判 Miss
+                    note.JudgeDone = true;
+                }
             }
 
             // 结束的清理
@@ -2212,7 +2267,7 @@ public sealed partial class PlayScreen : Screen
                             note.Overheld = true;
                             AddJudgement(js.WorstIndex, note);
                         }
-                        _visual.RemoveAt(i);
+                        note.JudgeDone = true;
                     }
                 }
                 else
@@ -2222,13 +2277,13 @@ public sealed partial class PlayScreen : Screen
                         // 兜底：只判面头机制的漏网音符补一条面头判定，避免漏判
                         if (IsHeadOnlyFamily(_mechanics.Kind) && note.Hit && !note.HoldDone)
                             AddJudgement(note.PendingJudge, note);
-                        _visual.RemoveAt(i);
+                        note.JudgeDone = true;
                     }
                 }
             }
             else if (note.Hit || note.Missed)
             {
-                _visual.RemoveAt(i);
+                note.JudgeDone = true;
             }
         }
     }
@@ -2247,9 +2302,12 @@ public sealed partial class PlayScreen : Screen
 
                 // 续接：恢复按住状态，不产生额外判定。
                 // 面尾判定推迟到松手 / 面尾时刻结算，并按「面尾续接上限」降级。
+                // 面头 Miss 后的面身接上同样走这里（Hit/Missed 转为断面身状态）。
                 note.AwaitingRebound = false;
                 note.Holding = true;
                 note.Rebounded = true;
+                note.Hit = true;
+                note.Missed = false;
                 _sfx.Play(1f + column * 0.03f);
                 return;
             }
@@ -2299,6 +2357,7 @@ public sealed partial class PlayScreen : Screen
         }
 
         AddJudgement(judge, target);
+        target.JudgeDone = true;   // 米判定完毕：按「米消失方式」决定何时移除
         _sfx.Play(1f + column * 0.03f);
     }
 
@@ -4061,7 +4120,9 @@ public sealed partial class PlayScreen : Screen
                     {
                         float bodyTop = Math.Min(y, tailY);
                         float bodyBottom = Math.Max(y, tailY);
-                        if (note.Hit)
+                        // 按住中：面身画到判定线为止（按压的部分沉入判定线）；
+                        // 结算完毕后整根保留，按消失方式滚动离场
+                        if (note.Hit && note.Holding && !note.JudgeDone)
                         {
                             if (up) bodyTop = Math.Max(bodyTop, laneJudge);
                             else bodyBottom = Math.Min(bodyBottom, laneJudge);
