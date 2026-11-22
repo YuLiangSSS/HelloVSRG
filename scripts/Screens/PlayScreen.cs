@@ -2335,6 +2335,10 @@ public sealed partial class PlayScreen : Screen
 
         _judgeCounts[judge]++;
 
+        // 计数条直接共享 _judgeCounts，但只有命中时 Push() 会触发重绘；
+        // Miss 没有误差散点，必须在这里主动刷新，否则要等下一次命中才更新。
+        _hud?.QueueRedraw();
+
         var window = _judgeSet.Windows[judge];
 
         // 连击与准确率解耦：不同长条机制对连击的贡献不同（如面身不计连击 / 只断连）
