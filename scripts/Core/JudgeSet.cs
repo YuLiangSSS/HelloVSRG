@@ -164,10 +164,37 @@ public sealed class JudgeSet
     public Color ColorOf(int index)
         => index >= 0 && index < Windows.Count ? Windows[index].Color : Colors.White;
 
+    /// <summary>
+    /// 断连上限（派生值）：「从最好档数起的档位索引」，该档及更差档命中即断连。
+    /// - 最好档（index 0）永远不断连，所以上限最小是 1；
+    /// - 最差档（Miss）永远断连；
+    /// - 没有任何中间档勾断连时返回最差档索引（= 只有 Miss 断连）。
+    /// </summary>
+    public int ComboBreakCapIndex
+    {
+        get
+        {
+            int worst = WorstIndex;
+            for (int i = 1; i < Windows.Count; i++)
+            {
+                if (Windows[i].BreaksCombo) return i;
+            }
+            return worst;
+        }
+    }
+
+    /// <summary>设置断连上限：选中的档位及更差档全部标记断连，更好档全部取消（最好档永远不断连）。</summary>
+    public void SetComboBreakCap(int capIndex)
+    {
+        int worst = WorstIndex;
+        capIndex = Math.Clamp(capIndex, 1, worst);
+        for (int i = 1; i < Windows.Count; i++)
+            Windows[i].BreaksCombo = i >= capIndex;
+    }
+
+    /// <summary>该档位是否断连：最差档永远断连；其余按「断连上限」判定。</summary>
     public bool BreaksCombo(int index)
-        => index >= 0 && index < Windows.Count
-           ? Windows[index].BreaksCombo || index == WorstIndex
-           : true;
+        => index < 0 || index >= Windows.Count || index == WorstIndex || index >= ComboBreakCapIndex;
 
     /// <summary>把 BPM 限制在判定的上下限内（防止 BPM 过小/过大让窗口失真）。</summary>
     public double ClampBpm(double bpm)

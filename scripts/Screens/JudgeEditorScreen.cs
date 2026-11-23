@@ -363,6 +363,41 @@ public sealed partial class JudgeEditorScreen : Screen
 
         _detail.AddChild(Ui.Spacer(6));
 
+        // 断连上限：选中的档位及更差档命中即断连（如选 200 → 200/100/0 出现即断连）。
+        // 最好档不能作为断连上限（否则连击永远无法累计），最差档（Miss）永远断连。
+        if (_editing.Windows.Count > 1)
+        {
+            int capWorst = _editing.Windows.Count - 1;
+            var capRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            capRow.AddThemeConstantOverride("separation", 12);
+            _detail.AddChild(capRow);
+
+            var capLabel = Ui.MakeLabel(Ui.T("judge.comboBreakCap"), 16, Ui.Text);
+            capLabel.CustomMinimumSize = new Vector2(120, 0);
+            capLabel.VerticalAlignment = VerticalAlignment.Center;
+            capRow.AddChild(capLabel);
+
+            var capOption = Ui.MakeOption(15);
+            capOption.CustomMinimumSize = new Vector2(320, 36);
+            capOption.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            for (int i = 1; i <= capWorst; i++)
+                capOption.AddItem(Ui.T("judge.comboBreakCapItem", _editing.NameOf(i)));
+            capOption.Selected = Math.Clamp(_editing.ComboBreakCapIndex, 1, capWorst) - 1;
+            capOption.Disabled = _editing.IsBuiltin;
+            capOption.ItemSelected += index =>
+            {
+                if (_editing == null) return;
+                _editing.SetComboBreakCap((int)index + 1);
+                SaveEdits();
+            };
+            capRow.AddChild(capOption);
+            capRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+            var capNote = Ui.MakeLabel(Ui.T("judge.comboBreakCapNote"), 13, TextDim);
+            capNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _detail.AddChild(capNote);
+        }
+
         // 表头
         var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
         head.AddThemeConstantOverride("separation", 8);
@@ -371,7 +406,6 @@ public sealed partial class JudgeEditorScreen : Screen
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 96));
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 96));
         head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 96));
-        head.AddChild(HeaderCell(Ui.T("judge.colCombo"), 76));
         head.AddChild(HeaderCell("", 60));
 
         // 逐档行
@@ -611,10 +645,6 @@ public sealed partial class JudgeEditorScreen : Screen
             return w.Weight;
         }));
 
-        var combo = new CheckBox { ButtonPressed = w.BreaksCombo, Disabled = !editable };
-        combo.Toggled += on => { w.BreaksCombo = on; SaveEdits(); };
-        row.AddChild(combo);
-
         var remove = Ui.MakeButton(Ui.T("judge.remove"), () =>
         {
             JudgeSets.RemoveWindow(set, w);
@@ -723,6 +753,27 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
                 mech.ReboundMaxTier, editable,
                 v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));
+
+            // 面身松开的两个独立开关：是否断连 / 是否影响尾判上限
+            var bodyBreakCombo = new CheckBox
+            {
+                Text = Ui.T("hold.bodyBreakCombo"),
+                ButtonPressed = mech.BodyBreakBreaksCombo,
+                TooltipText = Ui.T("hold.bodyBreakComboNote"),
+                Disabled = !editable,
+            };
+            bodyBreakCombo.Toggled += on => { mech.BodyBreakBreaksCombo = on; SaveEdits(); };
+            box.AddChild(bodyBreakCombo);
+
+            var reboundCapTail = new CheckBox
+            {
+                Text = Ui.T("hold.reboundCapTail"),
+                ButtonPressed = mech.ReboundCapsTail,
+                TooltipText = Ui.T("hold.reboundCapTailNote"),
+                Disabled = !editable,
+            };
+            reboundCapTail.Toggled += on => { mech.ReboundCapsTail = on; SaveEdits(); };
+            box.AddChild(reboundCapTail);
         }
 
         // 断面身专属：断身变色程度（0 = 不变色）+ 是否断手直接强制 Miss

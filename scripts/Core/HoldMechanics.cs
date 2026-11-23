@@ -96,7 +96,7 @@ public sealed class HoldMechanics
     public double ReboundWindowMs = 200;
 
     /// <summary>
-    /// 断面身机制的变色程度（0~1）：长条断手后变暗的比例。
+    /// 断面身机制变色程度（0~1）：长条断手后变暗的比例。
     /// 0 = 不变色；默认 0.55（明显变灰但不消失）。
     /// </summary>
     public double BrokenBodyFade = 0.55;
@@ -106,6 +106,19 @@ public sealed class HoldMechanics
     /// 默认 false：断手后可续接，面尾时刻未接上才判 Miss。
     /// </summary>
     public bool BreakForceMiss;
+
+    /// <summary>
+    /// 面身松开（断面身 / 头尾分开下面尾窗口打开前松手）时是否立即断连。
+    /// 与「影响尾判上限」互相独立：开了它，就算断手后续接成功、尾判拿到好档，连击也已经清零。
+    /// 默认 false（断面身本身不断连，只有最终判定档位按断连规则结算）。
+    /// </summary>
+    public bool BodyBreakBreaksCombo;
+
+    /// <summary>
+    /// 面身松开后（断手续接 / 面尾时刻未接上）是否按「面尾续接上限」限制尾判档位。
+    /// 关闭后续接不影响尾判，尾判按正常面尾窗口判。与「面身松开断连」互相独立。默认 true。
+    /// </summary>
+    public bool ReboundCapsTail = true;
 
     public HoldMechanics Clone() => new()
     {
@@ -117,6 +130,8 @@ public sealed class HoldMechanics
         ReboundWindowMs = ReboundWindowMs,
         BrokenBodyFade = BrokenBodyFade,
         BreakForceMiss = BreakForceMiss,
+        BodyBreakBreaksCombo = BodyBreakBreaksCombo,
+        ReboundCapsTail = ReboundCapsTail,
     };
 
     /// <summary>

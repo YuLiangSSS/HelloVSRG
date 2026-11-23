@@ -242,6 +242,10 @@ public static class Loc
         ["judge.colWeight"] = ("权重", "Weight"),
         ["judge.colCombo"] = ("断连", "Break"),
         ["judge.colColor"] = ("颜色（点击切换）", "Color (click to cycle)"),
+        ["judge.comboBreakCap"] = ("断连上限", "Combo Break Cap"),
+        ["judge.comboBreakCapItem"] = ("「{0}」及更差档断连", "\"{0}\" and worse break combo"),
+        ["judge.comboBreakCapNote"] = ("选中的档位及更差档只要出现一个，连击立即清零（如选 200 → 200/100/0 任意一档出现即断连）。最好档不能作为断连上限（否则连击永远无法累计），最差档（Miss）永远断连。",
+            "Any hit at or below the selected tier resets the combo (e.g. 200 → a 200, 100 or 0 immediately breaks combo). The best tier cannot be the cap (combo could never grow); the worst tier (Miss) always breaks combo."),
 
         // 皮肤编辑
         ["skin.editorTitle"] = ("皮肤编辑器", "Skin Editor"),
@@ -438,6 +442,12 @@ public static class Loc
         ["hold.overholdCap"] = ("按住不松判定上限", "Overhold Judge Cap"),
         ["hold.overholdCapItem"] = ("最高「{0}」", "At best \"{0}\""),
         ["hold.reboundTier"] = ("面尾续接上限", "Rejoin Judge Cap"),
+        ["hold.bodyBreakCombo"] = ("面身松开断连", "Body Release Breaks Combo"),
+        ["hold.bodyBreakComboNote"] = ("开启后，面尾窗口打开前松开长条（断面身）的瞬间连击立即清零，之后即使续接成功也不再恢复；关闭时断面身本身不断连，只有最终判定档位按「断连上限」结算。与「断面身影响尾判上限」互相独立。",
+            "When on, releasing before the tail window opens (broken body) resets the combo instantly and it stays broken even after a successful rejoin; when off, the break itself doesn't touch combo — only the final judgement tier follows the combo break cap. Independent of \"Body Break Caps Tail Tier\"."),
+        ["hold.reboundCapTail"] = ("断面身影响尾判上限", "Body Break Caps Tail Tier"),
+        ["hold.reboundCapTailNote"] = ("开启后，断面身后续接的尾判最高只能拿到「面尾续接上限」档位；关闭后续接不影响尾判，面尾按正常窗口判定。与「面身松开断连」互相独立。",
+            "When on, a rejoined tail is capped at the \"Rejoin Judge Cap\" tier; when off, rejoining doesn't affect the tail at all — it judges against the normal tail window. Independent of \"Body Release Breaks Combo\"."),
         ["hold.reboundWindow"] = ("补按窗口", "Rebound Window"),
         ["hold.brokenFade"] = ("断身变色程度", "Broken Body Fade"),
         ["hold.brokenFadeOff"] = ("不变色", "no tint"),

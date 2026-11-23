@@ -67,12 +67,13 @@ public static class ScoreRecalc
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
             return js.Judge(v.Head);
 
-        // 头尾分开 / 断面身的面尾判定：按乘数扩窗 +（断手续接过时）按续接上限降级
+        // 头尾分开 / 断面身：按乘数扩窗 +（断手续接过时）按续接上限降级
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
             int judge = JudgeTailV2(js, mech, v.Tail);
-            if (v.Rebounded)
-                judge = Math.Max(judge, Math.Clamp(mech.ReboundMaxTier, 0, js.WorstIndex));
+            // 「断面身影响尾判上限」开启（默认）时，续接后的尾判按上限降级
+            if (v.Rebounded && (mech == null || mech.ReboundCapsTail))
+                judge = Math.Max(judge, Math.Clamp(mech!.ReboundMaxTier, 0, js.WorstIndex));
 
             // 按住不松的结算按目标判定集的「按住不松判定上限」重算（-1 = 最差档，即 Miss）
             if (v.Overheld)
@@ -153,10 +154,12 @@ public static class ScoreRecalc
 
     /// <summary>
     /// 一个音符对「连击」的贡献。与准确率解耦：
-    /// - 普通单击 / 大多数长条机制：命中档断连则清零，否则 +1；
+    /// - 普通单击 / 大多数长条机制：命中档断连则清零，否则 +1（连击按判定条数计：
+    ///   头尾结合一根长条 = 1 条判定 = 1 连击；头尾分开 = 头尾两条 = 2 连击）；
     /// - <see cref="HoldMechanicKind.HeadOnly"/>：面身面尾无判定，只按面头；
     /// - <see cref="HoldMechanicKind.NoTailCombo"/>：完整按住 +1，中途松手断连；
-    /// - <see cref="HoldMechanicKind.BodyNoCombo"/>：面身不加连击（成功按住连击不变），中途松手断连。
+    /// - <see cref="HoldMechanicKind.BodyNoCombo"/>：面身不加连击（成功按住连击不变），中途松手断连；
+    /// - 「面身松开断连」开启时，断面身的长条按断连结算（即使断手后续接成功）。
     /// </summary>
     public static int ComboDelta(JudgeSet set, NoteVerdict v, int judge)
     {
@@ -167,7 +170,13 @@ public static class ScoreRecalc
         if (!v.Hold)
             return headBreak ? ComboBreak : ComboIncrement;
 
-        var kind = set.HoldMechanics?.Kind ?? HoldMechanicKind.Combined;
+        var mech = set.HoldMechanics;
+
+        // 面身松开断连（与尾判上限分开设置）：断面身的长条按断连结算
+        if (v.BodyBroken && mech?.BodyBreakBreaksCombo == true)
+            return ComboBreak;
+
+        var kind = mech?.Kind ?? HoldMechanicKind.Combined;
         switch (kind)
         {
             case HoldMechanicKind.HeadOnly:

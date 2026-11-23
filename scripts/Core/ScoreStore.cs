@@ -44,6 +44,12 @@ public sealed class NoteVerdict
     /// <summary>这根长条面尾结算前断过手又续接过（尾判按「面尾续接上限」降级）。</summary>
     public bool Rebounded { get; set; }
 
+    /// <summary>
+    /// 这根长条在面尾结算前发生过「面身松开」（断面身）。
+    /// 判定集开启「面身松开断连」时，这条判定会按断连结算（与实时游玩一致）。
+    /// </summary>
+    public bool BodyBroken { get; set; }
+
     /// <summary>该音符所在红线区间的 BPM（BPM 关联判定换算用；绝对判定忽略）。</summary>
     public double Bpm { get; set; } = 120;
 

@@ -2101,7 +2101,7 @@ public sealed partial class PlayScreen : Screen
                             note.ReleaseDelta = tailDelta;
                             note.HoldDone = true;
                             note.ReleaseJudged = true;
-                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
+                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded && _mechanics.ReboundCapsTail), note);
                             note.JudgeDone = true;
                             continue;
                         }
@@ -2121,7 +2121,7 @@ public sealed partial class PlayScreen : Screen
                             note.HoldDone = true;
                             note.ReleaseJudged = true;
                             note.Holding = false;
-                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded), note);
+                            AddJudgement(TailJudge(js, tailDelta, note.Rebounded && _mechanics.ReboundCapsTail), note);
                             note.JudgeDone = true;
                             continue;
                         }
@@ -2130,6 +2130,10 @@ public sealed partial class PlayScreen : Screen
                         note.Holding = false;
                         note.ReleaseDelta = tailDelta;
                         note.Broken = true;
+
+                        // 面身松开断连（与「断面身影响尾判上限」分开设置）：
+                        // 断手瞬间立即清零连击，即使之后续接成功也不再恢复
+                        if (_mechanics.BodyBreakBreaksCombo) _combo = 0;
 
                         if (breakBody && _mechanics.BreakForceMiss)
                         {
@@ -2191,7 +2195,7 @@ public sealed partial class PlayScreen : Screen
                     // 松手了：按乘数扩窗后的尾巴窗口判（断手续接过则按上限降级）
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
-                    AddJudgement(TailJudge(js, releaseDelta, note.Rebounded), note);
+                    AddJudgement(TailJudge(js, releaseDelta, note.Rebounded && _mechanics.ReboundCapsTail), note);
                     note.JudgeDone = true;
                     continue;
                 }
@@ -2203,7 +2207,7 @@ public sealed partial class PlayScreen : Screen
                     note.ReleaseJudged = true;
                     note.Overheld = true;
                     // 先按尾判（含断手续接上限）算，再套按住不松上限（取更差的一档）
-                    int judge = Math.Max(TailJudge(js, releaseDelta, note.Rebounded), OverholdCapOf(js));
+                    int judge = Math.Max(TailJudge(js, releaseDelta, note.Rebounded && _mechanics.ReboundCapsTail), OverholdCapOf(js));
                     AddJudgement(judge, note);
                     note.JudgeDone = true;
                     continue;
@@ -2459,6 +2463,7 @@ public sealed partial class PlayScreen : Screen
             && _mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
             && note.ReleaseJudged,
         Rebounded = note.Rebounded,
+        BodyBroken = note.Broken,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };

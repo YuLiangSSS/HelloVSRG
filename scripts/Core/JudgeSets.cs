@@ -237,6 +237,10 @@ public static class JudgeSets
         public double ReboundWindowMs { get; set; } = 200;
         public double BrokenBodyFade { get; set; } = 0.55;
         public bool BreakForceMiss { get; set; }
+
+        // ---- 断面身 / 头尾分开的连击相关开关 ----
+        public bool BodyBreakBreaksCombo { get; set; }
+        public bool ReboundCapsTail { get; set; } = true;
     }
 
     private sealed class WindowModel
@@ -295,6 +299,8 @@ public static class JudgeSets
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
                         BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
                         BreakForceMiss = sm.BreakForceMiss,
+                        BodyBreakBreaksCombo = sm.BodyBreakBreaksCombo,
+                        ReboundCapsTail = sm.ReboundCapsTail,
                     },
                 };
 
@@ -312,6 +318,16 @@ public static class JudgeSets
                         BreaksCombo = wm.BreaksCombo,
                         ColorHex = wm.ColorHex,
                     });
+                }
+
+                // 老数据迁移：以前每档都有独立的「断连」勾选，最好档也能被勾上——
+                // 那样每次命中（包括最好档）都会清零连击，最大连击永远是 0。
+                // 最好档勾了断连的旧数据视为损坏，自动修成「只有最差档断连」，
+                // 中间档的断连意图由新的「断连上限」继续承载。
+                if (set.Windows.Count > 1 && set.Windows[0].BreaksCombo)
+                {
+                    for (int i = 0; i < set.Windows.Count - 1; i++)
+                        set.Windows[i].BreaksCombo = false;
                 }
 
                 set.Normalize();
@@ -350,6 +366,8 @@ public static class JudgeSets
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
                     BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,
                     BreakForceMiss = set.HoldMechanics.BreakForceMiss,
+                    BodyBreakBreaksCombo = set.HoldMechanics.BodyBreakBreaksCombo,
+                    ReboundCapsTail = set.HoldMechanics.ReboundCapsTail,
                 };
                 foreach (var w in set.Windows)
                 {
