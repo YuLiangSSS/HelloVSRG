@@ -320,13 +320,9 @@ public sealed partial class SongSelectScreen : Screen
         }
     }
 
-    /// <summary>最佳成绩后缀：显示 Rating 与准确率。</summary>
+    /// <summary>最佳成绩后缀：显示准确率。</summary>
     private static string ScoreSuffix(ScoreRecord rec)
-    {
-        if (rec.Rating > 0)
-            return $"R {rec.Rating:0.0}  {rec.Accuracy * 100:0.00}%";
-        return $"{rec.Accuracy * 100:0.00}%";
-    }
+        => $"{rec.Accuracy * 100:0.00}%";
 
     /// <summary>
     /// 曲库扫描放到后台，选歌页先显示「加载中」而不是在主线程卡住。
@@ -3039,11 +3035,6 @@ public sealed partial class SongSelectScreen : Screen
             top.AddChild(when);
 
             top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
-
-            var rating = Ui.MakeLabel(rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—", 15, Ui.Accent);
-            rating.VerticalAlignment = VerticalAlignment.Center;
-            rating.MouseFilter = MouseFilterEnum.Ignore;
-            top.AddChild(rating);
 
             var bottom = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             bottom.AddThemeConstantOverride("separation", 10);

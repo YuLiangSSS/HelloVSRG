@@ -13,7 +13,7 @@ namespace HelloVSRG.Screens;
 /// 独立的结算页面：一整页放下所有必要信息，不翻页。
 ///
 /// - 左上角「←」返回按钮 + 评级大徽章（SS/S/A/B/C/D）
-/// - 准确率 / 最大连击 / 表现 Rating / 与最佳成绩对比
+/// - 准确率 / 最大连击 / 与最佳成绩对比
 /// - 打击误差直方图、准确率与连击曲线
 /// - 判定分布（每档右侧标注判定区间与 acc 权重）、判定集换算、Mod 参数
 /// - 重试 / 返回选歌 + 快捷键提示
@@ -43,18 +43,13 @@ public sealed partial class ResultScreen : Screen
     // 当前用于显示的换算后聚合值
     private double _dAcc;
     private int _dMaxCombo;
-    private double _dRating;
     private int[] _dCounts = Array.Empty<int>();
-
-    /// <summary>谱面双星（用于计算 Rating 的难度）。</summary>
-    private ChartStar _chartStar = new();
 
     // 需要在切换判定集后刷新的控件引用
     private OptionButton? _judgePicker;
     private Label? _judgeNameLabel;
     private Label? _accValueLabel;
     private Label? _comboValueLabel;
-    private Label? _ratingValueLabel;
     private CenterContainer? _gradeHolder;
     private VBoxContainer? _judgeBarsHost;
     private HBoxContainer? _ppHost;
@@ -73,13 +68,6 @@ public sealed partial class ResultScreen : Screen
         _viewSelectionId = record.JudgeSetId;
         _canConvert = record.CanConvert;
 
-        try
-        {
-            var mods = string.IsNullOrEmpty(record.ModsStorage) ? new GameMods() : GameMods.FromStorage(record.ModsStorage);
-            _chartStar = ChartDifficulty.For(chart, mods);
-        }
-        catch { _chartStar = new ChartStar(); }
-
         ComputeDisplay();
     }
 
@@ -95,7 +83,6 @@ public sealed partial class ResultScreen : Screen
                 _dAcc = rr.Accuracy;
                 _dMaxCombo = rr.MaxCombo;
                 _dCounts = rr.Counts;
-                _dRating = ResultRating.Compute(_record.NoteVerdicts, rr.MaxCombo, ResultRating.ResolveDifficulty(_chartStar));
                 return;
             }
         }
@@ -103,7 +90,6 @@ public sealed partial class ResultScreen : Screen
         _dAcc = _record.Accuracy;
         _dMaxCombo = _record.MaxCombo;
         _dCounts = _record.JudgeCounts;
-        _dRating = _record.Rating;
     }
 
     /// <summary>当前预览集是否就是原始判定集（用于提示「临时换算」与否）。</summary>
@@ -283,10 +269,6 @@ public sealed partial class ResultScreen : Screen
             _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim, 190);
         _comboValueLabel = (Label)comboStat.GetChild(0);
         pair.AddChild(comboStat);
-
-        var ratingStat = Stat(Ui.T("result.rating2"), $"{_dRating:0.0}", 28, new Color("ffe066"), 190);
-        _ratingValueLabel = (Label)ratingStat.GetChild(0);
-        pair.AddChild(ratingStat);
 
         // 与最佳对比（换算后准确率会变，放进可重建容器里随判定集刷新）
         _cmpHost = new VBoxContainer();
@@ -634,8 +616,6 @@ public sealed partial class ResultScreen : Screen
             _comboValueLabel.AddThemeColorOverride("font_color", _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim);
         }
 
-        if (_ratingValueLabel != null) _ratingValueLabel.Text = $"{_dRating:0.0}";
-
         var mods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
         RebuildPpChip(ChartDifficulty.For(_chart, mods));
 
@@ -678,12 +658,7 @@ public sealed partial class ResultScreen : Screen
         string prevLabel = converted
             ? $"{Ui.T("result.prevBest")} · {Ui.T("result.convertedTag")}"
             : Ui.T("result.prevBest");
-        cmp.AddChild(DiffChip(prevLabel, $"{_previousBest.Rating:0.0}", Ui.TextDim));
-
-        double rd = _dRating - _previousBest.Rating;
-        if (rd > 0.05) cmp.AddChild(DiffChip(Ui.T("result.rating2"), $"+{rd:0.0}", Ui.Accent));
-        else if (rd < -0.05) cmp.AddChild(DiffChip(Ui.T("result.rating2"), $"{rd:0.0}", Ui.Danger));
-        else cmp.AddChild(DiffChip(Ui.T("result.rating2"), "±0", Ui.TextDim));
+        cmp.AddChild(DiffChip(prevLabel, $"{prevAcc * 100:0.00}%", Ui.TextDim));
 
         double accDelta = (_dAcc - prevAcc) * 100;
         cmp.AddChild(DiffChip(Ui.T("result.plusAcc"),

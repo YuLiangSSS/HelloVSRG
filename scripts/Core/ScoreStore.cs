@@ -65,12 +65,6 @@ public sealed class ScoreRecord
 
     public double Accuracy { get; set; }
 
-    /// <summary>
-    /// 成绩 Rating（0~100）：综合判定精度、连击与谱面难度得到的可比数值。
-    /// 旧档 / 无逐音符数据时为 0（界面会回退显示其它指标）。
-    /// </summary>
-    public double Rating { get; set; }
-
     public int MaxCombo { get; set; }
 
     /// <summary>是否自动回放打出来的成绩（回放不计入最佳）。</summary>
@@ -353,12 +347,10 @@ public static class ScoreStore
 
             if (best == null) { best = r; continue; }
 
-            // 没有分数系统：最佳 = 准确率优先，其次 Rating，再比最大连击
+            // 最佳 = 准确率优先，同样准确率再比最大连击
             bool accBetter = Math.Abs(r.Accuracy - best.Accuracy) > 0.0000001
                 ? r.Accuracy > best.Accuracy
-                : Math.Abs(r.Rating - best.Rating) > 0.0000001
-                    ? r.Rating > best.Rating
-                    : r.MaxCombo > best.MaxCombo;
+                : r.MaxCombo > best.MaxCombo;
 
             if (accBetter) best = r;
         }
@@ -374,19 +366,6 @@ public static class ScoreStore
         Load();
         if (!Data.TryGetValue(chartPath, out var entry)) return new List<ScoreRecord>();
         return entry.History.OrderByDescending(r => r.AtUtc).ToList();
-    }
-
-    /// <summary>某首歌（文件夹）下所有难度的最佳成绩，用于选歌界面显示。</summary>
-    public static ScoreRecord? BestForSong(SongSet song)
-    {
-        ScoreRecord? best = null;
-        foreach (var chart in song.Charts)
-        {
-            var r = BestOverall(chart.ChartPath);
-            if (r == null) continue;
-            if (best == null || r.Rating > best.Rating) best = r;
-        }
-        return best;
     }
 
     /// <summary>该谱面是否已通过（有任何一条非回放、非练习成绩）。</summary>

@@ -3570,18 +3570,14 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
-        // 综合 Rating（判定精度 + 连击 + 谱面难度），供玩家与历史成绩对比
+        // 谱面评级（等级）随成绩记录，供统计与展示
         var finishStar = ChartDifficulty.For(_chart, _mods);
-        double resultRating = _verdicts.Count > 0
-            ? ResultRating.Compute(_verdicts, finalCombo, ResultRating.ResolveDifficulty(finishStar))
-            : 0;
 
         // 成绩存档：回放不计入最佳，但仍记录历史（便于复盘）
         var record = new ScoreRecord
         {
             At = DateTime.UtcNow.ToString("O"),
             Accuracy = acc,
-            Rating = resultRating,
             MaxCombo = finalCombo,
             Autoplay = _autoplay != null,
             JudgeSetId = _judgeSet.Id,

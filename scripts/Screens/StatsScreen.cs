@@ -226,13 +226,6 @@ public sealed partial class StatsScreen : Screen
                 IgnoreMouseDeep(diffChip);
                 row.AddChild(diffChip);
 
-                var rating = Ui.MakeLabel(rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—", 16, Ui.Accent);
-                rating.CustomMinimumSize = new Vector2(110, 0);
-                rating.HorizontalAlignment = HorizontalAlignment.Right;
-                rating.VerticalAlignment = VerticalAlignment.Center;
-                rating.MouseFilter = Control.MouseFilterEnum.Ignore;
-                row.AddChild(rating);
-
                 var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, TextDim);
                 acc.CustomMinimumSize = new Vector2(80, 0);
                 acc.HorizontalAlignment = HorizontalAlignment.Right;

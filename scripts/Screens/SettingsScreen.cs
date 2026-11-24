@@ -792,18 +792,6 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(6));
 
-        // Rating 难度来源
-        var ratingOpt = Ui.MakeOption();
-        Ui.FillOption(ratingOpt, Ui.T("settings.ratingSun"), Ui.T("settings.ratingMoon"), Ui.T("settings.ratingBoth"));
-        ratingOpt.Selected = (int)Settings.RatingDifficulty;
-        ratingOpt.ItemSelected += index =>
-            Settings.SetRatingDifficulty((Settings.RatingDifficultySource)Mathf.Clamp((int)index, 0, 2));
-        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.ratingDifficultyLabel"), ratingOpt));
-
-        var ratingNote = Ui.MakeLabel(Ui.T("settings.ratingDifficultyNote"), 15, TextDim);
-        ratingNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(ratingNote);
-
         // Pacemaker 开关
         var paceBox = new CheckBox
         {

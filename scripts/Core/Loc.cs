@@ -397,12 +397,6 @@ public static class Loc
         ["settings.resultJudgeSync"] = ("切换后同步到全局判定集", "Sync to the global judgement set"),
         ["settings.resultJudgeSyncNote"] = ("开启后，在结算界面换判定集会同时改写全局判定，之后的对局都用新判定；关闭时结算里的切换只临时换算，退出即恢复。",
             "When on, changing the judgement set on the result screen also updates the global set for future plays. When off, the switch is a temporary conversion that reverts when you leave."),
-        ["settings.ratingDifficultyLabel"] = ("Rating 难度来源", "Rating Difficulty Source"),
-        ["settings.ratingSun"] = ("太阳（Sunny）", "Sun (Sunny)"),
-        ["settings.ratingMoon"] = ("月亮（osu）", "Moon (osu)"),
-        ["settings.ratingBoth"] = ("两者平均", "Both (average)"),
-        ["settings.ratingDifficultyNote"] = ("用于「表现 Rating」的谱面难度：太阳 = Sunny Star，月亮 = osu!mania Star。",
-            "Chart difficulty used by Performance Rating: Sun = Sunny Star, Moon = osu!mania Star."),
         ["settings.pacemakerLabel"] = ("Pacemaker", "Pacemaker"),
         ["settings.pacemaker"] = ("游玩中显示与最佳成绩的实时差值", "Show live difference vs your best score"),
         ["settings.pacemakerNote"] = ("屏幕上会显示「这局目前比最佳成绩快/慢多少分」，方便判断能不能刷新纪录。",
@@ -1484,7 +1478,6 @@ public static class Loc
         ["result.judgeNoData"] = ("此成绩没有逐音符数据，无法换算判定", "No per-note data — cannot convert judgement"),
         ["result.playJudge"] = ("原判定", "Played"),
         ["result.convertedTag"] = ("换算预览", "Converted"),
-        ["result.rating2"] = ("表现 Rating", "Performance Rating"),
 
         // ===== 难度算法（双算法） =====
         ["settings.difficulty"] = ("难度算法", "Difficulty"),
