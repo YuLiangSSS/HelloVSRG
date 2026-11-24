@@ -37,7 +37,7 @@ public sealed partial class JudgeEditorScreen : Screen
     private static string _lastGlobalJudgeSetId = "";
 
     /// <summary>当前详情页里所有数值输入框（用于归一化后同步显示）。</summary>
-    private readonly List<(LineEdit Edit, Func<double> Value)> _numberEdits = new();
+    private readonly List<(LineEdit Edit, Func<double> Value, int Decimals)> _numberEdits = new();
 
     /// <summary>正在批量化刷新数值框文本，避免 TextChanged 递归。</summary>
     private bool _refreshingNumbers;
@@ -413,6 +413,11 @@ public sealed partial class JudgeEditorScreen : Screen
         _summaryLabel.VerticalAlignment = VerticalAlignment.Center;
         actions.AddChild(_summaryLabel);
 
+        // 数值输入支持分数（如 2/3 = 0.66667），给个明示
+        var fracHint = Ui.MakeLabel(Ui.T("judge.fractionHint"), 12, TextDim);
+        fracHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _detail.AddChild(fracHint);
+
         // ---- 长条判定机制（每个判定集各有一份）----
         _detail.AddChild(Ui.Spacer(12));
         _detail.AddChild(Ui.MakeLabel(Ui.T("hold.section"), 21, Accent));
@@ -498,7 +503,7 @@ public sealed partial class JudgeEditorScreen : Screen
             var w = resolved.Windows[i];
             grid.AddChild(Ui.MakeLabel(set.NameOf(i), 13, set.ColorOf(i)));
             grid.AddChild(Ui.MakeLabel($"-{Math.Abs(w.Early):0.#} / +{w.Late:0.#} ms", 13, TextDim));
-            grid.AddChild(Ui.MakeLabel($"×{w.Weight:0.##}", 12, TextDim));
+            grid.AddChild(Ui.MakeLabel($"×{w.Weight:0.#####}", 12, TextDim));
         }
 
         // 多 BPM：各 BPM 概览（最好档窗口 / Miss 窗口）
@@ -617,7 +622,7 @@ public sealed partial class JudgeEditorScreen : Screen
         {
             w.Weight = Math.Clamp(v, -10, 1);
             return w.Weight;
-        }));
+        }, decimals: 5));
 
         var remove = Ui.MakeButton(Ui.T("judge.remove"), () =>
         {
@@ -882,9 +887,11 @@ public sealed partial class JudgeEditorScreen : Screen
     /// 带步进按钮的数值输入。改成「边输入边保存」：
     /// - TextChanged 就写入模型并落盘，不再要求按回车；
     /// - 失去焦点时按模型值回写显示（规范化可能改动数值）；
-    /// - +/− 以当前输入值为基准，不会永远从打开页面时的旧值算起。
+    /// - +/− 以当前输入值为基准，不会永远从打开页面时的旧值算起；
+    /// - 支持分数输入「a/b」（如 2/3 = 0.66667），中间态不实时应用，失焦/回车才换算；
+    /// - decimals 控制显示的小数位上限（权重用 5 位）。
     /// </summary>
-    private Control NumberField(double value, bool editable, Func<double, double> onChanged, Action? onCommit = null)
+    private Control NumberField(double value, bool editable, Func<double, double> onChanged, Action? onCommit = null, int decimals = 3)
     {
         var box = new HBoxContainer { CustomMinimumSize = new Vector2(96, 34) };
         box.AddThemeConstantOverride("separation", 2);
@@ -893,7 +900,7 @@ public sealed partial class JudgeEditorScreen : Screen
         double current = value;
         var edit = new LineEdit
         {
-            Text = FormatNumber(value),
+            Text = FormatNumber(value, decimals),
             CustomMinimumSize = new Vector2(46, 34),
             Editable = editable,
             Alignment = HorizontalAlignment.Center,
@@ -902,14 +909,14 @@ public sealed partial class JudgeEditorScreen : Screen
 
         void ApplyText(string text)
         {
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            if (TryParseFlexible(text, out double v))
                 current = onChanged(v);
         }
 
         void CommitDisplay()
         {
             _refreshingNumbers = true;
-            edit.Text = FormatNumber(current);
+            edit.Text = FormatNumber(current, decimals);
             _refreshingNumbers = false;
 
             RefreshNumberFields();
@@ -919,7 +926,9 @@ public sealed partial class JudgeEditorScreen : Screen
         edit.TextChanged += text =>
         {
             if (_refreshingNumbers || !IsInstanceValid(edit)) return;
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            // 分数输入的中间态（还没填完分母）不实时应用，避免把 2/3 先落盘成 2
+            if (text.Contains('/')) return;
+            if (TryParseFlexible(text, out double v))
             {
                 current = onChanged(v);
                 RefreshNumberFields();
@@ -944,7 +953,7 @@ public sealed partial class JudgeEditorScreen : Screen
         minus.Pressed += () => { current = onChanged(current - 1); CommitDisplay(); SaveEdits(); };
         plus.Pressed += () => { current = onChanged(current + 1); CommitDisplay(); SaveEdits(); };
 
-        _numberEdits.Add((edit, () => current));
+        _numberEdits.Add((edit, () => current, decimals));
 
         box.AddChild(minus);
         box.AddChild(edit);
@@ -959,10 +968,10 @@ public sealed partial class JudgeEditorScreen : Screen
         _refreshingNumbers = true;
         try
         {
-            foreach (var (edit, value) in _numberEdits)
+            foreach (var (edit, value, decimals) in _numberEdits)
             {
                 if (IsInstanceValid(edit) && !edit.HasFocus())
-                    edit.Text = FormatNumber(value());
+                    edit.Text = FormatNumber(value(), decimals);
             }
         }
         finally
@@ -974,7 +983,38 @@ public sealed partial class JudgeEditorScreen : Screen
             _summaryLabel.Text = JudgeSets.DescribeSummary(_editing);
     }
 
-    private static string FormatNumber(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// 灵活数值解析：普通小数之外还支持「a/b」分数（自动换算成小数），
+    /// 方便权重直接填 2/3 = 0.66667 这类值。分子分母都可以带负号，全角斜杠也兼容。
+    /// </summary>
+    private static bool TryParseFlexible(string? text, out double value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        string s = text.Trim().Replace('／', '/').Replace('\u2044', '/');
+
+        int slash = s.IndexOf('/');
+        if (slash > 0 && slash < s.Length - 1)
+        {
+            string left = s[..slash].Trim();
+            string right = s[(slash + 1)..].Trim();
+            if (double.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out double a)
+                && double.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out double b)
+                && Math.Abs(b) > 1e-12)
+            {
+                value = a / b;
+                return !double.IsNaN(value) && !double.IsInfinity(value);
+            }
+            return false;
+        }
+
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>数值显示格式：最多保留 decimals 位小数（权重 5 位，其余 3 位）。</summary>
+    private static string FormatNumber(double value, int decimals = 3)
+        => value.ToString(decimals > 0 ? "0." + new string('#', decimals) : "0", CultureInfo.InvariantCulture);
 
     private void SaveEdits()
     {

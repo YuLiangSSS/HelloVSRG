@@ -240,6 +240,8 @@ public static class Loc
         ["judge.colEarlyCoef"] = ("早系数", "Early ×"),
         ["judge.colLateCoef"] = ("晚系数", "Late ×"),
         ["judge.colWeight"] = ("权重", "Weight"),
+        ["judge.fractionHint"] = ("数值框支持分数：填 2/3 自动换算成 0.66667（权重显示 5 位小数），失焦或回车生效。",
+            "Number fields accept fractions: 2/3 becomes 0.66667 (weights show 5 decimals); applied on focus loss or Enter."),
         ["judge.colCombo"] = ("断连", "Break"),
         ["judge.colColor"] = ("颜色（点击切换）", "Color (click to cycle)"),
         ["judge.comboBreakCap"] = ("断连上限", "Combo Break Cap"),
