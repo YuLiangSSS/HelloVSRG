@@ -187,7 +187,6 @@ public sealed class ManiaSkinConfig
     public float WidthForNoteHeightScale;
     public float HitPosition = 402;
     public float LightPosition = 413;
-    public float ScorePosition = 300;
     public float ComboPosition = 111;
     public float BarlineHeight = 1.2f;
     public bool JudgementLine = true;
@@ -214,7 +213,6 @@ public sealed class ManiaSkinConfig
             case "WidthForNoteHeightScale": WidthForNoteHeightScale = Num(value); return;
             case "HitPosition": HitPosition = Num(value); return;
             case "LightPosition": LightPosition = Num(value); return;
-            case "ScorePosition": ScorePosition = Num(value); return;
             case "ComboPosition": ComboPosition = Num(value); return;
             case "BarlineHeight": BarlineHeight = Num(value); return;
             case "JudgementLine": JudgementLine = value.Trim() == "1"; return;

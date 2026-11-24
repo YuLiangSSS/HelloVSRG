@@ -11,7 +11,7 @@ namespace HelloVSRG.Core;
 /// <summary>
 /// 一段逐音符的判定原料：只记录「打出了什么」，不记录「判成几档」。
 ///
-/// 有了它，同一个成绩可以在任意判定集下重新换算（判定档位、分数、准确率、连击），
+/// 有了它，同一个成绩可以在任意判定集下重新换算（判定档位、准确率、连击），
 /// 这就是「切换判定集时历史成绩/结算成绩跟着换算」的数据基础。
 /// 参考 YAVSRG：把每个音符的时间误差当作不可变事实，判定规则只是对事实的再解释。
 /// </summary>
@@ -63,7 +63,6 @@ public sealed class ScoreRecord
     /// <summary>UTC 时间（ISO 8601）。</summary>
     public string At { get; set; } = "";
 
-    public int Score { get; set; }
     public double Accuracy { get; set; }
 
     /// <summary>
@@ -351,12 +350,17 @@ public static class ScoreStore
         {
             if (!r.Ranked) continue;
             if (rate > 0 && Math.Abs(r.Rate - rate) > 0.0001) continue;
-            if (best == null
-                || r.Score > best.Score
-                || (r.Score == best.Score && r.Accuracy > best.Accuracy))
-            {
-                best = r;
-            }
+
+            if (best == null) { best = r; continue; }
+
+            // 没有分数系统：最佳 = 准确率优先，其次 Rating，再比最大连击
+            bool accBetter = Math.Abs(r.Accuracy - best.Accuracy) > 0.0000001
+                ? r.Accuracy > best.Accuracy
+                : Math.Abs(r.Rating - best.Rating) > 0.0000001
+                    ? r.Rating > best.Rating
+                    : r.MaxCombo > best.MaxCombo;
+
+            if (accBetter) best = r;
         }
         return best;
     }
@@ -380,7 +384,7 @@ public static class ScoreStore
         {
             var r = BestOverall(chart.ChartPath);
             if (r == null) continue;
-            if (best == null || r.Score > best.Score) best = r;
+            if (best == null || r.Rating > best.Rating) best = r;
         }
         return best;
     }

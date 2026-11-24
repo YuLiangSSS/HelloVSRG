@@ -46,7 +46,6 @@ public sealed partial class PlayScreen : Screen
     private bool _started;
     private bool _finished;
 
-    private int _score;
     private int _combo;
     private int _maxCombo;
     /// <summary>各档位的命中计数（长度 = 判定集档位数）。</summary>
@@ -135,7 +134,6 @@ public sealed partial class PlayScreen : Screen
     private bool[] _laneUp = Array.Empty<bool>();
 
     private PlayArea _area = null!;
-    private Label _scoreLabel = null!;
 
     /// <summary>热浪 Mod 的全屏后处理（未启用时为 null）。</summary>
     private HeatWaveEffect? _heatWave;
@@ -486,7 +484,7 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>
     /// 进入「重放玩家输入」模式：加载一份回放，按其中的输入时序在本屏重演判定。
-    /// 音频、判定、连击、分数都与原局一致，可拖动底部进度条跳转。
+    /// 音频、判定、连击、准确率都与原局一致，可拖动底部进度条跳转。
     /// </summary>
     public void SetupReplay(ChartInfo chart, ReplayData replay)
     {
@@ -814,7 +812,7 @@ public sealed partial class PlayScreen : Screen
         }
 
         // 热浪 Mod：「是否扭曲 HUD」决定后处理的插入层级：
-        // - 关：加在 HUD 之前 → 只扭曲背景与音符，分数/连击文字保持清晰
+        // - 关：加在 HUD 之前 → 只扭曲背景与音符，连击文字保持清晰
         // - 开：加在 HUD 之后 → 整个屏幕（含 HUD）一起扭曲
         bool heatDistortHud = _mods.GetBool("heatwave", "distortHud", true);
         if (_mods.IsActive("heatwave") && !heatDistortHud)
@@ -925,7 +923,7 @@ public sealed partial class PlayScreen : Screen
         _area.RefreshKeyLabels();
         _area.RefreshSkinMetrics();
 
-        // 等布局稳定后再按 ScorePosition / ComboPosition 定位 HUD 元素
+        // 等布局稳定后再按 AccPosition / ComboPosition 定位 HUD 元素
         CallDeferred(nameof(RepositionHud));
     }
 
@@ -959,12 +957,6 @@ public sealed partial class PlayScreen : Screen
         _comboLabel.Visible = config.ShowCombo;
         _comboLabel.AddThemeFontSizeOverride("font_size", config.ComboSize);
         RepositionCombo();
-
-        // 分数
-        _scoreLabel.Visible = config.ShowScore && Settings.ShowScore;
-        _scoreLabel.Position = new Vector2(
-            HudConfig.ScaleX(this, 40),
-            HudConfig.ScaleY(this, config.ScorePos));
 
         // 准确率（右上）
         _accuracyLabel.Visible = config.ShowAccuracy;
@@ -1034,9 +1026,6 @@ public sealed partial class PlayScreen : Screen
         topLeft.Position = new Vector2(40, 24);
         hud.AddChild(topLeft);
 
-        _scoreLabel = Ui.MakeLabel("0000000", 36, Colors.White);
-        topLeft.AddChild(_scoreLabel);
-
         var title = Ui.MakeLabel($"{_chart.DisplayLine}   {_chart.DiffTag}", 16, TextDim);
         title.AutowrapMode = TextServer.AutowrapMode.Off;
         topLeft.AddChild(title);
@@ -1079,7 +1068,7 @@ public sealed partial class PlayScreen : Screen
         var best = ScoreStore.Best(_chart.ChartPath, _mods.Rate);
         _paceBest = best;
         _bestHudLabel = Ui.MakeLabel(
-            best == null ? "" : Ui.T("play.bestScore", $"{best.Score:0000000}"), 15,
+            best == null ? "" : Ui.T("play.bestScore", $"{best.Accuracy * 100:0.00}%"), 15,
             best == null ? TextDim : Accent);
         _bestHudLabel.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(_bestHudLabel);
@@ -1319,7 +1308,7 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>
-    /// 变节拍回放跳转：重置到 0 再快速重演到目标时间，保证分数/连击/判定一致。
+    /// 变节拍回放跳转：重置到 0 再快速重演到目标时间，保证连击/判定一致。
     /// 重建可视音符 + 重新喂入历史输入。
     /// </summary>
     private void SeekReplay(double targetMs)
@@ -1331,7 +1320,6 @@ public sealed partial class PlayScreen : Screen
 
         // 重置全部判定状态
         Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
-        _score = 0;
         _combo = 0;
         _maxCombo = 0;
         _accuracySum = 0;
@@ -1378,7 +1366,7 @@ public sealed partial class PlayScreen : Screen
         double total = TotalSongMs();
         targetMs = Math.Clamp(targetMs, 0, total);
 
-        // Autoplay 内部会从头重放统计，保证分数/连击/准确率/各档计数一致
+        // Autoplay 内部会从头重放统计，保证连击/准确率/各档计数一致
         _autoplay.Seek(targetMs);
         _songTime = _autoplay.Time;
         _visualSongTime = _songTime;
@@ -1406,7 +1394,6 @@ public sealed partial class PlayScreen : Screen
         // 同步 HUD 状态
         _judgeCounts = _autoplay.JudgeCounts;
         _combo = _autoplay.Combo;
-        _score = _autoplay.Score;
         _accuracySum = _autoplay.Accuracy;
         _accuracyCount = 1;
 
@@ -1444,7 +1431,6 @@ public sealed partial class PlayScreen : Screen
                 UpdateAutoplayVisual();
                 _judgeCounts = _autoplay.JudgeCounts;
                 _combo = _autoplay.Combo;
-                _score = _autoplay.Score;
                 _accuracySum = _autoplay.Accuracy;
                 _accuracyCount = 1;
                 _maxCombo = _autoplay.MaxCombo;
@@ -1786,7 +1772,7 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>
     /// 把歌曲时间跳到指定毫秒：seek 音频、清掉空白段里本不该被判定为 MISS 的音符，
-    /// 重建可视区。只用于「跳段」，不影响已结算的分数。
+    /// 重建可视区。只用于「跳段」，不影响已结算的判定。
     /// </summary>
     private void SkipTo(double targetMs)
     {
@@ -2345,7 +2331,7 @@ public sealed partial class PlayScreen : Screen
             if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
             {
                 // 头尾分开 / 断面身：面头立即记一条判定，面尾松手时再单独记一条
-                //（一根长条 = 两条判定记录，与 osu!lazer score v2 一致）。
+                //（一根长条 = 两条判定记录，头尾分开机制的计数方式）。
                 AddJudgement(judge, target, separateHead: true);
             }
             else
@@ -2388,7 +2374,7 @@ public sealed partial class PlayScreen : Screen
     ///
     /// 单点与头尾结合 / 只判面头的长条：一个音符一条记录。
     /// 头尾分开机制：面头命中时记一条（separateHead），面尾松手时再记一条，
-    /// 一根长条产出两条判定记录（与 osu!lazer score v2 一致）。
+    /// 一根长条产出两条判定记录（头尾分开机制的计数方式）。
     /// </summary>
     private void AddJudgement(int judge, RuntimeNote? source, bool separateHead = false)
     {
@@ -2413,7 +2399,6 @@ public sealed partial class PlayScreen : Screen
         else if (comboDelta > 0) _combo++;
         // comboDelta == 0：连击保持不变（面身不计连击）
 
-        _score += (int)Math.Round(window.Weight * _judgeSet.MaxScorePerNote);
         _accuracySum += window.Weight;
         _accuracyCount++;
 
@@ -2534,12 +2519,6 @@ public sealed partial class PlayScreen : Screen
     private void UpdateHud()
     {
         // 只在数值真的变化时才写 Label，避免每帧触发文本重排与主题查找
-        if (_shownScore != _score)
-        {
-            _shownScore = _score;
-            _scoreLabel.Text = _score.ToString("0000000");
-        }
-
         if (_shownCombo != _combo)
         {
             _shownCombo = _combo;
@@ -3216,32 +3195,33 @@ public sealed partial class PlayScreen : Screen
             Math.Abs(permille - 1000) > 1 ? Ui.Pink : Ui.AccentDim);
     }
 
-    /// <summary>刷新 Pacemaker 差值（只在数值变化时写 Label）。</summary>
+    /// <summary>刷新 Pacemaker 差值（当前准确率与最佳成绩的差，只在数值变化时写 Label）。</summary>
     private void UpdatePacemaker()
     {
         if (_paceLabel == null || _paceBest == null) return;
 
-        double ratio = _totalNotesForPace <= 0 ? 0 : Math.Clamp(_accuracyCount / (double)_totalNotesForPace, 0, 1);
-        int pace = (int)Math.Round(_score - _paceBest.Score * ratio);
+        if (_accuracyCount == 0)
+        {
+            if (_shownPace != int.MinValue)
+            {
+                _shownPace = int.MinValue;
+                _paceLabel.Text = "";
+            }
+            return;
+        }
+
+        double acc = _accuracySum / _accuracyCount;
+        int pace = (int)Math.Round((acc - _paceBest.Accuracy) * 10000); // 0.01% 步进
         if (pace == _shownPace) return;
         _shownPace = pace;
 
-        _paceLabel.Text = pace >= 0 ? $"+{pace}" : pace.ToString();
+        double pct = pace / 100.0;
+        _paceLabel.Text = $"{pct:+0.00;-0.00;0.00}%";
         _paceLabel.AddThemeColorOverride("font_color", pace >= 0 ? Ui.Accent : Ui.Danger);
     }
 
-    /// <summary>参与判定的音符总数（长条按 1 个算）。</summary>
-    private int _totalNotesForPace
-    {
-        get
-        {
-            if (_notes.Length == 0) return 0;
-            return _notes.Length;
-        }
-    }
-
     /// <summary>
-    /// 「准备…」/「GO!」提示的位置：放在判定线上方一点，不跟 ComboPosition / ScorePosition 打架。
+    /// 「准备…」/「GO!」提示的位置：放在判定线上方一点，不跟 ComboPosition / AccPosition 打架。
     /// </summary>
     private void RepositionReadyLabel()
     {
@@ -3302,7 +3282,6 @@ public sealed partial class PlayScreen : Screen
         _comboLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
     }
 
-    private int _shownScore = -1;
     private int _shownCombo = -1;
     private bool _comboAccent;
     private int _shownAccuracy = -1;
@@ -3525,7 +3504,6 @@ public sealed partial class PlayScreen : Screen
     {
         Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
         Array.Clear(_hitHistogram, 0, _hitHistogram.Length);
-        _score = 0;
         _combo = 0;
         _maxCombo = 0;
         _accuracySum = 0;
@@ -3576,7 +3554,6 @@ public sealed partial class PlayScreen : Screen
         }
 
         double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
-        int finalScore = _score;
         int finalCombo = _maxCombo;
         int[] finalCounts = (int[])_judgeCounts.Clone();
 
@@ -3587,7 +3564,6 @@ public sealed partial class PlayScreen : Screen
             var rr = ScoreRecalc.Aggregate(_verdicts, _judgeSet, sameSet: true);
             if (rr.Valid)
             {
-                finalScore = rr.Score;
                 acc = rr.Accuracy;
                 finalCombo = rr.MaxCombo;
                 finalCounts = rr.Counts;
@@ -3604,7 +3580,6 @@ public sealed partial class PlayScreen : Screen
         var record = new ScoreRecord
         {
             At = DateTime.UtcNow.ToString("O"),
-            Score = finalScore,
             Accuracy = acc,
             Rating = resultRating,
             MaxCombo = finalCombo,

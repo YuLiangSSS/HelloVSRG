@@ -74,18 +74,6 @@ public sealed class JudgeWindow
 }
 
 /// <summary>
-/// 分数算法。绑定在判定集上（每个判定集各自决定用哪种算法），而不是全局。
-/// </summary>
-public enum ScoreModeKind
-{
-    /// <summary>osu!lazer 的 mania 百万分算法（最常用）。</summary>
-    OsuLazer = 0,
-
-    /// <summary>自研的「精确分」算法（更看重准确率）。</summary>
-    Custom = 1,
-}
-
-/// <summary>
 /// 一整套判定规则。档位数量完全由数组长度决定，不设固定上限，
 /// 因此可以做出 osu!mania 的 6 档、Quaver 的 6 档、DJMAX 的多档等任意体系。
 /// </summary>
@@ -104,12 +92,6 @@ public sealed class JudgeSet
 
     /// <summary>来源谱面 OD（若是从谱面派生出来的）。</summary>
     public double SourceOd = -1;
-
-    /// <summary>命中时给的分（按权重换算到 0~1，再乘满分）。</summary>
-    public double MaxScorePerNote = 300;
-
-    /// <summary>该判定集使用的分数算法（绑定在判定集上）。</summary>
-    public ScoreModeKind ScoreMode = ScoreModeKind.OsuLazer;
 
     /// <summary>长条判定机制与参数（V1 头尾结合 / V2 头尾分开）。</summary>
     public HoldMechanics HoldMechanics = new();
@@ -288,8 +270,6 @@ public sealed class JudgeSet
             Name = Name,
             IsBuiltin = IsBuiltin,
             SourceOd = SourceOd,
-            MaxScorePerNote = MaxScorePerNote,
-            ScoreMode = ScoreMode,
             BpmLinked = BpmLinked,
             MinBpm = MinBpm,
             MaxBpm = MaxBpm,

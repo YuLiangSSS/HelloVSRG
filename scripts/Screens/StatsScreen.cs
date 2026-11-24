@@ -37,7 +37,7 @@ public sealed partial class StatsScreen : Screen
 
         int playedCharts = 0;
         int totalPlays = 0;
-        int totalScore = 0;
+        int fullCombos = 0;
         double bestAcc = 0;
 
         var recent = new List<(DateTime at, ChartInfo chart, SongSet song, ScoreRecord rec)>();
@@ -57,8 +57,10 @@ public sealed partial class StatsScreen : Screen
                 if (best != null)
                 {
                     best = ScoreRecalc.ConvertToGlobal(best); // 按全局判定换算
-                    totalScore += best.Score;
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
+
+                    // 全连：最佳成绩里没有 Miss（最后一档计数为 0）
+                    if (best.JudgeCounts is { Length: > 0 } && best.JudgeCounts[^1] == 0) fullCombos++;
 
                     // 表现值 = 谱面 osu 星级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
                     double level = ChartDifficulty.For(chart, new GameMods()).Osu;
@@ -90,7 +92,7 @@ public sealed partial class StatsScreen : Screen
         cards.AddChild(StatCard(Ui.T("stats.charts"), $"{playedCharts} / {totalCharts}", Ui.Accent));
         cards.AddChild(StatCard(Ui.T("stats.plays"), totalPlays.ToString(), Ui.Pink));
         cards.AddChild(StatCard(Ui.T("stats.bestAcc"), $"{bestAcc * 100:0.00}%", Ui.Text));
-        cards.AddChild(StatCard(Ui.T("stats.totalScore"), $"{totalScore:0000000}", Ui.Accent));
+        cards.AddChild(StatCard(Ui.T("stats.fc"), fullCombos.ToString(), Ui.Accent));
 
         // ---- 最佳表现 ----
         var topCard = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.25f }, 18, 12);
@@ -224,14 +226,12 @@ public sealed partial class StatsScreen : Screen
                 IgnoreMouseDeep(diffChip);
                 row.AddChild(diffChip);
 
-                var score = Ui.MakeLabel(Settings.ShowScore
-                    ? $"{rec.Score:0000000}"
-                    : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"), 16, Ui.Accent);
-                score.CustomMinimumSize = new Vector2(110, 0);
-                score.HorizontalAlignment = HorizontalAlignment.Right;
-                score.VerticalAlignment = VerticalAlignment.Center;
-                score.MouseFilter = Control.MouseFilterEnum.Ignore;
-                row.AddChild(score);
+                var rating = Ui.MakeLabel(rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—", 16, Ui.Accent);
+                rating.CustomMinimumSize = new Vector2(110, 0);
+                rating.HorizontalAlignment = HorizontalAlignment.Right;
+                rating.VerticalAlignment = VerticalAlignment.Center;
+                rating.MouseFilter = Control.MouseFilterEnum.Ignore;
+                row.AddChild(rating);
 
                 var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, TextDim);
                 acc.CustomMinimumSize = new Vector2(80, 0);

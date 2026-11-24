@@ -371,7 +371,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.playEndLabel"] = new[] { "playback", "loop", "shuffle", "播放" },
         ["settings.analysisSection"] = new[] { "analysis", "radar", "skill", "分析", "雷达", "技巧" },
         ["settings.showAnalysis"] = new[] { "analysis", "radar", "analyze", "分析", "雷达" },
-        ["settings.showPp"] = new[] { "pp", "performance", "points", "⚡", "表现分", "分数" },
+        ["settings.showPp"] = new[] { "pp", "performance", "⚡", "表现分" },
         ["settings.radarMax"] = new[] { "analysis", "radar", "scale", "max", "分析", "雷达", "上限" },
     };
 
@@ -791,34 +791,6 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(judgeSyncNote);
 
         box.AddChild(Ui.Spacer(6));
-
-        // 分数显示开关
-        var scoreBox = new CheckBox
-        {
-            Text = Ui.T("settings.showScore"),
-            ButtonPressed = Settings.ShowScore,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        scoreBox.Toggled += on => Settings.SetShowScore(on);
-        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.showScoreLabel"), scoreBox));
-
-        var scoreNote = Ui.MakeLabel(Ui.T("settings.showScoreNote"), 15, TextDim);
-        scoreNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(scoreNote);
-
-        // 连击是否影响分数
-        var comboSB = new CheckBox
-        {
-            Text = Ui.T("settings.comboAffectsScore"),
-            ButtonPressed = Settings.ComboAffectsScore,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        comboSB.Toggled += on => Settings.SetComboAffectsScore(on);
-        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.comboAffectsScoreLabel"), comboSB));
-
-        var comboNote = Ui.MakeLabel(Ui.T("settings.comboAffectsScoreNote"), 15, TextDim);
-        comboNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(comboNote);
 
         // Rating 难度来源
         var ratingOpt = Ui.MakeOption();

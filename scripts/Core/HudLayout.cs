@@ -18,7 +18,6 @@ public static class HudLayout
         ErrorBar,
         JudgeText,
         Combo,
-        Score,
         Accuracy,
         ProgressBar,
         FastSlow,
@@ -33,7 +32,6 @@ public static class HudLayout
         Element.ErrorBar,
         Element.JudgeText,
         Element.Combo,
-        Element.Score,
         Element.Accuracy,
         Element.ProgressBar,
         Element.FastSlow,
@@ -84,12 +82,6 @@ public static class HudLayout
                 float fontSize = cfg.ComboSize * scale;
                 float width = 400 * scaleX;
                 return new Rect2(trackCenterX - width * 0.5f, cfg.ComboY * scale - fontSize * 0.5f, width, fontSize);
-            }
-
-            case Element.Score:
-            {
-                float top = cfg.ScorePos * scale;
-                return new Rect2(40 * scaleX, top, 260 * scaleX, 40 * scale);
             }
 
             case Element.Accuracy:

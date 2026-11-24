@@ -217,8 +217,6 @@ public static class JudgeSets
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
-        public double MaxScorePerNote { get; set; } = 300;
-        public int ScoreMode { get; set; }
 
         // ---- BPM 关联判定 ----
         public bool BpmLinked { get; set; }
@@ -281,8 +279,6 @@ public static class JudgeSets
                     Id = sm.Id,
                     Name = sm.Name,
                     IsBuiltin = false,
-                    MaxScorePerNote = sm.MaxScorePerNote,
-                    ScoreMode = sm.ScoreMode is 0 or 1 ? (ScoreModeKind)sm.ScoreMode : ScoreModeKind.OsuLazer,
                     BpmLinked = sm.BpmLinked,
                     MinBpm = Math.Clamp(sm.MinBpm <= 0 ? 60 : sm.MinBpm, 1, 100000),
                     MaxBpm = Math.Clamp(sm.MaxBpm <= 0 ? 600 : sm.MaxBpm, 1, 100000),
@@ -352,8 +348,6 @@ public static class JudgeSets
                 {
                     Id = set.Id,
                     Name = set.Name,
-                    MaxScorePerNote = set.MaxScorePerNote,
-                    ScoreMode = (int)set.ScoreMode,
                     BpmLinked = set.BpmLinked,
                     MinBpm = set.MinBpm,
                     MaxBpm = set.MaxBpm,

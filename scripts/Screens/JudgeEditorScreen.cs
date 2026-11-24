@@ -294,32 +294,6 @@ public sealed partial class JudgeEditorScreen : Screen
 
         _detail.AddChild(Ui.Spacer(4));
 
-        // 分数算法（绑定在判定集上）
-        var scoreRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        scoreRow.AddThemeConstantOverride("separation", 12);
-        _detail.AddChild(scoreRow);
-
-        var scoreLabel = Ui.MakeLabel(Ui.T("judge.scoreMode"), 16, Ui.Text);
-        scoreLabel.CustomMinimumSize = new Vector2(120, 0);
-        scoreLabel.VerticalAlignment = VerticalAlignment.Center;
-        scoreRow.AddChild(scoreLabel);
-
-        var scoreOpt = Ui.MakeOption(15);
-        scoreOpt.CustomMinimumSize = new Vector2(320, 36);
-        scoreOpt.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        Ui.FillOption(scoreOpt, Ui.T("judge.scoreOsu"), Ui.T("judge.scoreCustom"));
-        scoreOpt.Selected = (int)_editing.ScoreMode;
-        scoreOpt.Disabled = _editing.IsBuiltin;
-        scoreOpt.ItemSelected += index =>
-        {
-            _editing.ScoreMode = (ScoreModeKind)Math.Clamp((int)index, 0, 1);
-            SaveEdits();
-        };
-        scoreRow.AddChild(scoreOpt);
-        scoreRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-
-        _detail.AddChild(Ui.Spacer(6));
-
         // 判定类型（创建时确定，绝对 / BPM 关联不可混用）
         _detail.AddChild(Ui.MakeLabel(
             _editing.BpmLinked ? Ui.T("judge.typeBpmDesc") : Ui.T("judge.typeAbsoluteDesc"),

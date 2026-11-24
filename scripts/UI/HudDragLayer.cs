@@ -307,12 +307,6 @@ public sealed partial class HudDragLayer : Control
                 break;
             }
 
-            case HudLayout.Element.Score:
-            {
-                cfg.ScorePos = Math.Max(0, start.ScorePos + (float)(delta.Y / scale));
-                break;
-            }
-
             case HudLayout.Element.Accuracy:
             {
                 cfg.AccRight = Math.Max(0, start.AccRight - (float)(delta.X / scale));
@@ -445,8 +439,6 @@ public sealed partial class HudDragLayer : Control
             case HudLayout.Element.JudgeText:
                 // 这两个以轨道中心为锚，水平吸附只记录参考线
                 break;
-            case HudLayout.Element.Score:
-                break;
             case HudLayout.Element.Accuracy:
                 cfg.AccRight -= deltaX / scaleX;
                 break;
@@ -478,7 +470,6 @@ public sealed partial class HudDragLayer : Control
             case HudLayout.Element.Combo:
                 cfg.ComboY += deltaY / scale;
                 break;
-            case HudLayout.Element.Score:
             case HudLayout.Element.Accuracy:
                 cfg.ScorePos += deltaY / scale;
                 break;

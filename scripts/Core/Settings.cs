@@ -264,20 +264,12 @@ public static class Settings
     private static double _analysisRadarMax = 10.0;
     private static bool _showPp = true;
 
-    /// <summary>是否显示「分数」（硬核玩家可以完全关掉，用 Rating 替代比较）。</summary>
-    private static bool _showScore = true;
-
-    /// <summary>连击（combo）是否影响分数计算。</summary>
-    private static bool _comboAffectsScore = true;
-
     /// <summary>成绩 Rating 使用的难度来源（太阳 Sunny / 月亮 osu / 两者）。</summary>
     private static RatingDifficultySource _ratingDifficulty = RatingDifficultySource.Sun;
 
     public static bool ShowAnalysis => _showAnalysis;
     public static double AnalysisRadarMax => _analysisRadarMax;
     public static bool ShowPp => _showPp;
-    public static bool ShowScore => _showScore;
-    public static bool ComboAffectsScore => _comboAffectsScore;
     public static RatingDifficultySource RatingDifficulty => _ratingDifficulty;
 
     /// <summary>Rating 难度来源：太阳 = Sunny Star，月亮 = osu!mania Star，两者 = 取平均。</summary>
@@ -301,20 +293,6 @@ public static class Settings
     public static void SetShowPp(bool on)
     {
         _showPp = on;
-        MarkModified();
-        Save();
-    }
-
-    public static void SetShowScore(bool on)
-    {
-        _showScore = on;
-        MarkModified();
-        Save();
-    }
-
-    public static void SetComboAffectsScore(bool on)
-    {
-        _comboAffectsScore = on;
         MarkModified();
         Save();
     }
@@ -900,8 +878,6 @@ public static class Settings
         for (int k = 4; k <= 10; k++)
             _danTable[k] = ClampTable((int)config.GetValue(Section, "dan_table_" + k, _danTable[k]));
         _danLnThreshold = Math.Clamp((double)config.GetValue(Section, "dan_ln_threshold", 30.0), 0, 100);
-        _showScore = (bool)config.GetValue(Section, "show_score", true);
-        _comboAffectsScore = (bool)config.GetValue(Section, "combo_affects_score", true);
         int ratingDiff = (int)config.GetValue(Section, "rating_difficulty", (int)RatingDifficultySource.Sun);
         _ratingDifficulty = ratingDiff is >= 0 and <= 2 ? (RatingDifficultySource)ratingDiff : RatingDifficultySource.Sun;
 
@@ -1035,8 +1011,6 @@ public static class Settings
         _vizShowDan = true;
         ResetDanTableDefaults();
         _danLnThreshold = 30.0;
-        _showScore = true;
-        _comboAffectsScore = true;
         _ratingDifficulty = RatingDifficultySource.Sun;
         _slant = 0f;
         _kpsMode = KpsDisplayMode.Total;
@@ -1115,8 +1089,6 @@ public static class Settings
         for (int k = 4; k <= 10; k++)
             config.SetValue(Section, "dan_table_" + k, DanTableFor(k));
         config.SetValue(Section, "dan_ln_threshold", _danLnThreshold);
-        config.SetValue(Section, "show_score", _showScore);
-        config.SetValue(Section, "combo_affects_score", _comboAffectsScore);
         config.SetValue(Section, "rating_difficulty", (int)_ratingDifficulty);
         config.SetValue(Section, "slant", (double)_slant);
         config.SetValue(Section, "kps_mode", (int)_kpsMode);

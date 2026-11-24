@@ -60,9 +60,6 @@ public sealed class Autoplay
     /// <summary>连击数。</summary>
     public int Combo;
 
-    /// <summary>分数。</summary>
-    public int Score;
-
     /// <summary>准确率（0~1）。</summary>
     public double Accuracy { get; private set; } = 1.0;
 
@@ -90,7 +87,7 @@ public sealed class Autoplay
 
     /// <summary>
     /// 跳转到指定时间（毫秒）。从零开始按顺序重放 [0, Time] 区间的判定，
-    /// 保证跳转后的分数/连击/准确率/各档计数与「从头一路播过来」完全一致，
+    /// 保证跳转后的连击/准确率/各档计数与「从头一路播过来」完全一致，
     /// 回滚时长条也不会被误判为断开——处于中间的长条会被重建为「正在按住」。
     /// </summary>
     public void Seek(double timeMs)
@@ -103,7 +100,6 @@ public sealed class Autoplay
         LastJudge = -1;
         Combo = 0;
         _maxCombo = 0;
-        Score = 0;
         Accuracy = 1.0;
         _accSum = 0;
         _accCount = 0;
@@ -226,6 +222,5 @@ public sealed class Autoplay
         if (_judgeSet.BreaksCombo(judge)) Combo = 0;
         else Combo++;
         _maxCombo = Math.Max(_maxCombo, Combo);
-        Score += (int)Math.Round(w.Weight * _judgeSet.MaxScorePerNote);
     }
 }

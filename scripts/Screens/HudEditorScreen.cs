@@ -61,7 +61,6 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.ErrorBar,
         HudLayout.Element.JudgeText,
         HudLayout.Element.Combo,
-        HudLayout.Element.Score,
         HudLayout.Element.Accuracy,
         HudLayout.Element.ProgressBar,
         HudLayout.Element.FastSlow,
@@ -196,7 +195,6 @@ public sealed partial class HudEditorScreen : Screen
         HudLayout.Element.ErrorBar => Ui.T("hud.elErrorBar"),
         HudLayout.Element.JudgeText => Ui.T("hud.elJudge"),
         HudLayout.Element.Combo => Ui.T("hud.elCombo"),
-        HudLayout.Element.Score => Ui.T("hud.elScore"),
         HudLayout.Element.Accuracy => Ui.T("hud.elAccuracy"),
         HudLayout.Element.ProgressBar => Ui.T("hud.elProgress"),
         HudLayout.Element.FastSlow => Ui.T("hud.elFastSlow"),
@@ -299,16 +297,11 @@ public sealed partial class HudEditorScreen : Screen
                     _config.ComboSize, v => { _config.ComboSize = (int)v; Apply(); }));
                 break;
 
-            case HudLayout.Element.Score:
-                _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowScore,
-                    v => { _config.ShowScore = v; Apply(); }));
-                _propBox.AddChild(SliderRow(Ui.T("hud.top"), 0, 200,
-                    _config.ScorePos, v => { _config.ScorePos = (float)v; Apply(); }));
-                break;
-
             case HudLayout.Element.Accuracy:
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowAccuracy,
                     v => { _config.ShowAccuracy = v; Apply(); }));
+                _propBox.AddChild(SliderRow(Ui.T("hud.top"), 0, 200,
+                    _config.ScorePos, v => { _config.ScorePos = (float)v; Apply(); }));
                 _propBox.AddChild(SliderRow(Ui.T("hud.right"), 0, 300,
                     _config.AccRight, v => { _config.AccRight = (float)v; Apply(); }));
                 break;

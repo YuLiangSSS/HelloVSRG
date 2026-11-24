@@ -25,7 +25,6 @@ public sealed class HudConfig
     public bool ShowErrorBar { get; set; } = true;
     public bool ShowJudgeText { get; set; } = true;
     public bool ShowCombo { get; set; } = true;
-    public bool ShowScore { get; set; } = true;
     public bool ShowAccuracy { get; set; } = true;
     public bool ShowReady { get; set; } = true;
 
@@ -161,8 +160,9 @@ public sealed class HudConfig
 
     public int ComboSize { get; set; } = 60;
 
-    // ---------- 分数 / 准确率 ----------
+    // ---------- 准确率 ----------
 
+    /// <summary>准确率 HUD 的纵向位置（基准 900 高）。沿用旧字段名 ScorePos，保持旧 hud.json 兼容。</summary>
     public float ScorePos { get; set; } = 24;
 
     public float AccRight { get; set; } = 40;

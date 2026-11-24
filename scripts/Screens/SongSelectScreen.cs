@@ -320,11 +320,9 @@ public sealed partial class SongSelectScreen : Screen
         }
     }
 
-    /// <summary>最佳成绩后缀：显示分数（或隐藏分数时显示 Rating）。</summary>
+    /// <summary>最佳成绩后缀：显示 Rating 与准确率。</summary>
     private static string ScoreSuffix(ScoreRecord rec)
     {
-        if (Settings.ShowScore)
-            return $"★ {rec.Score:0000000}  {rec.Accuracy * 100:0.00}%";
         if (rec.Rating > 0)
             return $"R {rec.Rating:0.0}  {rec.Accuracy * 100:0.00}%";
         return $"{rec.Accuracy * 100:0.00}%";
@@ -3049,12 +3047,10 @@ public sealed partial class SongSelectScreen : Screen
 
             top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
-            var score = Ui.MakeLabel(
-                Settings.ShowScore ? $"{rec.Score:0000000}" : (rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—"),
-                15, Ui.Accent);
-            score.VerticalAlignment = VerticalAlignment.Center;
-            score.MouseFilter = MouseFilterEnum.Ignore;
-            top.AddChild(score);
+            var rating = Ui.MakeLabel(rec.Rating > 0 ? $"R {rec.Rating:0.0}" : "—", 15, Ui.Accent);
+            rating.VerticalAlignment = VerticalAlignment.Center;
+            rating.MouseFilter = MouseFilterEnum.Ignore;
+            top.AddChild(rating);
 
             var bottom = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             bottom.AddThemeConstantOverride("separation", 10);
