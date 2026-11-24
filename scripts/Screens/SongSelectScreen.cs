@@ -617,14 +617,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.ItemSelected += idx =>
         {
             _lastSelectedChartIndex = (int)idx;
-            RefreshStartButton();
-            RefreshChartPanel();
-            RefreshBestScore();
-            RefreshChartStats();
-            RefreshViz();
-            RebuildHistoryRows();
-            // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
-            if (!_updatingChartList) StartPreview();
+            OnChartSelectionChanged();
         };
         _chartList.ItemActivated += _ => StartSelected();
         _chartList.ItemClicked += OnChartItemRightClicked;
@@ -3133,6 +3126,24 @@ public sealed partial class SongSelectScreen : Screen
         return selected.Length > 0 ? selected[0] : 0;
     }
 
+    /// <summary>
+    /// 选中难度变化后的统一刷新：星数胶囊 / 最佳成绩 / 米面统计 / 概览图 /
+    /// 判定面板 / 历史成绩全部跟着换。程序化 Select（键盘切难度）不触发
+    /// ItemSelected 信号，所以鼠标点击与键盘切换两处都必须走这里。
+    /// </summary>
+    private void OnChartSelectionChanged(bool syncPreview = true)
+    {
+        RefreshStartButton();
+        RefreshChartPanel();
+        RefreshBestScore();
+        RefreshChartStats();
+        RefreshRatingLabel();
+        RefreshViz();
+        RebuildHistoryRows();
+        // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
+        if (syncPreview && !_updatingChartList) StartPreview();
+    }
+
     /// <summary>刷新谱面概览：KPS 密度折线与米/面比例。</summary>
     private void RefreshViz()
     {
@@ -3676,11 +3687,9 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_chartList.ItemCount == 0) return;
         int index = Mathf.Clamp(SelectedChartIndex() + delta, 0, _chartList.ItemCount - 1);
+        if (index == SelectedChartIndex()) return;
         _chartList.Select(index);
         _chartList.EnsureCurrentIsVisible();
-        RefreshStartButton();
-        RefreshChartPanel();
-        RefreshBestScore();
-        RefreshChartStats();
+        OnChartSelectionChanged();
     }
 }
