@@ -482,13 +482,18 @@ public sealed partial class ResultScreen : Screen
             num.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(num);
 
-            // 判定数量右侧：判定区间 + acc 权重占比，如「-25~+25ms  1.00」；
-            // 最差档（Miss）没有有意义的窗口，区间显示「—」
-            string range = w.IsWorst ? "—" : $"{w.Early:+0;-0;0}~{w.Late:+0;-0;0}ms";
-            var winLabel = Ui.MakeLabel($"{range}  {w.Weight:0.00}", 12, TextDim);
-            winLabel.CustomMinimumSize = new Vector2(150, 0);
-            winLabel.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(winLabel);
+            // 判定数量右侧：判定区间与 acc 权重占比拆成两列，分别纵向对齐（Miss 也显示自己的窗口）
+            var range = Ui.MakeLabel($"{w.Early:+0;-0;0}~{w.Late:+0;-0;0}ms", 12, TextDim);
+            range.CustomMinimumSize = new Vector2(118, 0);
+            range.VerticalAlignment = VerticalAlignment.Center;
+            range.HorizontalAlignment = HorizontalAlignment.Right;
+            row.AddChild(range);
+
+            var weight = Ui.MakeLabel($"{w.Weight:0.00}", 12, TextDim);
+            weight.CustomMinimumSize = new Vector2(44, 0);
+            weight.VerticalAlignment = VerticalAlignment.Center;
+            weight.HorizontalAlignment = HorizontalAlignment.Right;
+            row.AddChild(weight);
 
             _judgeBarsHost.AddChild(row);
         }
