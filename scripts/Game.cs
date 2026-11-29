@@ -102,7 +102,12 @@ public sealed partial class Game : Control
         CallDeferred(nameof(InitializeWindowFocus));
         // 启动播放：随机播放，或继续上次的歌（从预览点开始）
         CallDeferred(nameof(StartLaunchMusic));
+        // 自动接上上次没算完的难度库（即使上次点了停止/直接关游戏）
+        CallDeferred(nameof(StartDifficultyResume));
     }
+
+    private void StartDifficultyResume()
+        => DifficultyPrefillService.ScheduleStartupResume();
 
     /// <summary>
     /// 启动后主动把游戏窗口拉到前台并同步真实的焦点状态。
@@ -325,9 +330,9 @@ public sealed partial class Game : Control
     /// <summary>打开 F1 快捷键速查浮层。</summary>
     public void ShowHelp() => _helpOverlay?.Open();
 
-    /// <summary>开始一条带进度条的常驻通知，返回句柄。</summary>
-    public int BeginProgress(string message, string kind = "info")
-        => _notifications?.BeginProgress(message, kind) ?? 0;
+    /// <summary>开始一条带进度条的常驻通知，返回句柄。onCancel 非空时显示「停止」按钮。</summary>
+    public int BeginProgress(string message, string kind = "info", Action? onCancel = null)
+        => _notifications?.BeginProgress(message, kind, onCancel) ?? 0;
 
     /// <summary>更新进度通知。比例 &lt; 0 表示不确定进度。</summary>
     public void UpdateProgress(int id, float ratio, string? detail = null, string? message = null)

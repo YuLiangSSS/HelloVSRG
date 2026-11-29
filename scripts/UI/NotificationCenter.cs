@@ -63,6 +63,9 @@ public sealed partial class NotificationCenter : Control
         public Label? DetailLabel;
         public ProgressTrack? Bar;
         public Button? HistoryClose;
+        public Button? HistoryCancel;
+        public Action? CancelAction;
+        public bool CancelRequested;
         public bool Persistent;
 
         // 右上角临时弹出卡片（与历史覆盖层里的 Panel 分开）
@@ -72,6 +75,7 @@ public sealed partial class NotificationCenter : Control
         public Label? ToastDetail;
         public ProgressTrack? ToastBar;
         public Button? ToastClose;
+        public Button? ToastCancel;
         public double ToastElapsed;
         public double ToastLife = LifeSeconds;
         public bool ToastRemoving;
@@ -248,11 +252,11 @@ public sealed partial class NotificationCenter : Control
         Changed?.Invoke();
     }
 
-    /// <summary>开始一条带进度条的通知，返回句柄。</summary>
-    public int BeginProgress(string message, string kind = "info")
+    /// <summary>开始一条带进度条的通知，返回句柄。onCancel 非空时显示「停止」按钮。</summary>
+    public int BeginProgress(string message, string kind = "info", Action? onCancel = null)
     {
         int id = _nextProgressId++;
-        var entry = CreateEntry(id, message, kind, withBar: true);
+        var entry = CreateEntry(id, message, kind, withBar: true, cancelAction: onCancel);
         entry.Persistent = true;
         entry.ToastLife = double.MaxValue;
         entry.ToastRemoving = false;
@@ -317,10 +321,15 @@ public sealed partial class NotificationCenter : Control
         entry.ToastLife = life;
         entry.ToastElapsed = 0;
         entry.ToastRemoving = false;
+        entry.CancelAction = null;
         entry.Label.Text = message;
         if (entry.Percent != null) entry.Percent.Visible = false;
         if (entry.DetailLabel != null) entry.DetailLabel.Visible = false;
         if (entry.Bar != null) entry.Bar.Visible = false;
+        if (entry.HistoryCancel != null && GodotObject.IsInstanceValid(entry.HistoryCancel))
+            entry.HistoryCancel.Visible = false;
+        if (entry.ToastCancel != null && GodotObject.IsInstanceValid(entry.ToastCancel))
+            entry.ToastCancel.Visible = false;
         entry.Panel.AddThemeStyleboxOverride("panel",
             Ui.Style(0, new Color(0.05f, 0.07f, 0.1f, 0.96f), AccentOf(kind), 2, 10, 20, 14));
 
@@ -339,7 +348,7 @@ public sealed partial class NotificationCenter : Control
         Changed?.Invoke();
     }
 
-    private Entry CreateEntry(int id, string message, string kind, bool withBar)
+    private Entry CreateEntry(int id, string message, string kind, bool withBar, Action? cancelAction = null)
     {
         var accent = AccentOf(kind);
         var panel = new PanelContainer
@@ -360,8 +369,10 @@ public sealed partial class NotificationCenter : Control
 
         var label = Ui.MakeLabel(message, 17, Colors.White);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        // 带进度条时右侧还要放百分比和关闭按钮，正文宽度相应收窄。
-        label.CustomMinimumSize = new Vector2(withBar ? ContentWidth - 110 : ContentWidth, 0);
+        // 带进度条时右侧还要放百分比、停止和关闭按钮，正文宽度相应收窄。
+        float labelMin = ContentWidth;
+        if (withBar) labelMin = cancelAction != null ? ContentWidth - 160 : ContentWidth - 110;
+        label.CustomMinimumSize = new Vector2(labelMin, 0);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         header.AddChild(label);
@@ -374,6 +385,7 @@ public sealed partial class NotificationCenter : Control
             Label = label,
             Panel = panel,
             Persistent = withBar,
+            CancelAction = cancelAction,
         };
 
         if (withBar)
@@ -394,6 +406,13 @@ public sealed partial class NotificationCenter : Control
             detail.CustomMinimumSize = new Vector2(ContentWidth, 0);
             box.AddChild(detail);
             entry.DetailLabel = detail;
+        }
+
+        if (cancelAction != null)
+        {
+            var stop = MakeStopButton(() => RequestCancel(entry));
+            header.AddChild(stop);
+            entry.HistoryCancel = stop;
         }
 
         var historyClose = MakeCloseButton(() => RemoveHistoryEntry(entry));
@@ -446,7 +465,10 @@ public sealed partial class NotificationCenter : Control
 
         var label = Ui.MakeLabel(entry.Message, 15, Colors.White);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        label.CustomMinimumSize = new Vector2(ContentWidth - 60, 0);
+        float labelMin = entry.Persistent && entry.CancelAction != null
+            ? ContentWidth - 150
+            : ContentWidth - 60;
+        label.CustomMinimumSize = new Vector2(labelMin, 0);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(label);
         entry.ToastLabel = label;
@@ -470,6 +492,14 @@ public sealed partial class NotificationCenter : Control
             entry.ToastDetail = detail;
         }
 
+        if (entry.CancelAction != null)
+        {
+            var stop = MakeStopButton(() => RequestCancel(entry));
+            stop.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            header.AddChild(stop);
+            entry.ToastCancel = stop;
+        }
+
         var close = MakeCloseButton(() => DismissToast(entry));
         close.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         header.AddChild(close);
@@ -477,6 +507,44 @@ public sealed partial class NotificationCenter : Control
 
         _toastLayer.AddChild(panel);
         entry.ToastPanel = panel;
+    }
+
+    private static Button MakeStopButton(Action onPressed)
+    {
+        var button = new Button
+        {
+            Text = Ui.T("notify.stopCalc"),
+            Flat = true,
+            CustomMinimumSize = new Vector2(56, 24),
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
+        };
+        button.AddThemeFontSizeOverride("font_size", 12);
+        button.AddThemeColorOverride("font_color", new Color("ffb45c"));
+        button.AddThemeColorOverride("font_hover_color", new Color("ffd28a"));
+        button.Pressed += onPressed;
+        return button;
+    }
+
+    /// <summary>进度通知上的「停止」：只取消后台任务并保留断点，不删除历史。</summary>
+    private void RequestCancel(Entry entry)
+    {
+        if (entry.CancelRequested) return;
+        entry.CancelRequested = true;
+
+        if (entry.HistoryCancel != null && GodotObject.IsInstanceValid(entry.HistoryCancel))
+        {
+            entry.HistoryCancel.Text = Ui.T("notify.stopping");
+            entry.HistoryCancel.Disabled = true;
+        }
+        if (entry.ToastCancel != null && GodotObject.IsInstanceValid(entry.ToastCancel))
+        {
+            entry.ToastCancel.Text = Ui.T("notify.stopping");
+            entry.ToastCancel.Disabled = true;
+        }
+
+        var action = entry.CancelAction;
+        entry.CancelAction = null;
+        action?.Invoke();
     }
 
     /// <summary>用户点 X：只收起右上角临时卡片，历史里仍然保留。</summary>

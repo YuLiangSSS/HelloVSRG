@@ -899,6 +899,8 @@ public static class Loc
         ["notify.button"] = ("通知", "Notifications"),
         ["notify.historyTitle"] = ("通知历史", "Notification History"),
         ["notify.dismiss"] = ("关闭", "Dismiss"),
+        ["notify.stopCalc"] = ("停止计算", "Stop"),
+        ["notify.stopping"] = ("停止中…", "Stopping…"),
         ["notify.empty"] = ("暂无通知", "No notifications"),
         ["notify.tab"] = ("消息", "Messages"),
         ["notify.songImported"] = ("成功导入 {0} 首歌 / {1} 个难度", "Imported {0} songs / {1} charts"),
@@ -940,6 +942,8 @@ public static class Loc
             "Difficulty calculation finished: {0} charts, {1} failed"),
         ["notify.diffFailed"] = ("难度计算失败：{0}", "Difficulty calculation failed: {0}"),
         ["notify.diffFolderEmpty"] = ("「{0}」没有可计算的谱面", "\"{0}\" has no charts to calculate"),
+        ["notify.diffStopped"] = ("已停止，进度已保存；下次启动会继续计算",
+            "Stopped. Progress saved and will continue on next launch"),
 
         // 游玩
         ["play.ready"] = ("准备…", "Ready…"),

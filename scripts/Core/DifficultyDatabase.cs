@@ -292,15 +292,15 @@ public static class DifficultyDatabase
             return snapshot.TryGetValue(chartPath, out var row) ? row : null;
     }
 
-    public static void Put(string source, StoredChartStar row)
+    public static bool Put(string source, StoredChartStar row)
         => PutMany(source, new[] { row }, overwrite: true);
 
-    /// <summary>批量写入。SQLite 的事务把整批更新压成一次 fsync。</summary>
-    public static void PutMany(string source, IEnumerable<StoredChartStar> rows, bool overwrite = true)
+    /// <summary>批量写入。SQLite 的事务把整批更新压成一次 fsync。返回是否成功。</summary>
+    public static bool PutMany(string source, IEnumerable<StoredChartStar> rows, bool overwrite = true)
     {
-        if (string.IsNullOrWhiteSpace(source)) return;
+        if (string.IsNullOrWhiteSpace(source)) return false;
         var data = rows.ToList();
-        if (data.Count == 0) return;
+        if (data.Count == 0) return true;
 
         EnsureSchema(source);
         lock (GateFor(source))
@@ -372,7 +372,7 @@ public static class DifficultyDatabase
             catch (Exception e)
             {
                 GD.PushWarning($"难度数据库写入失败 {FileFor(source)}：{e.Message}");
-                return;
+                return false;
             }
 
             string key = NormalizeSource(source);
@@ -386,6 +386,7 @@ public static class DifficultyDatabase
                     snapshot[row.ChartPath] = row;
                 }
             }
+            return true;
         }
     }
 
@@ -419,35 +420,61 @@ public static class DifficultyDatabase
         }
     }
 
-    private static bool GetMeta(string source, string key, out string value)
+    /// <summary>读取 meta 表（断点续传、旧缓存迁移状态都放这里）。</summary>
+    public static bool TryGetMeta(string source, string key, out string value)
     {
         value = "";
-        try
+        if (string.IsNullOrWhiteSpace(source)) return false;
+        EnsureSchema(source);
+        lock (GateFor(source))
         {
-            using var conn = Open(source);
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT value FROM meta WHERE key=$k";
-            cmd.Parameters.AddWithValue("$k", key);
-            var result = cmd.ExecuteScalar();
-            if (result is not string text) return false;
-            value = text;
-            return true;
+            try
+            {
+                using var conn = Open(source);
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT value FROM meta WHERE key=$k";
+                cmd.Parameters.AddWithValue("$k", key);
+                var result = cmd.ExecuteScalar();
+                if (result is not string text) return false;
+                value = text;
+                return true;
+            }
+            catch { return false; }
         }
-        catch { return false; }
     }
 
-    private static void SetMeta(string source, string key, string value)
+    public static void SetMeta(string source, string key, string value)
+        => SetMetaMany(source, new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value });
+
+    /// <summary>一次事务写入多条 meta，用于断点状态（运行中 / 游标 / 时间）。</summary>
+    public static void SetMetaMany(string source, IReadOnlyDictionary<string, string> values)
     {
-        try
+        if (string.IsNullOrWhiteSpace(source) || values.Count == 0) return;
+        EnsureSchema(source);
+        lock (GateFor(source))
         {
-            using var conn = Open(source);
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "INSERT OR REPLACE INTO meta(key, value) VALUES($k, $v)";
-            cmd.Parameters.AddWithValue("$k", key);
-            cmd.Parameters.AddWithValue("$v", value);
-            cmd.ExecuteNonQuery();
+            try
+            {
+                using var conn = Open(source);
+                using var tx = conn.BeginTransaction();
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT OR REPLACE INTO meta(key, value) VALUES($k, $v)";
+                var key = cmd.Parameters.Add("$k", SqliteType.Text);
+                var val = cmd.Parameters.Add("$v", SqliteType.Text);
+                foreach (var pair in values)
+                {
+                    key.Value = pair.Key;
+                    val.Value = pair.Value;
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit();
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"难度数据库 meta 写入失败 {FileFor(source)}：{e.Message}");
+            }
         }
-        catch { }
     }
 
     private sealed class LegacyStar
@@ -479,7 +506,7 @@ public static class DifficultyDatabase
             foreach (string source in sourceFolders)
             {
                 EnsureSchema(source);
-                if (!GetMeta(source, "legacy_json_imported", out string done) || done != "1")
+                if (!TryGetMeta(source, "legacy_json_imported", out string done) || done != "1")
                 {
                     allMigrated = false;
                     break;
@@ -536,7 +563,7 @@ public static class DifficultyDatabase
             foreach (string source in sourceFolders)
             {
                 EnsureSchema(source);
-                if (GetMeta(source, "legacy_json_imported", out string done) && done == "1") continue;
+                if (TryGetMeta(source, "legacy_json_imported", out string done) && done == "1") continue;
                 if (bySource.TryGetValue(source, out var rows))
                 {
                     PutMany(source, rows, overwrite: false);
