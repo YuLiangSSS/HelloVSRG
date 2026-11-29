@@ -3,7 +3,8 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.Json;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
@@ -33,21 +34,29 @@ public sealed class ChartStar
 
     /// <summary>满准确率下的 osu!mania PP（预计算结果，避免列表反复计算）。</summary>
     public double FullPp;
+
+    public ChartStar Clone() => (ChartStar)MemberwiseClone();
 }
 
 /// <summary>
-/// 双难度算法（Sunny Star + osu!mania Star）的统一入口：按谱面 + 当前 Mod 计算，
-/// 结果带缓存（键含 mtime / 倍率 / 键数 / OD / 难度设置），供选歌列表与难度列表显示。
+/// 双难度算法（Sunny Star + osu!mania Star）的统一入口。
+///
+/// 持久化规则：
+/// - 无 Mod（Rate=1、无任何 Mod）的结果写入当前歌曲文件夹对应的 SQLite；
+/// - 带 Mod 的结果只放在内存缓存里，作为当前选中谱包的临时显示值，绝不写库。
 /// </summary>
 public static class ChartDifficulty
 {
     private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object Gate = new();
-    private static readonly object PersistentGate = new();
-    private static bool _persistentLoaded;
+    private static int _revision;
+    private static int _dataRevision;
 
-    /// <summary>缓存版本号：设置变化 / 主动失效时递增，UI 可据此刷新。</summary>
-    public static int Revision { get; private set; }
+    /// <summary>难度设置变化时递增；UI 据此重新触发计算。</summary>
+    public static int Revision => _revision;
+
+    /// <summary>SQLite/内存里的难度数据更新时递增；UI 据此刷新可见行。</summary>
+    public static int DataRevision => System.Threading.Volatile.Read(ref _dataRevision);
 
     /// <summary>排序/推荐用的当前 Mod 快照（SongSelect 在筛选前写入）。</summary>
     public static GameMods SortMods = new();
@@ -55,207 +64,179 @@ public static class ChartDifficulty
     /// <summary>游玩中把后台预计算降速，避免抢 CPU 影响判定。</summary>
     public static volatile bool BackgroundLowPriority;
 
-    /// <summary>调试用：当前缓存条目数。</summary>
+    /// <summary>调试用：当前内存缓存条目数。</summary>
     public static int CachedCount { get { lock (Gate) return Cache.Count; } }
-
-    /// <summary>全库预计算的断点（按当前 mods/设置 key 分开保存）。</summary>
-    public sealed class PrefillCheckpoint
-    {
-        public string Key { get; set; } = "";
-        public int OsuIndex { get; set; }
-        public int SunnyIndex { get; set; }
-    }
-
-    private static string PrefillProgressFile => Path.Combine(AppPaths.ChartCachePath, "chart_progress.json");
-
-    public static PrefillCheckpoint? LoadPrefillCheckpoint(string key)
-    {
-        try
-        {
-            string file = PrefillProgressFile;
-            if (!File.Exists(file)) return null;
-            var checkpoint = JsonSerializer.Deserialize<PrefillCheckpoint>(File.ReadAllText(file));
-            return checkpoint != null && string.Equals(checkpoint.Key, key, StringComparison.Ordinal)
-                ? checkpoint : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    public static void SavePrefillCheckpoint(string key, int osuIndex, int sunnyIndex)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppPaths.ChartCachePath);
-            File.WriteAllText(PrefillProgressFile, JsonSerializer.Serialize(new PrefillCheckpoint
-            {
-                Key = key,
-                OsuIndex = Math.Max(0, osuIndex),
-                SunnyIndex = Math.Max(0, sunnyIndex),
-            }));
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"预计算断点保存失败：{e.Message}");
-        }
-    }
-
-    public static void ClearPrefillCheckpoint()
-    {
-        try
-        {
-            string file = PrefillProgressFile;
-            if (File.Exists(file)) File.Delete(file);
-        }
-        catch { }
-    }
 
     private sealed class CacheEntry
     {
         public long Mtime;
+        public string Signature = "";
         public ChartStar Value = new();
     }
 
-    /// <summary>清空内存缓存（难度设置变化或重新扫描曲库时调用）。</summary>
+    /// <summary>当前难度设置摘要；设置一变，旧数据库行会自动视为过期。</summary>
+    public static string SettingsSignature =>
+        $"{Settings.DifficultyOdSource}|{Settings.DifficultyCustomOd:0.###}|" +
+        $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
+        $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
+
+    /// <summary>清空内存缓存（难度设置变化或重新扫描曲库时调用）。数据库保留，由后台增量刷新。</summary>
     public static void Invalidate()
     {
         lock (Gate) Cache.Clear();
-        Revision++;
+        _revision++;
+        _dataRevision++;
     }
 
-    private static string PersistentFile => Path.Combine(AppPaths.ChartCachePath, "chart_stars.json");
+    public static void MarkDataChanged() => System.Threading.Interlocked.Increment(ref _dataRevision);
 
-    /// <summary>载入上一次全库计算的难度/PP 结果。放在游戏目录 Cache/Charts 下。</summary>
+    /// <summary>兼容旧调用：真实数据按文件夹分库后，启动时无需一次性读取全局 JSON。</summary>
     public static void LoadPersistentCache()
     {
-        lock (PersistentGate)
-        {
-            if (_persistentLoaded) return;
-            _persistentLoaded = true;
+        // 数据库按需加载；旧 JSON 在 PreloadAsync 里迁移。
+    }
 
+    /// <summary>兼容旧调用：写入在每次后台计算时即时完成。</summary>
+    public static void SavePersistentCache()
+    {
+    }
+
+    /// <summary>某个歌曲文件夹对应的 SQLite 路径（设置/调试界面展示用）。</summary>
+    public static string DatabasePathFor(string sourceFolder) => DifficultyDatabase.FileFor(sourceFolder);
+
+    /// <summary>
+    /// 预加载曲库所涉及的所有 SQLite，并把旧版全局 JSON 缓存迁移过来。
+    /// 必须在后台线程运行，否则几万条记录会卡住界面。
+    /// </summary>
+    public static Task PreloadAsync(IReadOnlyList<SongSet> songs)
+    {
+        return Task.Run(() =>
+        {
             try
             {
-                string file = PersistentFile;
-                if (!File.Exists(file)) return;
+                var sources = songs
+                    .Select(s => s.SourceFolderPath)
+                    .Concat(songs.SelectMany(s => s.Charts).Select(DifficultyDatabase.ResolveSource))
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Select(DifficultyDatabase.NormalizeSource)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-                var model = JsonSerializer.Deserialize<Dictionary<string, PersistedStar>>(File.ReadAllText(file));
-                if (model == null) return;
-
-                lock (Gate)
-                {
-                    foreach (var pair in model)
-                        Cache[pair.Key] = new CacheEntry { Mtime = pair.Value.Mtime, Value = pair.Value.ToStar() };
-                }
+                DifficultyDatabase.MigrateLegacyJson(sources, SettingsSignature);
+                foreach (string source in sources) DifficultyDatabase.LoadSnapshot(source);
+                MarkDataChanged();
             }
             catch (Exception e)
             {
-                GD.PushWarning($"难度缓存读取失败：{e.Message}");
+                GD.PushWarning($"难度缓存预加载失败：{e.Message}");
             }
-        }
-    }
-
-    /// <summary>把当前难度/PP 缓存写入游戏目录。可由后台预计算完成后调用。</summary>
-    public static void SavePersistentCache()
-    {
-        try
-        {
-            LoadPersistentCache();
-
-            var model = new Dictionary<string, PersistedStar>(StringComparer.OrdinalIgnoreCase);
-            lock (Gate)
-            {
-                foreach (var pair in Cache)
-                    model[pair.Key] = PersistedStar.From(pair.Value);
-            }
-
-            Directory.CreateDirectory(AppPaths.ChartCachePath);
-            File.WriteAllText(PersistentFile, JsonSerializer.Serialize(model));
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"难度缓存保存失败：{e.Message}");
-        }
-    }
-
-    private sealed class PersistedStar
-    {
-        public long Mtime { get; set; }
-        public double Sunny { get; set; }
-        public double Osu { get; set; }
-        public bool HasSunny { get; set; }
-        public bool SunnyApplicable { get; set; }
-        public int Keys { get; set; }
-        public double Od { get; set; }
-        public int NoteCount { get; set; }
-        public double FullPp { get; set; }
-
-        public static PersistedStar From(CacheEntry entry)
-        {
-            var s = entry.Value;
-            return new PersistedStar
-            {
-                Mtime = entry.Mtime,
-                Sunny = s.Sunny,
-                Osu = s.Osu,
-                HasSunny = s.HasSunny,
-                SunnyApplicable = s.SunnyApplicable,
-                Keys = s.Keys,
-                Od = s.Od,
-                NoteCount = s.NoteCount,
-                FullPp = s.FullPp,
-            };
-        }
-
-        public ChartStar ToStar() => new()
-        {
-            Sunny = Sunny,
-            Osu = Osu,
-            HasSunny = HasSunny,
-            SunnyApplicable = SunnyApplicable,
-            Keys = Keys,
-            Od = Od,
-            NoteCount = NoteCount,
-            FullPp = FullPp,
-        };
+        });
     }
 
     /// <summary>计算（或取缓存）一首谱面的双星（osu + Sunny）。线程安全。</summary>
     public static ChartStar For(ChartInfo chart, GameMods mods)
     {
+        long mtime = GetMtime(chart);
+        string key = BuildKey(chart, mods);
+
+        ChartStar? needsSunny = null;
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
+                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
+            {
+                if (mods.IsVanilla && entry.Value.SunnyApplicable && !entry.Value.HasSunny)
+                    needsSunny = entry.Value.Clone();
+                else
+                    return entry.Value;
+            }
+        }
+
+        if (needsSunny != null)
+        {
+            EnsureSunny(chart, mods, needsSunny);
+            lock (Gate)
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = needsSunny };
+            return needsSunny;
+        }
+
+        if (mods.IsVanilla && GetPersisted(chart) is { } persisted)
+        {
+            if (persisted.SunnyApplicable && !persisted.HasSunny) EnsureSunny(chart, mods, persisted);
+            lock (Gate)
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = persisted };
+            return persisted;
+        }
+
         var star = GetOrCreateBase(chart, mods);
         EnsureSunny(chart, mods, star);
         return star;
     }
 
-    /// <summary>第一遍（很快）：只算 osu 星，先让列表出现 🌙 区间。</summary>
+    /// <summary>第一遍（很快）：只算 osu 星。保留给旧的预计算调用。</summary>
     public static ChartStar PrefillOsu(ChartInfo chart, GameMods mods) => GetOrCreateBase(chart, mods);
 
-    /// <summary>第二遍：补算 Sunny 星（较重）。</summary>
+    /// <summary>第二遍：补算 Sunny 星。保留给旧的预计算调用。</summary>
     public static void PrefillSunny(ChartInfo chart, GameMods mods)
     {
         var star = GetOrCreateBase(chart, mods);
         EnsureSunny(chart, mods, star);
     }
 
-    /// <summary>取缓存项；没有就计算 osu 基准并写入缓存。</summary>
+    /// <summary>从数据库读取该谱面的无 Mod 结果；不存在或过期返回 null。</summary>
+    public static ChartStar? GetPersisted(ChartInfo chart)
+    {
+        string source = DifficultyDatabase.ResolveSource(chart);
+        if (source.Length == 0) return null;
+
+        var row = DifficultyDatabase.TryGet(source, chart.ChartPath);
+        if (row == null) return null;
+        if (row.MtimeTicks != GetMtime(chart)) return null;
+        if (row.SizeBytes != GetSize(chart)) return null;
+        if (!string.Equals(row.Signature, SettingsSignature, StringComparison.Ordinal)) return null;
+        return row.ToStar();
+    }
+
+    /// <summary>该谱面是否已有当前设置下的无 Mod 持久化结果。</summary>
+    public static bool HasValidPersisted(ChartInfo chart) => GetPersisted(chart) != null;
+
+    /// <summary>数据库结果是否完整（需要显示 Sunny 时也必须已经算过 Sunny）。</summary>
+    public static bool HasCompletePersisted(ChartInfo chart)
+    {
+        var star = GetPersisted(chart);
+        if (star == null) return false;
+        if (Settings.ShowSunnyStar && star.SunnyApplicable && !star.HasSunny) return false;
+        return true;
+    }
+
+    /// <summary>取缓存项；没有就计算 osu 基准并写入内存缓存。</summary>
     private static ChartStar GetOrCreateBase(ChartInfo chart, GameMods mods)
     {
-        LoadPersistentCache();
-        string key = BuildKey(chart, mods, out long mtime);
+        long mtime = GetMtime(chart);
+        string key = BuildKey(chart, mods);
         lock (Gate)
         {
-            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime)
+            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
+                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
                 return entry.Value;
+        }
+
+        if (mods.IsVanilla && GetPersisted(chart) is { } persisted)
+        {
+            lock (Gate)
+            {
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = persisted };
+                return persisted;
+            }
         }
 
         var value = ComputeBase(chart, mods);
         lock (Gate)
         {
-            if (Cache.TryGetValue(key, out var entry2) && entry2.Mtime == mtime)
+            if (Cache.TryGetValue(key, out var entry2) && entry2.Mtime == mtime &&
+                string.Equals(entry2.Signature, SettingsSignature, StringComparison.Ordinal))
                 return entry2.Value;
-            Cache[key] = new CacheEntry { Mtime = mtime, Value = value };
+            Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = value };
             return value;
         }
     }
@@ -292,24 +273,34 @@ public static class ChartDifficulty
     /// <summary>只读缓存（不触发计算）。没有缓存返回 null。可能只有 osu、Sunny 尚未补齐。</summary>
     public static ChartStar? TryPeek(ChartInfo chart, GameMods mods)
     {
-        LoadPersistentCache();
-        string key = BuildKey(chart, mods, out long mtime);
+        long mtime = GetMtime(chart);
+        string key = BuildKey(chart, mods);
         lock (Gate)
-            return Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime ? entry.Value : null;
+        {
+            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
+                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
+                return entry.Value;
+        }
+
+        if (!mods.IsVanilla) return null;
+        return GetPersisted(chart);
     }
 
-    private static string BuildKey(ChartInfo chart, GameMods mods, out long mtime)
+    private static string BuildKey(ChartInfo chart, GameMods mods)
+        => $"{chart.ChartPath}|{GetMtime(chart)}|{mods.Rate:0.####}|{mods.StorageLabel()}|{SettingsSignature}";
+
+    private static long GetMtime(ChartInfo chart)
     {
-        mtime = 0;
-        try { if (File.Exists(chart.ChartPath)) mtime = File.GetLastWriteTimeUtc(chart.ChartPath).Ticks; }
-        catch { /* ignore */ }
+        try { if (File.Exists(chart.ChartPath)) return File.GetLastWriteTimeUtc(chart.ChartPath).Ticks; }
+        catch { }
+        return 0;
+    }
 
-        // 难度设置摘要（任何一项变化都直接换 key，省去手动失效）
-        string sig = $"{Settings.DifficultyOdSource}|{Settings.DifficultyCustomOd:0.###}|" +
-                     $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
-                     $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
-
-        return $"{chart.ChartPath}|{mtime}|{mods.Rate:0.####}|{mods.StorageLabel()}|{sig}";
+    private static long GetSize(ChartInfo chart)
+    {
+        try { if (File.Exists(chart.ChartPath)) return new FileInfo(chart.ChartPath).Length; }
+        catch { }
+        return 0;
     }
 
     /// <summary>核心计算（只算 osu，并标记是否适用 Sunny）。</summary>
@@ -325,7 +316,6 @@ public static class ChartDifficulty
             return result;
         }
 
-        // 应用 Mod（转谱 / 长条 / 列重排等会改变实际键数与音符）
         ChartNote[] applied = notes;
         int outKeys = chart.KeyCount;
         try
@@ -347,6 +337,63 @@ public static class ChartDifficulty
         result.Osu = ManiaStarRating.Compute(applied, keys, rate);
         result.FullPp = ManiaPerformance.Pp(result.Osu, result.NoteCount, 1.0);
         return result;
+    }
+
+    /// <summary>
+    /// 完整重算一张谱并写回内存。persistIfVanilla 仅在无 Mod 时允许写 SQLite；
+    /// force=false 时若已有当前设置下的数据库结果则直接复用。
+    /// </summary>
+    public static ChartStar Recompute(ChartInfo chart, GameMods mods, bool persistIfVanilla, bool force)
+    {
+        long mtime = GetMtime(chart);
+        string key = BuildKey(chart, mods);
+
+        if (!force)
+        {
+            if (mods.IsVanilla && GetPersisted(chart) is { } persisted) return persisted;
+            lock (Gate)
+            {
+                if (Cache.TryGetValue(key, out var cached) && cached.Mtime == mtime &&
+                    string.Equals(cached.Signature, SettingsSignature, StringComparison.Ordinal))
+                    return cached.Value;
+            }
+        }
+
+        var value = ComputeBase(chart, mods);
+        EnsureSunny(chart, mods, value);
+
+        lock (Gate)
+            Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = value };
+
+        if (persistIfVanilla && mods.IsVanilla)
+            Store(chart, value);
+        return value;
+    }
+
+    /// <summary>把结果整理成 SQLite 行（调用方批量 PutMany，避免一张谱开一次连接）。</summary>
+    public static StoredChartStar MakeStored(ChartInfo chart, ChartStar star) => new()
+    {
+        ChartPath = chart.ChartPath,
+        MtimeTicks = GetMtime(chart),
+        SizeBytes = GetSize(chart),
+        Signature = SettingsSignature,
+        Osu = star.Osu,
+        Sunny = star.Sunny,
+        HasSunny = star.HasSunny,
+        SunnyApplicable = star.SunnyApplicable,
+        Keys = star.Keys,
+        Od = star.Od,
+        NoteCount = star.NoteCount,
+        FullPp = star.FullPp,
+        UpdatedUtc = DateTime.UtcNow,
+    };
+
+    /// <summary>把无 Mod 结果写入所属歌曲文件夹的 SQLite。</summary>
+    public static void Store(ChartInfo chart, ChartStar star)
+    {
+        string source = DifficultyDatabase.ResolveSource(chart);
+        if (source.Length == 0) return;
+        DifficultyDatabase.Put(source, MakeStored(chart, star));
     }
 
     /// <summary>按设置解析用于难度计算的 OD。</summary>

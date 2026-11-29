@@ -168,6 +168,9 @@ public static class Settings
     private static bool _showSunnyStar = true;
     private static bool _showOsuStar = true;
 
+    /// <summary>选中歌曲时是否在后台重算当前谱包的难度（默认开；关掉后只读已有缓存）。</summary>
+    private static bool _difficultyRealtimeRecalc = true;
+
     // Sunny Star 可调参数（对应算法里的魔数，默认值 = 原论文）
     private static double _sunnyHighThreshold = 9.0;      // rescale_high 阈值
     private static double _sunnyHighFactor = 1.0 / 1.2;   // rescale_high 斜率
@@ -178,6 +181,7 @@ public static class Settings
     public static double DifficultyCustomOd => _diffCustomOd;
     public static bool ShowSunnyStar => _showSunnyStar;
     public static bool ShowOsuStar => _showOsuStar;
+    public static bool DifficultyRealtimeRecalc => _difficultyRealtimeRecalc;
     public static double SunnyHighThreshold => _sunnyHighThreshold;
     public static double SunnyHighFactor => _sunnyHighFactor;
     public static double SunnyFinalScale => _sunnyFinalScale;
@@ -222,6 +226,13 @@ public static class Settings
     {
         _showOsuStar = on;
         ChartDifficulty.Invalidate();
+        MarkModified();
+        Save();
+    }
+
+    public static void SetDifficultyRealtimeRecalc(bool on)
+    {
+        _difficultyRealtimeRecalc = on;
         MarkModified();
         Save();
     }
@@ -841,6 +852,7 @@ public static class Settings
         _diffCustomOd = Math.Clamp((double)config.GetValue(Section, "diff_custom_od", 8.0), MinCustomOd, MaxCustomOd);
         _showSunnyStar = (bool)config.GetValue(Section, "diff_show_sunny", true);
         _showOsuStar = (bool)config.GetValue(Section, "diff_show_osu", true);
+        _difficultyRealtimeRecalc = (bool)config.GetValue(Section, "diff_realtime_recalc", true);
         _sunnyHighThreshold = Math.Clamp((double)config.GetValue(Section, "sunny_high_threshold", 9.0), MinSunnyThreshold, MaxSunnyThreshold);
         _sunnyHighFactor = Math.Clamp((double)config.GetValue(Section, "sunny_high_factor", 1.0 / 1.2), MinSunnyFactor, MaxSunnyFactor);
         _sunnyFinalScale = Math.Clamp((double)config.GetValue(Section, "sunny_final_scale", 0.975), MinSunnyFinalScale, MaxSunnyFinalScale);
@@ -975,6 +987,7 @@ public static class Settings
         _diffCustomOd = 8.0;
         _showSunnyStar = true;
         _showOsuStar = true;
+        _difficultyRealtimeRecalc = true;
         _sunnyHighThreshold = 9.0;
         _sunnyHighFactor = 1.0 / 1.2;
         _sunnyFinalScale = 0.975;
@@ -1051,6 +1064,7 @@ public static class Settings
         config.SetValue(Section, "diff_custom_od", _diffCustomOd);
         config.SetValue(Section, "diff_show_sunny", _showSunnyStar);
         config.SetValue(Section, "diff_show_osu", _showOsuStar);
+        config.SetValue(Section, "diff_realtime_recalc", _difficultyRealtimeRecalc);
         config.SetValue(Section, "sunny_high_threshold", _sunnyHighThreshold);
         config.SetValue(Section, "sunny_high_factor", _sunnyHighFactor);
         config.SetValue(Section, "sunny_final_scale", _sunnyFinalScale);

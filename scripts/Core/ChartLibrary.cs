@@ -174,6 +174,7 @@ public static class ChartLibrary
                 if (song != null && song.Charts.Count > 0)
                 {
                     song.SourceRoot = root;
+                    TagSource(song, root);
                     songs.Add(song);
                 }
             }
@@ -192,6 +193,7 @@ public static class ChartLibrary
                 foreach (var virtualSong in LazerLibrary.TryGetSongs(reg.Path))
                 {
                     virtualSong.SourceRoot = reg.DisplayName;
+                    TagSource(virtualSong, reg.Path);
                     songs.Add(virtualSong);
                 }
                 continue;
@@ -200,7 +202,7 @@ public static class ChartLibrary
             if (!SongFolders.IsSupported(reg.Type)) continue;
             if (!Directory.Exists(reg.Path)) continue;
 
-            ScanExternal(songs, reg.Path, reg.Type, reg.DisplayName);
+            ScanExternal(songs, reg.Path, reg.Type, reg.DisplayName, reg.Path);
         }
 
         DisambiguateNames(songs);
@@ -213,7 +215,8 @@ public static class ChartLibrary
     /// 扫描外部注册的文件夹。
     /// osu 类型：既支持「Songs/xxx/yyy.osu」的Songs 结构，也支持直接的子文件夹结构。
     /// </summary>
-    private static void ScanExternal(List<SongSet> songs, string root, SongFolderType type, string sourceName)
+    private static void ScanExternal(List<SongSet> songs, string root, SongFolderType type, string sourceName,
+        string sourceFolder)
     {
         var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string source = string.IsNullOrWhiteSpace(sourceName) ? root : sourceName;
@@ -233,6 +236,7 @@ public static class ChartLibrary
                     {
                         // 分组用：标记来源根目录（优先用注册时给的易读名称）
                         song.SourceRoot = source;
+                        TagSource(song, sourceFolder);
                         songs.Add(song);
                     }
                     continue;
@@ -246,6 +250,7 @@ public static class ChartLibrary
                     if (song != null && song.Charts.Count > 0)
                     {
                         song.SourceRoot = source;
+                        TagSource(song, sourceFolder);
                         songs.Add(song);
                     }
                 }
@@ -258,6 +263,7 @@ public static class ChartLibrary
                 if (song != null && song.Charts.Count > 0)
                 {
                     song.SourceRoot = source;
+                    TagSource(song, sourceFolder);
                     songs.Add(song);
                 }
             }
@@ -266,6 +272,14 @@ public static class ChartLibrary
         {
             GD.PushWarning($"扫描外部文件夹失败 {root}: {e.Message}");
         }
+    }
+
+    /// <summary>给一首歌及其所有难度打上所属歌曲文件夹根路径，供难度 SQLite 分库。</summary>
+    private static void TagSource(SongSet song, string sourceFolder)
+    {
+        song.SourceFolderPath = sourceFolder;
+        foreach (var chart in song.Charts)
+            chart.SourceFolderPath = sourceFolder;
     }
 
     /// <summary>

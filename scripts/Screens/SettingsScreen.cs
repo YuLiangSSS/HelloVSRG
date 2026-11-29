@@ -1515,6 +1515,24 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(10));
 
+        // 难度缓存 / 选中重算
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffCacheSection"), 19, Accent));
+        box.AddChild(Ui.Spacer(2));
+
+        var realtimeToggle = new CheckBox
+        {
+            Text = Ui.T("settings.diffRealtimeRecalc"),
+            ButtonPressed = Settings.DifficultyRealtimeRecalc,
+            CustomMinimumSize = new Vector2(0, 40),
+        };
+        realtimeToggle.Toggled += on => Settings.SetDifficultyRealtimeRecalc(on);
+        box.AddChild(realtimeToggle);
+
+        var realtimeNote = Ui.MakeLabel(Ui.T("settings.diffRealtimeRecalcNote"), 14, TextDim, true);
+        box.AddChild(realtimeNote);
+
+        box.AddChild(Ui.Spacer(10));
+
         // OD 来源
         box.AddChild(Ui.MakeLabel(Ui.T("settings.diffOdSection"), 19, Accent));
         box.AddChild(Ui.Spacer(2));

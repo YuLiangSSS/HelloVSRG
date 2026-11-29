@@ -114,12 +114,12 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前 Mod（速率/镜像/随机），与设置同步。</summary>
     private GameMods _mods = new();
 
-    /// <summary>后台难度预计算（把整库双星算进缓存，供左侧列表显示区间）。</summary>
-    private System.Threading.Tasks.Task? _osuJob;
-    private System.Threading.Tasks.Task? _sunnyJob;
-    private System.Threading.CancellationTokenSource? _starCts;
-    private string _starPrefillKey = "";
+    /// <summary>读取其它歌曲缓存时始终用无 Mod 版本。</summary>
+    private static readonly GameMods NoMods = new();
+
+    /// <summary>难度缓存/预计算的 UI 刷新版本。</summary>
     private int _lastDiffRevision = -1;
+    private int _lastDataRevision = -1;
 
     /// <summary>只看收藏。</summary>
     private static bool _favoritesOnly;
@@ -148,6 +148,9 @@ public sealed partial class SongSelectScreen : Screen
     // 星级重算防抖（拖动速率时避免每帧重算 Sunny 造成卡顿）
     private bool _starDirty;
     private double _starDebounceTimer;
+
+    // 数据库增量更新后，按星级排序的结果延迟重排
+    private double _resortTimer;
 
     /// <summary>练习设置对话框（懒创建）。</summary>
     private ConfirmationDialog? _practiceDialog;
@@ -240,6 +243,7 @@ public sealed partial class SongSelectScreen : Screen
         ChartLibrary.Imported += OnLibraryImported;
 
         _lastDiffRevision = ChartDifficulty.Revision;
+        _lastDataRevision = ChartDifficulty.DataRevision;
 
         // 右侧「历史成绩」滑出抽屉（悬停卡片边缘滑出）
         BuildHistoryDrawer();
@@ -344,17 +348,23 @@ public sealed partial class SongSelectScreen : Screen
 
             _songs.Clear();
             _songs.AddRange(songs);
-            _loadingLabel.Visible = false;
             _lazerVersionSeen = LazerLibrary.Version;
 
+            // 先加载每个歌曲文件夹自己的 SQLite 快照，再显示列表：
+            // 这样左边难度区间/PP 是直接读缓存，不需要点开才计算。
+            _loadingLabel.Text = Ui.T("select.loadingDifficulty");
+            await ChartDifficulty.PreloadAsync(_songs);
+            if (!IsInstanceValid(this)) return;
+
+            _loadingLabel.Visible = false;
             if (_songs.Count == 0)
             {
                 ShowEmptyState();
                 return;
             }
 
-            // 不点任何按钮也在后台把全库 osu/Sunny/PP 预热起来
-            StartStarPrefill();
+            // 缺失/过期的谱面在后台补齐，像导入一样走右上角通知，不卡列表。
+            DifficultyPrefillService.StartWarmup(_songs);
             RequestFilter();
         }
         catch (Exception e)
@@ -949,98 +959,16 @@ public sealed partial class SongSelectScreen : Screen
         _starDebounceTimer = 0.15;
     }
 
-    /// <summary>后台预计算整库星级（两段式：先 osu 很快出 🌙，再补 Sunny ☀️）。</summary>
+    /// <summary>
+    /// 选中歌曲后按设置重算当前谱包后台任务。
+    /// 无 Mod 时结果写 SQLite；有 Mod 时只临时进内存，绝不落库。
+    /// </summary>
     private void StartStarPrefill()
     {
         if (_songs.Count == 0) return;
 
-        string key = _mods.StorageLabel() + "|" + _mods.Rate.ToString("0.####") + "|" + ChartDifficulty.Revision;
-        bool osuRunning = _osuJob != null && !_osuJob.IsCompleted;
-        bool sunnyRunning = _sunnyJob != null && !_sunnyJob.IsCompleted;
-        if ((osuRunning || sunnyRunning) && key == _starPrefillKey) return;
-
-        _starCts?.Cancel();
-        _starCts?.Dispose();
-        _starCts = new System.Threading.CancellationTokenSource();
-        var token = _starCts.Token;
-        _starPrefillKey = key;
-        _sunnyJob = null;
-
-        var snapshot = new List<SongSet>(_songs);
-        var charts = FlattenCharts(snapshot);
-        var mods = _mods.Clone();
-        var checkpoint = ChartDifficulty.LoadPrefillCheckpoint(key);
-        int start = Math.Clamp(checkpoint?.OsuIndex ?? 0, 0, charts.Count);
-        int sunnyIndex = checkpoint?.SunnyIndex ?? 0;
-
-        _osuJob = System.Threading.Tasks.Task.Run(() =>
-        {
-            int i = start;
-            try
-            {
-                for (; i < charts.Count; i++)
-                {
-                    if (token.IsCancellationRequested) break;
-                    try { ChartDifficulty.PrefillOsu(charts[i], mods); }
-                    catch { /* 单张失败不影响其它 */ }
-                    if ((i & 31) == 31)
-                        ChartDifficulty.SavePrefillCheckpoint(key, i + 1, sunnyIndex);
-                    if (ChartDifficulty.BackgroundLowPriority) System.Threading.Thread.Sleep(4);
-                }
-            }
-            finally
-            {
-                ChartDifficulty.SavePrefillCheckpoint(key, i, sunnyIndex);
-                ChartDifficulty.SavePersistentCache();
-            }
-        }, token);
-    }
-
-    private static List<ChartInfo> FlattenCharts(IEnumerable<SongSet> songs)
-    {
-        var charts = new List<ChartInfo>();
-        foreach (var song in songs)
-            charts.AddRange(song.Charts);
-        return charts;
-    }
-
-    /// <summary>第二遍：补算 Sunny 星（较重），完成后刷新 ☀️ 区间。</summary>
-    private void StartSunnyPass()
-    {
-        if (_songs.Count == 0 || _starCts == null) return;
-        var token = _starCts.Token;
-        if (token.IsCancellationRequested) return;
-
-        var snapshot = new List<SongSet>(_songs);
-        var charts = FlattenCharts(snapshot);
-        var mods = _mods.Clone();
-        string key = _starPrefillKey;
-        var checkpoint = ChartDifficulty.LoadPrefillCheckpoint(key);
-        int start = Math.Clamp(checkpoint?.SunnyIndex ?? 0, 0, charts.Count);
-
-        _sunnyJob = System.Threading.Tasks.Task.Run(() =>
-        {
-            int i = start;
-            try
-            {
-                for (; i < charts.Count; i++)
-                {
-                    if (token.IsCancellationRequested) break;
-                    try { ChartDifficulty.PrefillSunny(charts[i], mods); }
-                    catch { /* 单张失败不影响其它 */ }
-                    if ((i & 31) == 31)
-                        ChartDifficulty.SavePrefillCheckpoint(key, charts.Count, i + 1);
-                    if (ChartDifficulty.BackgroundLowPriority) System.Threading.Thread.Sleep(4);
-                }
-            }
-            finally
-            {
-                ChartDifficulty.SavePrefillCheckpoint(key, charts.Count, i);
-                ChartDifficulty.SavePersistentCache();
-                if (!token.IsCancellationRequested && i >= charts.Count)
-                    ChartDifficulty.ClearPrefillCheckpoint();
-            }
-        }, token);
+        if (_song != null && Settings.DifficultyRealtimeRecalc)
+            DifficultyPrefillService.RecalculateSelectedSong(_song, _mods, force: true);
     }
 
     /// <summary>把左侧列表每一项的文字按当前缓存重刷（预计算完成后调用）。</summary>
@@ -1341,10 +1269,11 @@ public sealed partial class SongSelectScreen : Screen
         double osuMin = double.MaxValue, osuMax = double.MinValue;
         double sunMin = double.MaxValue, sunMax = double.MinValue;
         bool hasOsu = false, hasSunny = false;
+        var mods = DisplayModsFor(song);
 
         foreach (var c in song.Charts)
         {
-            var st = ChartDifficulty.TryPeek(c, _mods);
+            var st = ChartDifficulty.TryPeek(c, mods);
             if (st == null) continue;
 
             if (Settings.ShowOsuStar)
@@ -1379,10 +1308,11 @@ public sealed partial class SongSelectScreen : Screen
         double osuMin = double.MaxValue, osuMax = double.MinValue;
         double sunMin = double.MaxValue, sunMax = double.MinValue;
         bool hasOsu = false, hasSunny = false;
+        var mods = DisplayModsFor(song);
 
         foreach (var c in song.Charts)
         {
-            var st = ChartDifficulty.TryPeek(c, _mods);
+            var st = ChartDifficulty.TryPeek(c, mods);
             if (st == null) continue;
             if (Settings.ShowOsuStar)
             {
@@ -1462,9 +1392,10 @@ public sealed partial class SongSelectScreen : Screen
         if (Settings.ShowPp)
         {
             double maxPp = 0;
+            var mods = DisplayModsFor(song);
             foreach (var c in song.Charts)
             {
-                var st = ChartDifficulty.TryPeek(c, _mods);
+                var st = ChartDifficulty.TryPeek(c, mods);
                 if (st == null) continue;
                 maxPp = Math.Max(maxPp, st.FullPp > 0
                     ? st.FullPp
@@ -1482,6 +1413,10 @@ public sealed partial class SongSelectScreen : Screen
 
         return row;
     }
+
+    /// <summary>列表显示用 Mods：只有当前选中谱包可以显示临时 Mod 结果，其它歌始终显示无 Mod 缓存。</summary>
+    private GameMods DisplayModsFor(SongSet song)
+        => !_mods.IsVanilla && ReferenceEquals(song, _song) ? _mods : NoMods;
 
     /// <summary>键数标签：单个 "[4K]"，多个 "[5K, 8K]"；无难度返回空串。</summary>
     private static string KeyTagText(SongSet song)
@@ -1512,13 +1447,20 @@ public sealed partial class SongSelectScreen : Screen
     private string ChartLineWithStars(ChartInfo chart)
     {
         string text = $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}";
-        var star = ChartDifficulty.For(chart, _mods);
-        string stars = ChartDifficulty.FormatStars(star);
-        if (stars.Length > 0) text += $"   {stars}";
-        if (Settings.ShowPp)
+        var star = ChartDifficulty.TryPeek(chart, _mods);
+        if (star == null)
         {
-            int hits = star.NoteCount > 0 ? star.NoteCount : chart.Notes.Length;
-            text += $"   ⚡{(int)Math.Round(ManiaPerformance.Pp(star.Osu, hits, 1.0))}";
+            text += $"   {Ui.T("select.calculatingShort")}";
+        }
+        else
+        {
+            string stars = ChartDifficulty.FormatStars(star);
+            if (stars.Length > 0) text += $"   {stars}";
+            if (Settings.ShowPp)
+            {
+                int hits = star.NoteCount > 0 ? star.NoteCount : chart.Notes.Length;
+                text += $"   ⚡{(int)Math.Round(ManiaPerformance.Pp(star.Osu, hits, 1.0))}";
+            }
         }
         if (chart.AudioLength > 0) text += $"   {TimeText(chart.AudioLength)}";
         return text;
@@ -1997,8 +1939,12 @@ public sealed partial class SongSelectScreen : Screen
         double currentLevel = _song == null ? 0 : SongLevel(_song);
         if (currentLevel <= 0.001 && _song != null)
         {
-            // 还没算过星级：为当前曲目算一次（缓存），推荐才有依据
-            foreach (var c in _song.Charts) currentLevel = Math.Max(currentLevel, ChartDifficulty.For(c, _mods).Osu);
+            // 还没算过星级：用数据库里的无 Mod 结果作为推荐依据（不阻塞 UI）
+            foreach (var c in _song.Charts)
+            {
+                var cached = ChartDifficulty.GetPersisted(c);
+                if (cached != null) currentLevel = Math.Max(currentLevel, cached.Osu);
+            }
         }
         var candidates = new List<int>();
         for (int i = 0; i < _visible.Count; i++)
@@ -2026,7 +1972,7 @@ public sealed partial class SongSelectScreen : Screen
         double level = 0;
         foreach (var c in song.Charts)
         {
-            var cached = ChartDifficulty.TryPeek(c, _mods);
+            var cached = ChartDifficulty.GetPersisted(c);
             if (cached != null) level = Math.Max(level, cached.Osu);
         }
         return level;
@@ -2073,7 +2019,8 @@ public sealed partial class SongSelectScreen : Screen
         if (_filter == null) return;
 
         // 星级排序使用后台预计算/磁盘缓存的结果，不在主线程遍历整库。
-        ChartDifficulty.SortMods = _mods;
+        // 带 Mod 时只重算当前谱包，其它歌没有 Mod 缓存，排序仍按无 Mod 难度库。
+        ChartDifficulty.SortMods = _mods.IsVanilla ? _mods : NoMods;
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
             Collections.FavoritesSnapshot(), BuildPlaylistFilter());
@@ -2274,8 +2221,8 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>排序用的星级：Sunny 优先，没有（或不适用）用 osu 星。</summary>
     private double StarOf(ChartInfo chart)
     {
-        var star = ChartDifficulty.For(chart, _mods);
-        return star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
+        var star = ChartDifficulty.TryPeek(chart, _mods);
+        return star == null ? 0 : star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
     }
 
     private void SelectSong(int index, bool autoPreview = true)
@@ -2406,7 +2353,13 @@ public sealed partial class SongSelectScreen : Screen
 
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         var chart = _song.Charts[index];
-        var star = ChartDifficulty.For(chart, _mods);
+        var star = ChartDifficulty.TryPeek(chart, _mods);
+        if (star == null)
+        {
+            _starChips.AddChild(Ui.MakeChip(Ui.T("select.calculatingShort"), TextDim, 13));
+            return;
+        }
+
         StarChips.AddTo(_starChips, star, 13);
         if (Settings.ShowPp)
         {
@@ -2944,9 +2897,29 @@ public sealed partial class SongSelectScreen : Screen
             col.AddThemeConstantOverride("separation", 3);
             card.AddChild(col);
 
+            var messageRow = new HBoxContainer();
+            messageRow.AddThemeConstantOverride("separation", 6);
+            col.AddChild(messageRow);
+
             var message = Ui.MakeLabel(rec.Message, 13, Ui.Text);
             message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            col.AddChild(message);
+            message.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            messageRow.AddChild(message);
+
+            var dismiss = new Button
+            {
+                Text = "×",
+                Flat = true,
+                CustomMinimumSize = new Vector2(24, 24),
+                SizeFlagsVertical = SizeFlags.ShrinkBegin,
+                TooltipText = Ui.T("notify.dismiss"),
+            };
+            dismiss.AddThemeFontSizeOverride("font_size", 16);
+            dismiss.AddThemeColorOverride("font_color", TextDim);
+            dismiss.AddThemeColorOverride("font_hover_color", Ui.Text);
+            int recordId = rec.Id;
+            dismiss.Pressed += () => Game.Instance?.Notifications?.Dismiss(recordId);
+            messageRow.AddChild(dismiss);
 
             if (!string.IsNullOrWhiteSpace(rec.Detail))
             {
@@ -3208,7 +3181,8 @@ public sealed partial class SongSelectScreen : Screen
             child.QueueFree();
         }
 
-        var star = ChartDifficulty.For(chart, _mods);
+        var star = ChartDifficulty.TryPeek(chart, _mods);
+        if (star == null) return;
         double sunnySR = star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
         int keys = Math.Max(1, chart.KeyCount);
         int tableKey = Settings.DanTableFor(keys);
@@ -3469,6 +3443,21 @@ public sealed partial class SongSelectScreen : Screen
             StartStarPrefill();
         }
 
+        // 后台难度库更新（每批 16/32 张）→ 刷新当前可见行与难度列表
+        if (ChartDifficulty.DataRevision != _lastDataRevision)
+        {
+            _lastDataRevision = ChartDifficulty.DataRevision;
+            RefreshSongItemTexts();
+            if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
+            if ((_sort is SongSort.Rating or SongSort.Level) && _resortTimer <= 0) _resortTimer = 0.6;
+        }
+
+        if (_resortTimer > 0)
+        {
+            _resortTimer -= delta;
+            if (_resortTimer <= 0) RequestFilter();
+        }
+
         // 速率/Mod 变化防抖后重算星级（拖滑条时不逐帧重算 Sunny）
         if (_starDirty)
         {
@@ -3481,23 +3470,6 @@ public sealed partial class SongSelectScreen : Screen
                 RefreshViz();
                 StartStarPrefill();
             }
-        }
-
-        // 第一遍（osu）完成 → 立刻刷新 🌙 区间，再启动第二遍（Sunny）
-        if (_osuJob != null && _osuJob.IsCompleted)
-        {
-            _osuJob = null;
-            RefreshSongItemTexts();
-            if (_sort is SongSort.Rating or SongSort.Level) RequestFilter();
-            StartSunnyPass();
-        }
-
-        // 第二遍（Sunny）完成 → 补上 ☀️ 区间
-        if (_sunnyJob != null && _sunnyJob.IsCompleted)
-        {
-            _sunnyJob = null;
-            RefreshSongItemTexts();
-            if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
         }
 
         // 搜索延迟计时
@@ -3585,10 +3557,7 @@ public sealed partial class SongSelectScreen : Screen
         ChartLibrary.Imported -= OnLibraryImported;
         if (Game.Instance?.Notifications is { } notifications)
             notifications.Changed -= OnNotificationsChanged;
-        // 离开选歌/进入游玩时停止后台难度预计算，避免占用游玩 CPU
-        _starCts?.Cancel();
-        _starCts?.Dispose();
-        _starCts = null;
+        // 难度预计算是全局后台任务：离开选歌仍继续，进入游玩时由 Game 切到低优先级。
         _filter?.Dispose();
         base._ExitTree();
     }

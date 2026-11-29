@@ -63,7 +63,7 @@ public sealed partial class StatsScreen : Screen
                     if (best.JudgeCounts is { Length: > 0 } && best.JudgeCounts[^1] == 0) fullCombos++;
 
                     // 表现值 = 谱面 osu 星级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
-                    double level = ChartDifficulty.For(chart, new GameMods()).Osu;
+                    double level = ChartDifficulty.GetPersisted(chart)?.Osu ?? 0;
                     double perf = level * (0.5 + 0.5 * Math.Clamp(best.Accuracy, 0, 1));
                     performances.Add((perf, chart, song, best));
                 }
@@ -142,8 +142,9 @@ public sealed partial class StatsScreen : Screen
 
                 row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 12));
 
-                var starBox = HelloVSRG.UI.StarChips.Build(ChartDifficulty.For(chart, new GameMods()), 12);
-                row.AddChild(starBox);
+                var cachedStar = ChartDifficulty.GetPersisted(chart);
+                if (cachedStar != null)
+                    row.AddChild(HelloVSRG.UI.StarChips.Build(cachedStar, 12));
 
                 var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 13, TextDim);
                 acc.CustomMinimumSize = new Vector2(76, 0);

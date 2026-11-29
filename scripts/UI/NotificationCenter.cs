@@ -62,6 +62,7 @@ public sealed partial class NotificationCenter : Control
         public Label? Percent;
         public Label? DetailLabel;
         public ProgressTrack? Bar;
+        public Button? HistoryClose;
         public bool Persistent;
 
         // 右上角临时弹出卡片（与历史覆盖层里的 Panel 分开）
@@ -70,6 +71,7 @@ public sealed partial class NotificationCenter : Control
         public Label? ToastPercent;
         public Label? ToastDetail;
         public ProgressTrack? ToastBar;
+        public Button? ToastClose;
         public double ToastElapsed;
         public double ToastLife = LifeSeconds;
         public bool ToastRemoving;
@@ -194,6 +196,19 @@ public sealed partial class NotificationCenter : Control
         var list = new List<NotificationRecord>(_entries.Count);
         foreach (var entry in _entries) list.Add(entry.ToRecord());
         return list;
+    }
+
+    /// <summary>按 id 删除一条历史通知（选歌页「消息」抽屉的 X 也会调用）。</summary>
+    public void Dismiss(int id)
+    {
+        Entry? found = null;
+        foreach (var entry in _entries)
+        {
+            if (entry.Id != id) continue;
+            found = entry;
+            break;
+        }
+        if (found != null) RemoveHistoryEntry(found);
     }
 
     public void Toggle()
@@ -345,7 +360,8 @@ public sealed partial class NotificationCenter : Control
 
         var label = Ui.MakeLabel(message, 17, Colors.White);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        label.CustomMinimumSize = new Vector2(ContentWidth, 0);
+        // 带进度条时右侧还要放百分比和关闭按钮，正文宽度相应收窄。
+        label.CustomMinimumSize = new Vector2(withBar ? ContentWidth - 110 : ContentWidth, 0);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         label.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         header.AddChild(label);
@@ -380,9 +396,32 @@ public sealed partial class NotificationCenter : Control
             entry.DetailLabel = detail;
         }
 
+        var historyClose = MakeCloseButton(() => RemoveHistoryEntry(entry));
+        historyClose.TooltipText = Ui.T("notify.dismiss");
+        header.AddChild(historyClose);
+        entry.HistoryClose = historyClose;
+
         _box.AddChild(panel);
         AttachToast(entry);
         return entry;
+    }
+
+    /// <summary>通知卡片右上角的小 X。独立按钮，避免点卡片其它区域时误触。</summary>
+    private static Button MakeCloseButton(Action onPressed)
+    {
+        var button = new Button
+        {
+            Text = "×",
+            Flat = true,
+            CustomMinimumSize = new Vector2(26, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
+            TooltipText = Ui.T("notify.dismiss"),
+        };
+        button.AddThemeFontSizeOverride("font_size", 18);
+        button.AddThemeColorOverride("font_color", Ui.TextDim);
+        button.AddThemeColorOverride("font_hover_color", Colors.White);
+        button.Pressed += onPressed;
+        return button;
     }
 
     /// <summary>创建右上角临时卡片；历史覆盖层里的 Panel 与它相互独立。</summary>
@@ -431,8 +470,53 @@ public sealed partial class NotificationCenter : Control
             entry.ToastDetail = detail;
         }
 
+        var close = MakeCloseButton(() => DismissToast(entry));
+        close.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        header.AddChild(close);
+        entry.ToastClose = close;
+
         _toastLayer.AddChild(panel);
         entry.ToastPanel = panel;
+    }
+
+    /// <summary>用户点 X：只收起右上角临时卡片，历史里仍然保留。</summary>
+    private void DismissToast(Entry entry)
+    {
+        if (entry.ToastPanel == null || !GodotObject.IsInstanceValid(entry.ToastPanel) || entry.ToastRemoving)
+            return;
+
+        entry.ToastRemoving = true;
+        var panel = entry.ToastPanel;
+        var tween = CreateTween();
+        tween.TweenProperty(panel, "modulate:a", 0.0f, 0.12f);
+        tween.Finished += () =>
+        {
+            if (GodotObject.IsInstanceValid(entry.ToastPanel)) RemoveToast(entry);
+        };
+    }
+
+    /// <summary>用户点历史条目的 X：从历史中永久移除（后台任务本身不会被取消）。</summary>
+    private void RemoveHistoryEntry(Entry entry)
+    {
+        if (!_entries.Remove(entry)) return;
+
+        foreach (var pair in _progress)
+        {
+            if (!ReferenceEquals(pair.Value, entry)) continue;
+            _progress.Remove(pair.Key);
+            break;
+        }
+
+        RemoveToast(entry);
+        if (GodotObject.IsInstanceValid(entry.Panel))
+        {
+            _box.RemoveChild(entry.Panel);
+            entry.Panel.QueueFree();
+        }
+
+        _unread = Math.Min(_unread, _entries.Count);
+        UpdateButtonText();
+        Changed?.Invoke();
     }
 
     private void TrimToasts()

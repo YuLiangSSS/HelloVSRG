@@ -38,6 +38,9 @@ public static class AppPaths
     /// <summary>全库难度 / PP 预计算缓存目录。</summary>
     public static string ChartCachePath => Path.Combine(CacheRoot, "Charts");
 
+    /// <summary>按歌曲文件夹分库的难度 SQLite 目录。</summary>
+    public static string DifficultyDbPath => Path.Combine(ChartCachePath, "Difficulty");
+
     /// <summary>确保运行时数据目录存在。返回是否全部可用。</summary>
     public static bool EnsureDataDirectories()
     {
@@ -47,6 +50,7 @@ public static class AppPaths
         ok &= EnsureDirectory(CacheRoot);
         ok &= EnsureDirectory(LazerCachePath);
         ok &= EnsureDirectory(ChartCachePath);
+        ok &= EnsureDirectory(DifficultyDbPath);
         ok &= EnsureDirectory(HudAssetsPath);
         ok &= EnsureDirectory(PicturePath);
         return ok;

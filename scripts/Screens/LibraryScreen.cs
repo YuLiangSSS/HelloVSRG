@@ -498,9 +498,11 @@ public sealed partial class LibraryScreen : Screen
         AppendLog(Ui.T("library.allDone", songs, charts, skins));
         AppendLog(Ui.T("library.goSelect"));
 
-        // 曲库变了：失效扫描缓存；设置开启时广播，让选歌界面当场重扫
+        // 曲库变了：失效扫描缓存；设置开启时广播，让选歌界面当场重扫。
+        // 同时后台为新导入的谱面补难度 SQLite，任务完成会弹右上角通知。
         ChartLibrary.InvalidateCache();
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
+        DifficultyPrefillService.ScheduleImportedWarmup();
     }
 
     // ---------- 歌曲文件夹系统 ----------
@@ -555,6 +557,7 @@ public sealed partial class LibraryScreen : Screen
                 RefreshFolderList();
                 Game.Instance?.Notify(Ui.T("folders.added", System.IO.Path.GetFileName(_pendingPath)), "success");
                 TriggerRescan();
+                DifficultyPrefillService.ScheduleImportedWarmup();
             }
             else
             {
@@ -608,6 +611,7 @@ public sealed partial class LibraryScreen : Screen
         ChartLibrary.InvalidateCache();
         TriggerRescan();
         RefreshFolderList();
+        if (enabled) DifficultyPrefillService.ScheduleImportedWarmup();
     }
 
     private void OnRemoveFolder(SongFolder folder)
@@ -698,6 +702,14 @@ public sealed partial class LibraryScreen : Screen
             box.AddChild(status);
         }
 
+        if (SongFolders.IsSupported(folder.Type) && exists)
+        {
+            var recalc = MakeFolderActionButton(Ui.T("folders.recalcDifficulty"), () => RecalcDifficulty(folder));
+            recalc.TooltipText = Ui.T("folders.recalcDifficultyNote",
+                ChartDifficulty.DatabasePathFor(folder.Path));
+            box.AddChild(recalc);
+        }
+
         if (folder.Type == SongFolderType.Lazer)
         {
             box.AddChild(MakeFolderActionButton(Ui.T("folders.reimportSongs"), () => ReimportLazerFolder(folder, false)));
@@ -743,6 +755,22 @@ public sealed partial class LibraryScreen : Screen
         button.AddThemeColorOverride("font_hover_color", Accent);
         button.Pressed += pressed;
         return button;
+    }
+
+    /// <summary>重算某个歌曲文件夹自己的难度 SQLite（后台 + 通知）。</summary>
+    private async void RecalcDifficulty(SongFolder folder)
+    {
+        try
+        {
+            var songs = await ChartLibrary.ScanAsync();
+            if (!IsInstanceValid(this)) return;
+            if (!DifficultyPrefillService.RecalculateFolder(folder, songs))
+                Game.Instance?.Notify(Ui.T("folders.diffAlreadyRunning"), "info", 2.5);
+        }
+        catch (Exception e)
+        {
+            Game.Instance?.Notify(Ui.T("notify.diffFailed", e.Message), "error", 5.0);
+        }
     }
 
     private void ReimportLazerFolder(SongFolder folder, bool collectionsOnly)

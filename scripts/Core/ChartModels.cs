@@ -43,6 +43,12 @@ public sealed class ChartInfo
     /// <summary>osu 谱面的 MD5（lazer 收藏夹 BeatmapMD5Hashes 用）。</summary>
     public string MD5Hash = "";
 
+    /// <summary>
+    /// 这个谱面所属的「歌曲文件夹」根路径（Mapset / 外部 osu 文件夹 / lazer realm）。
+    /// 难度缓存按它分库，每个歌曲文件夹对应一个独立的 SQLite 文件。
+    /// </summary>
+    public string SourceFolderPath = "";
+
     public double PreviewTime = -1;
 
     /// <summary>音频总时长（秒），扫描时读取，未知为 0。</summary>
@@ -123,6 +129,9 @@ public sealed class SongSet
 
     /// <summary>来源文件夹（显示用：Mapset 或某个外部文件夹）。</summary>
     public string SourceRoot = "";
+
+    /// <summary>来源歌曲文件夹的绝对路径（难度 SQLite 分库用；不是单曲文件夹）。</summary>
+    public string SourceFolderPath = "";
 
     public string DisplayName => string.IsNullOrEmpty(Artist) ? Title : $"{Artist} - {Title}";
 

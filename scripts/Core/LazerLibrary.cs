@@ -233,6 +233,7 @@ public static class LazerLibrary
                 LastPlayedUtc = s.LastPlayedUtc,
                 AddedUtc = s.AddedUtc,
                 SourceRoot = s.SourceRoot,
+                SourceFolderPath = s.SourceFolderPath,
             });
         }
         return result;

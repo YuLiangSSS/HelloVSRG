@@ -217,6 +217,9 @@ public static class LazerImportJob
         if (summary.Collections.Count > 0)
             Collections.ImportLazerCollections(summary.Collections);
 
+        if (hasSongs)
+            DifficultyPrefillService.ScheduleImportedWarmup();
+
         string result;
         string kind;
         if (summary.Songs > 0)

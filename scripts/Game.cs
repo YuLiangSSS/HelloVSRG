@@ -504,6 +504,7 @@ public sealed partial class Game : Control
         // 设置开启时广播「导入完成」，选歌界面当场重扫（不用回主页再进）
         ChartLibrary.InvalidateCache();
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
+        DifficultyPrefillService.ScheduleImportedWarmup();
 
         // 完成通知：把进度条换成一句话结果
         if (failures.Count == 0)
