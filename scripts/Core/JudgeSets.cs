@@ -219,7 +219,7 @@ public static class JudgeSets
         // 移动档位时同步修正所有「按索引指向某一档」的机制参数，
         // 避免移动后按住不松上限 / 续接上限指向了别的判定。
         var mech = set.HoldMechanics;
-        mech.OverholdCap = RemapWindowIndex(mech.OverholdCap, from, to);
+        mech.OverholdJudge = RemapWindowIndex(mech.OverholdJudge, from, to);
         mech.ReboundMaxTier = RemapWindowIndex(mech.ReboundMaxTier, from, to);
         mech.OverholdThresholdTier = RemapWindowIndex(mech.OverholdThresholdTier, from, to);
 
@@ -263,6 +263,9 @@ public static class JudgeSets
         public double TailMultiplier { get; set; } = 1.5;
         public double OverholdMissMs { get; set; } = 120;
         public int OverholdThresholdTier { get; set; } = -1;
+        /// <summary>新版「按住不松直接判定」；旧存档没有该字段时回退到 OverholdCap。</summary>
+        public int? OverholdJudge { get; set; }
+        /// <summary>旧版字段，仅用于读取旧存档 / 兼容旧版本。</summary>
         public int OverholdCap { get; set; } = -1;
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
@@ -326,7 +329,7 @@ public static class JudgeSets
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         OverholdMissMs = Math.Clamp(sm.OverholdMissMs, 0, 2000),
                         OverholdThresholdTier = sm.OverholdThresholdTier,
-                        OverholdCap = sm.OverholdCap,
+                        OverholdJudge = sm.OverholdJudge ?? sm.OverholdCap,
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
                         BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
@@ -392,7 +395,9 @@ public static class JudgeSets
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
                     OverholdThresholdTier = set.HoldMechanics.OverholdThresholdTier,
-                    OverholdCap = set.HoldMechanics.OverholdCap,
+                    OverholdJudge = set.HoldMechanics.OverholdJudge,
+                    // 旧字段同步写回，方便旧版本仍能读取「按住不松直接判定」。
+                    OverholdCap = set.HoldMechanics.OverholdJudge,
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
                     BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,

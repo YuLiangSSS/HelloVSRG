@@ -2139,10 +2139,10 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>按住不松时的判定上限：-1 = 直接 Miss（最差档），0~N = 最高该档。</summary>
-    private int OverholdCapOf(JudgeSet js)
-        => _mechanics.OverholdCap < 0
+    private int OverholdJudgeOf(JudgeSet js)
+        => _mechanics.OverholdJudge < 0
             ? js.WorstIndex
-            : Math.Clamp(_mechanics.OverholdCap, 0, js.WorstIndex);
+            : Math.Clamp(_mechanics.OverholdJudge, 0, js.WorstIndex);
 
     /// <summary>按住不松阈值：优先使用用户选择的判定档位晚窗口，否则用手动 ms。</summary>
     private double OverholdThresholdMs(JudgeSet js) => _mechanics.EffectiveOverholdMs(js);
@@ -2326,11 +2326,8 @@ public sealed partial class PlayScreen : Screen
                         note.ReleaseDelta = _songTime - note.Data.EndTime;
                         note.HoldDone = true;
                         note.ReleaseJudged = true;
-                        // 按头精度给中段档，再套「按住不松判定上限」（默认 = 最差档，即 Miss）
-                        int judge = Math.Max(
-                            JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true),
-                            OverholdCapOf(js));
-                        AddJudgement(judge, note);
+                        // 超过阈值后直接按「按住不松判定」结算，不再参与尾判上限计算。
+                        AddJudgement(OverholdJudgeOf(js), note);
                         note.JudgeDone = true;
                         continue;
                     }
@@ -2374,9 +2371,8 @@ public sealed partial class PlayScreen : Screen
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
                     note.Overheld = true;
-                    // 先按尾判（含断手续接上限）算，再套按住不松上限（取更差的一档）
-                    int judge = Math.Max(TailJudge(js, releaseDelta, note.Rebounded && _mechanics.ReboundCapsTail), OverholdCapOf(js));
-                    AddJudgement(judge, note);
+                    // 超过阈值后直接按「按住不松判定」结算，不再与尾判取更差档。
+                    AddJudgement(OverholdJudgeOf(js), note);
                     note.JudgeDone = true;
                     continue;
                 }
@@ -2458,7 +2454,7 @@ public sealed partial class PlayScreen : Screen
                             {
                                 note.Overheld = true;
                                 note.ReleaseJudged = true;
-                                AddJudgement(OverholdCapOf(js), note);
+                                AddJudgement(OverholdJudgeOf(js), note);
                             }
                             else if (IsHeadOnlyFamily(_mechanics.Kind) && !note.HoldDone)
                             {

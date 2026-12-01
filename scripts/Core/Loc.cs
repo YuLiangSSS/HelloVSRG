@@ -432,6 +432,8 @@ public static class Loc
         ["hold.overholdManualValue"] = ("手动 {0} ms", "manual {0} ms"),
         ["hold.overholdCap"] = ("按住不松判定上限", "Overhold Judge Cap"),
         ["hold.overholdCapItem"] = ("最高「{0}」", "At best \"{0}\""),
+        ["hold.overholdJudge"] = ("按住不松判定", "Overhold Judgement"),
+        ["hold.overholdJudgeItem"] = ("{0}", "{0}"),
         ["hold.reboundTier"] = ("面尾续接上限", "Rejoin Judge Cap"),
         ["hold.reboundTierItem"] = ("最高「{0}」", "At best \"{0}\""),
         ["hold.bodyBreakCombo"] = ("面身松开断连", "Body Release Breaks Combo"),

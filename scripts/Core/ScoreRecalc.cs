@@ -73,21 +73,18 @@ public static class ScoreRecalc
             if (v.Rebounded && (mech == null || mech.ReboundCapsTail))
                 judge = Math.Max(judge, Math.Clamp(mech!.ReboundMaxTier, 0, js.WorstIndex));
 
-            // 按住不松的结算按目标判定集的「按住不松判定上限」重算（-1 = 最差档，即 Miss）
+            // 按住不松按目标判定集的「按住不松判定」直接重算（-1 = 最差档，即 Miss）。
             if (v.Overheld)
-                judge = Math.Max(judge,
-                    mech.OverholdCap < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdCap, 0, js.WorstIndex));
+                judge = mech.OverholdJudge < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdJudge, 0, js.WorstIndex);
 
             return judge;
         }
 
-        // 头尾结合：按住不松按目标判定集的「按住不松判定上限」重算
+        // 头尾结合：按住不松直接按目标判定集的「按住不松判定」重算。
         if (v.Overheld && kind == HoldMechanicKind.Combined && mech != null)
-        {
-            int judge = JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
-            return Math.Max(judge,
-                mech.OverholdCap < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdCap, 0, js.WorstIndex));
-        }
+            return mech.OverholdJudge < 0
+                ? js.WorstIndex
+                : Math.Clamp(mech.OverholdJudge, 0, js.WorstIndex);
 
         return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
     }

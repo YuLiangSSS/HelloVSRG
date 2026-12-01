@@ -812,27 +812,27 @@ public sealed partial class JudgeEditorScreen : Screen
             thresholdBox.AddChild(manualRow);
             box.AddChild(thresholdBox);
 
-            // 判定上限下拉：列出每一档（含 MISS），选哪档最高就只能拿到哪档
+            // 按住不松判定：列出每一档（含 MISS），超过阈值后直接给这一档。
             var overholdRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
             overholdRow.AddThemeConstantOverride("separation", 12);
-            var overholdLabel = Ui.MakeLabel(Ui.T("hold.overholdCap"), 16, Ui.Text);
+            var overholdLabel = Ui.MakeLabel(Ui.T("hold.overholdJudge"), 16, Ui.Text);
             overholdLabel.CustomMinimumSize = new Vector2(150, 0);
             overholdLabel.VerticalAlignment = VerticalAlignment.Center;
             overholdRow.AddChild(overholdLabel);
 
             var overholdOption = Ui.MakeOption(15);
-            overholdOption.Name = "overhold_cap";
+            overholdOption.Name = "overhold_judge";
             overholdOption.CustomMinimumSize = new Vector2(280, 28);
             for (int i = 0; i <= worst; i++)
-                overholdOption.AddItem(Ui.T("hold.overholdCapItem", set.NameOf(i)));
-            overholdOption.Selected = mech.OverholdCap < 0
+                overholdOption.AddItem(Ui.T("hold.overholdJudgeItem", set.NameOf(i)));
+            overholdOption.Selected = mech.OverholdJudge < 0
                 ? worst
-                : Math.Clamp(mech.OverholdCap, 0, worst);
+                : Math.Clamp(mech.OverholdJudge, 0, worst);
             overholdOption.Disabled = !editable;
             overholdOption.ItemSelected += index =>
             {
-                // 选最差档（MISS）时存 -1：档位增减后永远指向 Miss
-                mech.OverholdCap = (int)index >= worst ? -1 : (int)index;
+                // 选最差档（MISS）时存 -1；其它档存直接结算到的档位。
+                mech.OverholdJudge = (int)index >= worst ? -1 : (int)index;
                 SaveEdits();
                 UpdateExplain(set, mech.TailWindowMultiplier, null);
             };
@@ -951,7 +951,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 tierName,
                 $"{bestWindow:0.#}",
                 OverholdThresholdText(set),
-                OverholdCapText(set));
+                OverholdJudgeText(set));
         }
 
         if (m.Kind == HoldMechanicKind.NoTailCombo)
@@ -972,7 +972,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}",
                 ReboundCapText(set),
                 OverholdThresholdText(set),
-                OverholdCapText(set));
+                OverholdJudgeText(set));
         }
 
         return Ui.T("hold.explainSeparate",
@@ -981,7 +981,7 @@ public sealed partial class JudgeEditorScreen : Screen
             $"{bestWindow * m.TailWindowMultiplier:0.#}",
             OverholdThresholdText(set),
             ReboundCapText(set),
-            OverholdCapText(set));
+            OverholdJudgeText(set));
     }
 
     private static string OverholdThresholdText(JudgeSet set)
@@ -993,12 +993,12 @@ public sealed partial class JudgeEditorScreen : Screen
         return Ui.T("hold.overholdManualValue", $"{m.OverholdMissMs:0.#}");
     }
 
-    private static string OverholdCapText(JudgeSet set)
+    private static string OverholdJudgeText(JudgeSet set)
     {
         int worst = Math.Max(0, set.Windows.Count - 1);
-        int index = set.HoldMechanics.OverholdCap < 0
+        int index = set.HoldMechanics.OverholdJudge < 0
             ? worst
-            : Math.Clamp(set.HoldMechanics.OverholdCap, 0, worst);
+            : Math.Clamp(set.HoldMechanics.OverholdJudge, 0, worst);
         return set.NameOf(index);
     }
 

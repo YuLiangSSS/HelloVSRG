@@ -55,7 +55,7 @@ public enum HoldMechanicKind
 /// 头尾分开的语义：
 /// - 面头按普通音符判
 /// - 面尾窗口 = 普通窗口 × TailWindowMultiplier（osu score v2 默认 1.5x），提前/延后松手都在窗口内判定
-/// - 一直按着不松：超过「不松阈值」按 OverholdCap 处理（默认 = 直接 Miss，也可设为任意档位上限）
+/// - 一直按着不松：超过「不松阈值」直接判为 OverholdJudge（默认 = Miss，也可选任意档位）
 /// - 早于整个面尾窗口松手：先算 Miss；「补按窗口」内补按了，最多只能给到「补按档位」
 ///
 /// 头尾结合的语义：
@@ -76,7 +76,7 @@ public sealed class HoldMechanics
 
     /// <summary>
     /// 「按住不松」手动阈值（毫秒）：仅当 <see cref="OverholdThresholdTier"/> = -1 时使用。
-    /// 长条尾之后继续按住超过这个毫秒数就按 <see cref="OverholdCap"/> 结算。
+    /// 长条尾之后继续按住超过这个毫秒数就按 <see cref="OverholdJudge"/> 结算。
     /// </summary>
     public double OverholdMissMs = 120;
 
@@ -88,10 +88,10 @@ public sealed class HoldMechanics
     public int OverholdThresholdTier = -1;
 
     /// <summary>
-    /// 按住不松时的判定上限（从最好档数起，0 = 最好档即不降级，越大越差）。
-    /// -1 = 直接判 Miss（最差档，默认）；档位增减时该值始终指向最差档。
+    /// 按住不松时直接结算到的判定（从最好档数起，0 = 最好档，越大越差）。
+    /// -1 = Miss（最差档，默认）。超过阈值后不再看尾判，直接给这一档。
     /// </summary>
-    public int OverholdCap = -1;
+    public int OverholdJudge = -1;
 
     /// <summary>
     /// 「补按档位」：未到尾松手后如果补按了，最高只能判到这一档。
@@ -133,7 +133,7 @@ public sealed class HoldMechanics
         TailWindowMultiplier = TailWindowMultiplier,
         OverholdMissMs = OverholdMissMs,
         OverholdThresholdTier = OverholdThresholdTier,
-        OverholdCap = OverholdCap,
+        OverholdJudge = OverholdJudge,
         ReboundMaxTier = ReboundMaxTier,
         ReboundWindowMs = ReboundWindowMs,
         BrokenBodyFade = BrokenBodyFade,
