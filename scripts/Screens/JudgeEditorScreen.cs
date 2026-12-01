@@ -391,7 +391,7 @@ public sealed partial class JudgeEditorScreen : Screen
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 96));
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 96));
         head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 96));
-        head.AddChild(HeaderCell("", 60));
+        head.AddChild(HeaderCell("", 128));
 
         // 逐档行
         for (int i = 0; i < _editing.Windows.Count; i++)
@@ -660,6 +660,40 @@ public sealed partial class JudgeEditorScreen : Screen
         remove.Disabled = !editable || set.Windows.Count <= 1;
         row.AddChild(remove);
 
+        var up = new Button
+        {
+            Text = "↑",
+            CustomMinimumSize = new Vector2(28, 34),
+            TooltipText = Ui.T("judge.moveUp"),
+            Disabled = !editable || index <= 0,
+        };
+        ApplyCompactButtonStyle(up);
+        up.Pressed += () =>
+        {
+            if (!JudgeSets.MoveWindow(set, index, -1)) return;
+            SaveEdits();
+            RebuildDetail();
+            RefreshListLabels();
+        };
+        row.AddChild(up);
+
+        var down = new Button
+        {
+            Text = "↓",
+            CustomMinimumSize = new Vector2(28, 34),
+            TooltipText = Ui.T("judge.moveDown"),
+            Disabled = !editable || index >= set.Windows.Count - 1,
+        };
+        ApplyCompactButtonStyle(down);
+        down.Pressed += () =>
+        {
+            if (!JudgeSets.MoveWindow(set, index, 1)) return;
+            SaveEdits();
+            RebuildDetail();
+            RefreshListLabels();
+        };
+        row.AddChild(down);
+
         return row;
     }
 
@@ -715,12 +749,68 @@ public sealed partial class JudgeEditorScreen : Screen
                 }));
         }
 
-        // 按住不松：阈值 + 判定上限（头尾结合 / 头尾分开 / 断面身通用）
+        // 按住不松：阈值（选判定窗口或手动 ms）+ 判定上限
         if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
-            box.AddChild(MakeMechanicSlider(Ui.T("hold.overholdMiss"), 0, 1000, 10,
+            int worst = set.Windows.Count - 1;
+            var thresholdBox = new VBoxContainer();
+            thresholdBox.AddThemeConstantOverride("separation", 4);
+
+            var thresholdRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            thresholdRow.AddThemeConstantOverride("separation", 12);
+            var thresholdLabel = Ui.MakeLabel(Ui.T("hold.overholdMiss"), 16, Ui.Text);
+            thresholdLabel.CustomMinimumSize = new Vector2(150, 0);
+            thresholdLabel.VerticalAlignment = VerticalAlignment.Center;
+            thresholdRow.AddChild(thresholdLabel);
+
+            var thresholdOption = Ui.MakeOption(15);
+            thresholdOption.Name = "overhold_threshold";
+            thresholdOption.CustomMinimumSize = new Vector2(280, 28);
+            for (int i = 0; i <= worst; i++)
+                thresholdOption.AddItem(Ui.T("hold.overholdThresholdItem", set.NameOf(i),
+                    $"{Math.Max(0, set.Windows[i].Late):0.#}"));
+            int manualIndex = worst + 1;
+            thresholdOption.AddItem(Ui.T("hold.overholdThresholdManual"));
+            bool thresholdIsManual = mech.OverholdThresholdTier < 0 || mech.OverholdThresholdTier > worst;
+            thresholdOption.Selected = thresholdIsManual
+                ? manualIndex
+                : Math.Clamp(mech.OverholdThresholdTier, 0, worst);
+            thresholdOption.Disabled = !editable;
+
+            Control? manualRow = null;
+            thresholdOption.ItemSelected += index =>
+            {
+                int selected = (int)index;
+                if (selected >= manualIndex)
+                {
+                    mech.OverholdThresholdTier = -1;
+                    if (manualRow != null) manualRow.Visible = true;
+                }
+                else
+                {
+                    mech.OverholdThresholdTier = Math.Clamp(selected, 0, worst);
+                    mech.OverholdMissMs = Math.Max(0, set.Windows[mech.OverholdThresholdTier].Late);
+                    if (manualRow != null) manualRow.Visible = false;
+                }
+                SaveEdits();
+                UpdateExplain(set, mech.TailWindowMultiplier, null);
+            };
+            thresholdRow.AddChild(thresholdOption);
+            thresholdRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            thresholdBox.AddChild(thresholdRow);
+
+            manualRow = MakeMechanicSlider(Ui.T("hold.overholdManual"), 0, 2000, 10,
                 mech.OverholdMissMs, editable,
-                v => { mech.OverholdMissMs = v; SaveEdits(); }));
+                v =>
+                {
+                    mech.OverholdMissMs = v;
+                    mech.OverholdThresholdTier = -1;
+                    SaveEdits();
+                    UpdateExplain(set, mech.TailWindowMultiplier, null);
+                });
+            manualRow.Visible = thresholdIsManual;
+            thresholdBox.AddChild(manualRow);
+            box.AddChild(thresholdBox);
 
             // 判定上限下拉：列出每一档（含 MISS），选哪档最高就只能拿到哪档
             var overholdRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
@@ -731,8 +821,8 @@ public sealed partial class JudgeEditorScreen : Screen
             overholdRow.AddChild(overholdLabel);
 
             var overholdOption = Ui.MakeOption(15);
+            overholdOption.Name = "overhold_cap";
             overholdOption.CustomMinimumSize = new Vector2(280, 28);
-            int worst = set.Windows.Count - 1;
             for (int i = 0; i <= worst; i++)
                 overholdOption.AddItem(Ui.T("hold.overholdCapItem", set.NameOf(i)));
             overholdOption.Selected = mech.OverholdCap < 0
@@ -744,18 +834,40 @@ public sealed partial class JudgeEditorScreen : Screen
                 // 选最差档（MISS）时存 -1：档位增减后永远指向 Miss
                 mech.OverholdCap = (int)index >= worst ? -1 : (int)index;
                 SaveEdits();
+                UpdateExplain(set, mech.TailWindowMultiplier, null);
             };
             overholdRow.AddChild(overholdOption);
             overholdRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             box.AddChild(overholdRow);
         }
 
-        // 头尾分开 / 断面身专属：面尾续接上限
+        // 头尾分开 / 断面身专属：面尾续接上限（同样改成选择具体判定档位）
         if (mech.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
-            box.AddChild(MakeMechanicSlider(Ui.T("hold.reboundTier"), 0, 6, 1,
-                mech.ReboundMaxTier, editable,
-                v => { mech.ReboundMaxTier = (int)Math.Round(v); SaveEdits(); }));
+            int worst = set.Windows.Count - 1;
+            var reboundRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            reboundRow.AddThemeConstantOverride("separation", 12);
+            var reboundLabel = Ui.MakeLabel(Ui.T("hold.reboundTier"), 16, Ui.Text);
+            reboundLabel.CustomMinimumSize = new Vector2(150, 0);
+            reboundLabel.VerticalAlignment = VerticalAlignment.Center;
+            reboundRow.AddChild(reboundLabel);
+
+            var reboundOption = Ui.MakeOption(15);
+            reboundOption.Name = "rebound_tier";
+            reboundOption.CustomMinimumSize = new Vector2(280, 28);
+            for (int i = 0; i <= worst; i++)
+                reboundOption.AddItem(Ui.T("hold.reboundTierItem", set.NameOf(i)));
+            reboundOption.Selected = Math.Clamp(mech.ReboundMaxTier, 0, worst);
+            reboundOption.Disabled = !editable;
+            reboundOption.ItemSelected += index =>
+            {
+                mech.ReboundMaxTier = Math.Clamp((int)index, 0, worst);
+                SaveEdits();
+                UpdateExplain(set, mech.TailWindowMultiplier, null);
+            };
+            reboundRow.AddChild(reboundOption);
+            reboundRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            box.AddChild(reboundRow);
 
             // 面身松开的两个独立开关：是否断连 / 是否影响尾判上限
             var bodyBreakCombo = new CheckBox
@@ -837,7 +949,9 @@ public sealed partial class JudgeEditorScreen : Screen
                 $"{scaled:0.0}",
                 $"{mean:0.0}",
                 tierName,
-                $"{bestWindow:0.#}");
+                $"{bestWindow:0.#}",
+                OverholdThresholdText(set),
+                OverholdCapText(set));
         }
 
         if (m.Kind == HoldMechanicKind.NoTailCombo)
@@ -856,16 +970,42 @@ public sealed partial class JudgeEditorScreen : Screen
                 $"{bestWindow:0.#}",
                 $"{bestWindow * m.TailWindowMultiplier:0.#}",
                 m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}",
-                Ui.T("hold.tierOrdinal", m.ReboundMaxTier),
-                $"{m.OverholdMissMs:0}");
+                ReboundCapText(set),
+                OverholdThresholdText(set),
+                OverholdCapText(set));
         }
 
         return Ui.T("hold.explainSeparate",
             $"{m.TailWindowMultiplier:0.00}",
             $"{bestWindow:0.#}",
             $"{bestWindow * m.TailWindowMultiplier:0.#}",
-            $"{m.OverholdMissMs:0}",
-            Ui.T("hold.tierOrdinal", m.ReboundMaxTier));
+            OverholdThresholdText(set),
+            ReboundCapText(set),
+            OverholdCapText(set));
+    }
+
+    private static string OverholdThresholdText(JudgeSet set)
+    {
+        var m = set.HoldMechanics;
+        if (m.OverholdThresholdTier >= 0 && m.OverholdThresholdTier < set.Windows.Count)
+            return Ui.T("hold.overholdThresholdItem", set.NameOf(m.OverholdThresholdTier),
+                $"{Math.Max(0, set.Windows[m.OverholdThresholdTier].Late):0.#}");
+        return Ui.T("hold.overholdManualValue", $"{m.OverholdMissMs:0.#}");
+    }
+
+    private static string OverholdCapText(JudgeSet set)
+    {
+        int worst = Math.Max(0, set.Windows.Count - 1);
+        int index = set.HoldMechanics.OverholdCap < 0
+            ? worst
+            : Math.Clamp(set.HoldMechanics.OverholdCap, 0, worst);
+        return set.NameOf(index);
+    }
+
+    private static string ReboundCapText(JudgeSet set)
+    {
+        int worst = Math.Max(0, set.Windows.Count - 1);
+        return set.NameOf(Math.Clamp(set.HoldMechanics.ReboundMaxTier, 0, worst));
     }
 
     /// <summary>一行滑条（带数值），用于机制参数。</summary>
@@ -907,6 +1047,15 @@ public sealed partial class JudgeEditorScreen : Screen
         return row;
     }
 
+    /// <summary>小尺寸 − / + / ↑ / ↓ 按钮：覆盖全局按钮的大内边距，避免把判定表撑出屏幕。</summary>
+    private static void ApplyCompactButtonStyle(Button button)
+    {
+        button.AddThemeFontSizeOverride("font_size", 16);
+        button.AddThemeStyleboxOverride("normal", Ui.Style(0, new Color("1f2836"), new Color("39465a"), 1, 7, 4, 0));
+        button.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("2b3849"), Ui.Accent, 1, 7, 4, 0));
+        button.AddThemeStyleboxOverride("pressed", Ui.Style(0, new Color("0f1620"), Ui.Accent, 2, 7, 4, 0));
+    }
+
     /// <summary>
     /// 带步进按钮的数值输入。改成「边输入边保存」：
     /// - TextChanged 就写入模型并落盘，不再要求按回车；
@@ -921,6 +1070,7 @@ public sealed partial class JudgeEditorScreen : Screen
         box.AddThemeConstantOverride("separation", 2);
 
         var minus = new Button { Text = "−", CustomMinimumSize = new Vector2(24, 30), Disabled = !editable };
+        ApplyCompactButtonStyle(minus);
         double current = value;
         var edit = new LineEdit
         {
@@ -930,6 +1080,7 @@ public sealed partial class JudgeEditorScreen : Screen
             Alignment = HorizontalAlignment.Center,
         };
         var plus = new Button { Text = "+", CustomMinimumSize = new Vector2(24, 30), Disabled = !editable };
+        ApplyCompactButtonStyle(plus);
 
         void ApplyText(string text)
         {

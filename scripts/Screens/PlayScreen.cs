@@ -2144,6 +2144,9 @@ public sealed partial class PlayScreen : Screen
             ? js.WorstIndex
             : Math.Clamp(_mechanics.OverholdCap, 0, js.WorstIndex);
 
+    /// <summary>按住不松阈值：优先使用用户选择的判定档位晚窗口，否则用手动 ms。</summary>
+    private double OverholdThresholdMs(JudgeSet js) => _mechanics.EffectiveOverholdMs(js);
+
     /// <summary>
     /// 已判定音符是否到了按消失方式移除的时刻。
     /// 0 = 滚出屏幕才消失（留出判定线以下的出口区余量），1 = 判定瞬间，2 = 过判定线。
@@ -2315,12 +2318,14 @@ public sealed partial class PlayScreen : Screen
                 }
                 else if (_mechanics.Kind == HoldMechanicKind.Combined)
                 {
-                    // ---- V1 机制：按过头（过了尾巴还没松）----
-                    if (_songTime > note.Data.EndTime)
+                    // ---- 按过头：只有按住时间超过用户选定的判定窗口才自动结算 ----
+                    double overholdAfter = OverholdThresholdMs(js);
+                    if (held && _songTime > note.Data.EndTime + overholdAfter)
                     {
                         note.Overheld = true;
                         note.ReleaseDelta = _songTime - note.Data.EndTime;
                         note.HoldDone = true;
+                        note.ReleaseJudged = true;
                         // 按头精度给中段档，再套「按住不松判定上限」（默认 = 最差档，即 Miss）
                         int judge = Math.Max(
                             JudgeHold(js, note.HeadDelta, note.ReleaseDelta, false, true),
@@ -2330,13 +2335,14 @@ public sealed partial class PlayScreen : Screen
                         continue;
                     }
 
-                    // ---- V1 机制：中途松手 ----
+                    // ---- 中途松手（或在阈值内正常松手）----
                     if (!held)
                     {
+                        bool early = _songTime < note.Data.EndTime;
                         note.HoldDone = true;
-                        note.Dropped = true;
+                        note.Dropped = early;
                         note.ReleaseDelta = _songTime - note.Data.EndTime;
-                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, true, false), note);
+                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, early, false), note);
                         note.JudgeDone = true;
                         continue;
                     }
@@ -2362,7 +2368,8 @@ public sealed partial class PlayScreen : Screen
                 }
 
                 // 按住不松：超过设定阈值按「按住不松判定上限」结算（默认 = 最差档，即 Miss）
-                if (_mechanics.OverholdMissMs > 0 && releaseDelta > _mechanics.OverholdMissMs)
+                double overholdAfter = OverholdThresholdMs(js);
+                if (overholdAfter > 0 && releaseDelta > overholdAfter)
                 {
                     note.ReleaseDelta = releaseDelta;
                     note.ReleaseJudged = true;
@@ -2421,7 +2428,7 @@ public sealed partial class PlayScreen : Screen
                 if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
                 {
                     // 给松手 / 按过头留足时间，避免在正常松手之前就把长条清掉
-                    double grace = Math.Max(MaxTailWindow(js), _mechanics.OverholdMissMs);
+                    double grace = Math.Max(MaxTailWindow(js), OverholdThresholdMs(js));
                     if (_songTime > note.Data.EndTime + grace + 100)
                     {
                         // 兜底：命中但一直未结算（如不松阈值=0 且始终按住）时补一条面尾 Miss，
@@ -2437,11 +2444,27 @@ public sealed partial class PlayScreen : Screen
                 }
                 else
                 {
-                    if (_songTime > note.Data.EndTime + 300)
+                    // 头尾结合也要等按住不松阈值过后再清理；否则阈值设得比 300ms 长时，
+                    // 音符会先被清掉，永远等不到自动结算。
+                    double grace = _mechanics.Kind == HoldMechanicKind.Combined
+                        ? Math.Max(300.0, OverholdThresholdMs(js) + 100.0)
+                        : 300.0;
+                    if (_songTime > note.Data.EndTime + grace)
                     {
-                        // 兜底：只判面头机制的漏网音符补一条面头判定，避免漏判
-                        if (IsHeadOnlyFamily(_mechanics.Kind) && note.Hit && !note.HoldDone)
-                            AddJudgement(note.PendingJudge, note);
+                        // 兜底：只判面头机制补一条面头判定；头尾结合补一条按上限的结算。
+                        if (note.Hit && !note.ReleaseJudged)
+                        {
+                            if (_mechanics.Kind == HoldMechanicKind.Combined)
+                            {
+                                note.Overheld = true;
+                                note.ReleaseJudged = true;
+                                AddJudgement(OverholdCapOf(js), note);
+                            }
+                            else if (IsHeadOnlyFamily(_mechanics.Kind) && !note.HoldDone)
+                            {
+                                AddJudgement(note.PendingJudge, note);
+                            }
+                        }
                         note.JudgeDone = true;
                     }
                 }

@@ -205,6 +205,38 @@ public static class JudgeSets
         set.Normalize();
     }
 
+    /// <summary>把某一档上移 / 下移（delta = -1 / +1），保留档位对象本身。</summary>
+    public static bool MoveWindow(JudgeSet set, int from, int delta)
+    {
+        int to = from + delta;
+        if (from < 0 || from >= set.Windows.Count || to < 0 || to >= set.Windows.Count || delta == 0)
+            return false;
+
+        var window = set.Windows[from];
+        set.Windows.RemoveAt(from);
+        set.Windows.Insert(to, window);
+
+        // 移动档位时同步修正所有「按索引指向某一档」的机制参数，
+        // 避免移动后按住不松上限 / 续接上限指向了别的判定。
+        var mech = set.HoldMechanics;
+        mech.OverholdCap = RemapWindowIndex(mech.OverholdCap, from, to);
+        mech.ReboundMaxTier = RemapWindowIndex(mech.ReboundMaxTier, from, to);
+        mech.OverholdThresholdTier = RemapWindowIndex(mech.OverholdThresholdTier, from, to);
+
+        set.Normalize();
+        return true;
+    }
+
+    private static int RemapWindowIndex(int index, int from, int to)
+    {
+        // -1 是「手动」/「最差档」的哨兵值，不跟随移动。
+        if (index < 0) return index;
+        if (index == from) return to;
+        if (from < to && index > from && index <= to) return index - 1;
+        if (to < from && index >= to && index < from) return index + 1;
+        return index;
+    }
+
     // ---------- 存取 ----------
 
     private sealed class StoreModel
@@ -230,6 +262,7 @@ public static class JudgeSets
         public int HoldMechanic { get; set; }
         public double TailMultiplier { get; set; } = 1.5;
         public double OverholdMissMs { get; set; } = 120;
+        public int OverholdThresholdTier { get; set; } = -1;
         public int OverholdCap { get; set; } = -1;
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
@@ -292,6 +325,7 @@ public static class JudgeSets
                             : HoldMechanicKind.Combined,
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         OverholdMissMs = Math.Clamp(sm.OverholdMissMs, 0, 2000),
+                        OverholdThresholdTier = sm.OverholdThresholdTier,
                         OverholdCap = sm.OverholdCap,
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
@@ -357,6 +391,7 @@ public static class JudgeSets
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
+                    OverholdThresholdTier = set.HoldMechanics.OverholdThresholdTier,
                     OverholdCap = set.HoldMechanics.OverholdCap,
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,

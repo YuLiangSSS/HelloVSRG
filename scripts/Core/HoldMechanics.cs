@@ -75,10 +75,17 @@ public sealed class HoldMechanics
     public double TailWindowMultiplier = 1.5;
 
     /// <summary>
-    /// 「按住不松」阈值（毫秒）：长条尾之后继续按住超过这个毫秒数就按
-    /// <see cref="OverholdCap"/> 结算。0 表示永不因不松结算。
+    /// 「按住不松」手动阈值（毫秒）：仅当 <see cref="OverholdThresholdTier"/> = -1 时使用。
+    /// 长条尾之后继续按住超过这个毫秒数就按 <see cref="OverholdCap"/> 结算。
     /// </summary>
     public double OverholdMissMs = 120;
+
+    /// <summary>
+    /// 按住不松阈值选择的判定档位：
+    /// -1 = 手动阈值（使用 <see cref="OverholdMissMs"/>）；0..N = 使用对应档位的晚窗口作为阈值。
+    /// 用索引而不是固定 ms，改判定窗口或 BPM 关联判定时阈值会自动跟着档位走。
+    /// </summary>
+    public int OverholdThresholdTier = -1;
 
     /// <summary>
     /// 按住不松时的判定上限（从最好档数起，0 = 最好档即不降级，越大越差）。
@@ -125,6 +132,7 @@ public sealed class HoldMechanics
         Kind = Kind,
         TailWindowMultiplier = TailWindowMultiplier,
         OverholdMissMs = OverholdMissMs,
+        OverholdThresholdTier = OverholdThresholdTier,
         OverholdCap = OverholdCap,
         ReboundMaxTier = ReboundMaxTier,
         ReboundWindowMs = ReboundWindowMs,
@@ -149,5 +157,13 @@ public sealed class HoldMechanics
     {
         double scaledTail = ScaleTailErrorForCombined(tailError);
         return (Math.Abs(headError) + Math.Abs(scaledTail)) * 0.5;
+    }
+
+    /// <summary>解析当前配置下的按住不松阈值；判定集会按音符 BPM 传入实际窗口。</summary>
+    public double EffectiveOverholdMs(JudgeSet set)
+    {
+        if (OverholdThresholdTier >= 0 && set.Windows.Count > OverholdThresholdTier)
+            return Math.Max(0, set.Windows[OverholdThresholdTier].Late);
+        return Math.Max(0, OverholdMissMs);
     }
 }
