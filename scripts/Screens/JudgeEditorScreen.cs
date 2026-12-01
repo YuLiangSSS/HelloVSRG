@@ -1054,6 +1054,10 @@ public sealed partial class JudgeEditorScreen : Screen
         button.AddThemeStyleboxOverride("normal", Ui.Style(0, new Color("1f2836"), new Color("39465a"), 1, 7, 4, 0));
         button.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("2b3849"), Ui.Accent, 1, 7, 4, 0));
         button.AddThemeStyleboxOverride("pressed", Ui.Style(0, new Color("0f1620"), Ui.Accent, 2, 7, 4, 0));
+        // 禁用态也必须用同样的小内边距；否则会回退到全局 Button 的 26px 左右内边距，
+        // 导致首尾行被禁用的 ↑ / ↓ 按钮明显比可用的按钮大一圈。
+        button.AddThemeStyleboxOverride("disabled", Ui.Style(0, new Color("141922"), new Color("2a2f38"), 1, 7, 4, 0));
+        button.AddThemeColorOverride("font_disabled_color", Ui.TextDim);
     }
 
     /// <summary>
