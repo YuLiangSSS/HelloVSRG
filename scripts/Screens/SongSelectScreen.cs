@@ -3765,69 +3765,86 @@ public sealed partial class SongSelectScreen : Screen
         if (_modOverlay != null && _modOverlay.Visible) return;
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
 
-        switch (key.Keycode)
+        if (KeyBindings.Matches(key, BindAction.SelectBack))
         {
-            case Key.Escape:
-                StopPreview();
-                Game.Instance?.GoBack();
-                AcceptEvent();
-                break;
+            StopPreview();
+            Game.Instance?.GoBack();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Enter:
-            case Key.KpEnter:
-                StartSelected();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectPlay)
+            || (key.Keycode == Key.KpEnter && KeyBindings.IsEnabled(BindAction.SelectPlay)))
+        {
+            StartSelected();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Up:
-                MoveSong(-1);
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectPrevSong))
+        {
+            MoveSong(-1);
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Down:
-                MoveSong(1);
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectNextSong))
+        {
+            MoveSong(1);
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Left:
-                MoveChart(-1);
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectPrevChart))
+        {
+            MoveChart(-1);
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Right:
-                MoveChart(1);
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectNextChart))
+        {
+            MoveChart(1);
+            AcceptEvent();
+            return;
+        }
 
-            // 收藏 / 练习 / 自动回放 / 速率微调：常用操作都给快捷键
-            case Key.F:
-                OnToggleFavorite();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectFavorite))
+        {
+            OnToggleFavorite();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.P:
-                OnPracticePressed();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectPractice))
+        {
+            OnPracticePressed();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.A:
-                OnAutoplayPressed();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectAutoplay))
+        {
+            OnAutoplayPressed();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Bracketleft:
-                _mods.Rate = Math.Clamp(_mods.Rate - GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
-                Settings.SetActiveMods(_mods);
-                RefreshModsPanel();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectRateDown))
+        {
+            _mods.Rate = Math.Clamp(_mods.Rate - GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
+            Settings.SetActiveMods(_mods);
+            RefreshModsPanel();
+            AcceptEvent();
+            return;
+        }
 
-            case Key.Bracketright:
-                _mods.Rate = Math.Clamp(_mods.Rate + GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
-                Settings.SetActiveMods(_mods);
-                RefreshModsPanel();
-                AcceptEvent();
-                break;
+        if (KeyBindings.Matches(key, BindAction.SelectRateUp))
+        {
+            _mods.Rate = Math.Clamp(_mods.Rate + GameMods.RateStep, GameMods.MinRate, GameMods.MaxRate);
+            Settings.SetActiveMods(_mods);
+            RefreshModsPanel();
+            AcceptEvent();
         }
     }
 

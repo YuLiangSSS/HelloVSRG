@@ -45,9 +45,16 @@ public sealed partial class KeyBindButton : Button
     public void Refresh()
     {
         if (_waiting) return;
-        Text = IsLane
-            ? KeyBindings.KeyName(KeyBindings.GetLane(KeyMode, Lane))
-            : KeyBindings.GetCombo(Action ?? BindAction.Pause).DisplayName();
+        if (IsLane)
+        {
+            Disabled = false;
+            Text = KeyBindings.KeyName(KeyBindings.GetLane(KeyMode, Lane));
+            return;
+        }
+
+        var action = Action ?? BindAction.Pause;
+        Disabled = !KeyBindings.IsEnabled(action);
+        Text = KeyBindings.GetCombo(action).DisplayName();
     }
 
     private void OnPressed()

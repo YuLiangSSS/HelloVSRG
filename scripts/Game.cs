@@ -537,15 +537,15 @@ public sealed partial class Game : Control
         if (@event is InputEventKey key && key.Pressed && !key.Echo)
         {
             // 全局通知卡片覆盖层（默认 F2，可在设置里改）
-            if (KeyCombo.FromEvent(key).Equals(KeyBindings.GetCombo(BindAction.ToggleNotifications)))
+            if (KeyBindings.Matches(key, BindAction.ToggleNotifications))
             {
                 _notifications.Toggle();
                 AcceptEvent();
                 return;
             }
 
-            // F1 快捷键速查浮层（游玩中不弹出，避免干扰）
-            if (key.Keycode == Key.F1)
+            // 快捷键速查浮层（默认 F1，可在设置里改；游玩中不弹出，避免干扰）
+            if (KeyBindings.Matches(key, BindAction.ToggleHelp))
             {
                 if (_current is PlayScreen)
                 {
@@ -557,8 +557,8 @@ public sealed partial class Game : Control
                 return;
             }
 
-            // F11 切换全屏，不管在哪一屏都可用
-            if (key.Keycode == Key.F11)
+            // 全屏切换（默认 F11，可在设置里改）
+            if (KeyBindings.Matches(key, BindAction.ToggleFullscreen))
             {
                 Settings.SetFullscreen(!Settings.Fullscreen);
 

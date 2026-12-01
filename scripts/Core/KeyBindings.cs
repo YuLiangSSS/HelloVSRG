@@ -63,9 +63,28 @@ public readonly struct KeyCombo : IEquatable<KeyCombo>
     };
 }
 
-/// <summary>可自定义的全局动作快捷键。</summary>
+/// <summary>快捷键所属界面；不同界面可以使用同一个按键而互不冲突。</summary>
+public enum BindScope
+{
+    Global,
+    Gameplay,
+    SongSelect,
+    Result,
+    Listening,
+}
+
+/// <summary>可自定义的快捷键动作。</summary>
 public enum BindAction
 {
+    /// <summary>打开 / 关闭全局通知卡片覆盖层。</summary>
+    ToggleNotifications,
+
+    /// <summary>打开 / 关闭快捷键速查浮层。</summary>
+    ToggleHelp,
+
+    /// <summary>切换全屏。</summary>
+    ToggleFullscreen,
+
     /// <summary>落速降低（音符下落变慢）。</summary>
     ScrollSlower,
 
@@ -90,8 +109,62 @@ public enum BindAction
     /// <summary>跳过休息段 / 前奏（跳到下一个音符前）。</summary>
     SkipRest,
 
-    /// <summary>打开 / 关闭全局通知卡片覆盖层。</summary>
-    ToggleNotifications,
+    /// <summary>自动演示时暂停 / 继续。</summary>
+    AutoplayPause,
+
+    /// <summary>选歌界面：开始游戏。</summary>
+    SelectPlay,
+
+    /// <summary>选歌界面：上一首歌曲。</summary>
+    SelectPrevSong,
+
+    /// <summary>选歌界面：下一首歌曲。</summary>
+    SelectNextSong,
+
+    /// <summary>选歌界面：上一个难度。</summary>
+    SelectPrevChart,
+
+    /// <summary>选歌界面：下一个难度。</summary>
+    SelectNextChart,
+
+    /// <summary>选歌界面：收藏歌曲。</summary>
+    SelectFavorite,
+
+    /// <summary>选歌界面：打开练习模式。</summary>
+    SelectPractice,
+
+    /// <summary>选歌界面：自动回放。</summary>
+    SelectAutoplay,
+
+    /// <summary>选歌界面：降低速率。</summary>
+    SelectRateDown,
+
+    /// <summary>选歌界面：提高速率。</summary>
+    SelectRateUp,
+
+    /// <summary>选歌界面：返回。</summary>
+    SelectBack,
+
+    /// <summary>结算界面：重试。</summary>
+    ResultRetry,
+
+    /// <summary>结算界面：返回。</summary>
+    ResultBack,
+
+    /// <summary>听歌界面：播放 / 暂停。</summary>
+    ListeningPlayPause,
+
+    /// <summary>听歌界面：上一首。</summary>
+    ListeningPrev,
+
+    /// <summary>听歌界面：下一首。</summary>
+    ListeningNext,
+
+    /// <summary>听歌界面：切换可视化。</summary>
+    ListeningVisual,
+
+    /// <summary>听歌界面：退出。</summary>
+    ListeningBack,
 }
 
 /// <summary>
@@ -106,9 +179,13 @@ public static class KeyBindings
     /// <summary>支持的游戏键数。</summary>
     public static readonly int[] KeyModes = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18 };
 
-    /// <summary>按设置页展示顺序排列。</summary>
+    /// <summary>按设置页展示顺序排列（按界面分组）。</summary>
     public static readonly BindAction[] Order =
     {
+        BindAction.ToggleNotifications,
+        BindAction.ToggleHelp,
+        BindAction.ToggleFullscreen,
+
         BindAction.ScrollSlower,
         BindAction.ScrollFaster,
         BindAction.OffsetDecrease,
@@ -117,11 +194,46 @@ public static class KeyBindings
         BindAction.Retry,
         BindAction.SkipRest,
         BindAction.ReloadSkin,
-        BindAction.ToggleNotifications,
+        BindAction.AutoplayPause,
+
+        BindAction.SelectPlay,
+        BindAction.SelectPrevSong,
+        BindAction.SelectNextSong,
+        BindAction.SelectPrevChart,
+        BindAction.SelectNextChart,
+        BindAction.SelectFavorite,
+        BindAction.SelectPractice,
+        BindAction.SelectAutoplay,
+        BindAction.SelectRateDown,
+        BindAction.SelectRateUp,
+        BindAction.SelectBack,
+
+        BindAction.ResultRetry,
+        BindAction.ResultBack,
+
+        BindAction.ListeningPlayPause,
+        BindAction.ListeningPrev,
+        BindAction.ListeningNext,
+        BindAction.ListeningVisual,
+        BindAction.ListeningBack,
+    };
+
+    /// <summary>设置页分组顺序。</summary>
+    public static readonly BindScope[] Scopes =
+    {
+        BindScope.Global,
+        BindScope.Gameplay,
+        BindScope.SongSelect,
+        BindScope.Result,
+        BindScope.Listening,
     };
 
     private static readonly Dictionary<BindAction, KeyCombo> Defaults = new()
     {
+        [BindAction.ToggleNotifications] = new(Key.F2),
+        [BindAction.ToggleHelp] = new(Key.F1),
+        [BindAction.ToggleFullscreen] = new(Key.F11),
+
         [BindAction.ScrollSlower] = new(Key.F3),
         [BindAction.ScrollFaster] = new(Key.F4),
         [BindAction.OffsetDecrease] = new(Key.F5),
@@ -133,10 +245,34 @@ public static class KeyBindings
         // 与 osu 一致：Ctrl+Alt+Shift+S 重载皮肤
         [BindAction.ReloadSkin] = new(Key.S,
             KeyModifierMask.MaskCtrl | KeyModifierMask.MaskAlt | KeyModifierMask.MaskShift),
-        [BindAction.ToggleNotifications] = new(Key.F2),
+        [BindAction.AutoplayPause] = new(Key.Space),
+
+        [BindAction.SelectPlay] = new(Key.Enter),
+        [BindAction.SelectPrevSong] = new(Key.Up),
+        [BindAction.SelectNextSong] = new(Key.Down),
+        [BindAction.SelectPrevChart] = new(Key.Left),
+        [BindAction.SelectNextChart] = new(Key.Right),
+        [BindAction.SelectFavorite] = new(Key.F),
+        [BindAction.SelectPractice] = new(Key.P),
+        [BindAction.SelectAutoplay] = new(Key.A),
+        [BindAction.SelectRateDown] = new(Key.Bracketleft),
+        [BindAction.SelectRateUp] = new(Key.Bracketright),
+        [BindAction.SelectBack] = new(Key.Escape),
+
+        [BindAction.ResultRetry] = new(Key.Enter),
+        [BindAction.ResultBack] = new(Key.Escape),
+
+        [BindAction.ListeningPlayPause] = new(Key.Space),
+        [BindAction.ListeningPrev] = new(Key.Left),
+        [BindAction.ListeningNext] = new(Key.Right),
+        [BindAction.ListeningVisual] = new(Key.V),
+        [BindAction.ListeningBack] = new(Key.Escape),
     };
 
     private static readonly Dictionary<BindAction, KeyCombo> Current = new(Defaults);
+
+    /// <summary>被用户单独禁用的动作。禁用只影响触发，不删除已保存的按键。</summary>
+    private static readonly HashSet<BindAction> Disabled = new();
 
     /// <summary>各键数的默认轨道按键，按列从左到右。</summary>
     private static readonly Dictionary<int, Key[]> DefaultLanes = new()
@@ -193,9 +329,74 @@ public static class KeyBindings
 
     public static Key GetDefault(BindAction action) => GetDefaultCombo(action).Key;
 
+    public static bool IsEnabled(BindAction action) => !Disabled.Contains(action);
+
+    public static void SetEnabled(BindAction action, bool enabled)
+    {
+        if (enabled) Disabled.Remove(action);
+        else Disabled.Add(action);
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static BindScope ScopeOf(BindAction action) => action switch
+    {
+        BindAction.ToggleNotifications or BindAction.ToggleHelp or BindAction.ToggleFullscreen
+            => BindScope.Global,
+        BindAction.ScrollSlower or BindAction.ScrollFaster
+            or BindAction.OffsetDecrease or BindAction.OffsetIncrease
+            or BindAction.Pause or BindAction.Retry or BindAction.ReloadSkin
+            or BindAction.SkipRest or BindAction.AutoplayPause
+            => BindScope.Gameplay,
+        BindAction.SelectPlay or BindAction.SelectPrevSong or BindAction.SelectNextSong
+            or BindAction.SelectPrevChart or BindAction.SelectNextChart
+            or BindAction.SelectFavorite or BindAction.SelectPractice or BindAction.SelectAutoplay
+            or BindAction.SelectRateDown or BindAction.SelectRateUp or BindAction.SelectBack
+            => BindScope.SongSelect,
+        BindAction.ResultRetry or BindAction.ResultBack => BindScope.Result,
+        BindAction.ListeningPlayPause or BindAction.ListeningPrev or BindAction.ListeningNext
+            or BindAction.ListeningVisual or BindAction.ListeningBack => BindScope.Listening,
+        _ => BindScope.Global,
+    };
+
+    public static List<BindAction> ForScope(BindScope scope)
+    {
+        var result = new List<BindAction>();
+        foreach (var action in Order)
+            if (ScopeOf(action) == scope) result.Add(action);
+        return result;
+    }
+
+    public static string ScopeLabelKey(BindScope scope) => scope switch
+    {
+        BindScope.Global => "bind.scopeGlobal",
+        BindScope.Gameplay => "bind.scopeGameplay",
+        BindScope.SongSelect => "bind.scopeSongSelect",
+        BindScope.Result => "bind.scopeResult",
+        BindScope.Listening => "bind.scopeListening",
+        _ => "bind.scopeGlobal",
+    };
+
+    /// <summary>该动作是否可以让某个按键事件触发；禁用动作永远返回 false。</summary>
+    public static bool Matches(InputEventKey evt, BindAction action)
+    {
+        if (!IsEnabled(action)) return false;
+        var combo = GetCombo(action);
+        if (combo.IsNone || combo.Key != evt.Keycode) return false;
+        var processed = evt.GetModifiersMask() & ModifierMaskAll;
+        return processed == (combo.Modifiers & ModifierMaskAll);
+    }
+
+    private const KeyModifierMask ModifierMaskAll =
+        KeyModifierMask.MaskCtrl | KeyModifierMask.MaskShift
+        | KeyModifierMask.MaskAlt | KeyModifierMask.MaskMeta;
+
     /// <summary>本地化 key。</summary>
     public static string LabelKey(BindAction action) => action switch
     {
+        BindAction.ToggleNotifications => "bind.notifications",
+        BindAction.ToggleHelp => "bind.toggleHelp",
+        BindAction.ToggleFullscreen => "bind.toggleFullscreen",
         BindAction.ScrollSlower => "bind.scrollSlower",
         BindAction.ScrollFaster => "bind.scrollFaster",
         BindAction.OffsetDecrease => "bind.offsetDecrease",
@@ -204,7 +405,25 @@ public static class KeyBindings
         BindAction.Retry => "bind.retry",
         BindAction.SkipRest => "bind.skipRest",
         BindAction.ReloadSkin => "bind.reloadSkin",
-        BindAction.ToggleNotifications => "bind.notifications",
+        BindAction.AutoplayPause => "bind.autoplayPause",
+        BindAction.SelectPlay => "bind.selectPlay",
+        BindAction.SelectPrevSong => "bind.selectPrevSong",
+        BindAction.SelectNextSong => "bind.selectNextSong",
+        BindAction.SelectPrevChart => "bind.selectPrevChart",
+        BindAction.SelectNextChart => "bind.selectNextChart",
+        BindAction.SelectFavorite => "bind.selectFavorite",
+        BindAction.SelectPractice => "bind.selectPractice",
+        BindAction.SelectAutoplay => "bind.selectAutoplay",
+        BindAction.SelectRateDown => "bind.selectRateDown",
+        BindAction.SelectRateUp => "bind.selectRateUp",
+        BindAction.SelectBack => "bind.selectBack",
+        BindAction.ResultRetry => "bind.resultRetry",
+        BindAction.ResultBack => "bind.resultBack",
+        BindAction.ListeningPlayPause => "bind.listeningPlayPause",
+        BindAction.ListeningPrev => "bind.listeningPrev",
+        BindAction.ListeningNext => "bind.listeningNext",
+        BindAction.ListeningVisual => "bind.listeningVisual",
+        BindAction.ListeningBack => "bind.listeningBack",
         _ => "bind.unknown",
     };
 
@@ -222,17 +441,27 @@ public static class KeyBindings
             return true;
         }
 
+        var actionScope = ScopeOf(action);
         foreach (var other in Order)
         {
             if (other == action) continue;
+            var otherScope = ScopeOf(other);
+            // 全局动作在所有界面生效；同界面动作之间也不能撞键。
+            // 不同界面（例如选歌 A 和结算 A）可以使用同一个按键。
+            if (actionScope != BindScope.Global && otherScope != BindScope.Global
+                && actionScope != otherScope)
+                continue;
             if (!GetCombo(other).Equals(combo)) continue;
             conflictWith = Ui_T(LabelKey(other));
             return true;
         }
 
-        // 没带修饰键时才检查轨道按键冲突：
-        // Ctrl+Alt+Shift+S 这类组合键不可能和单纯的方向键/轨道键撞车
-        if (!combo.HasModifiers && FindLaneConflict(combo.Key, out int modes, out int lane))
+        // 没带修饰键时才检查轨道按键冲突。只有全局 / 游玩动作会与打歌轨道冲突；
+        // 选歌 / 结算 / 听歌里的 A、F、Space 等不应被 8K 轨道按键挡住。
+        // AutoplayPause 只在自动演示中生效，也不占用打歌轨道。
+        if (!combo.HasModifiers && action != BindAction.AutoplayPause
+            && actionScope is BindScope.Global or BindScope.Gameplay
+            && FindLaneConflict(combo.Key, out int modes, out int lane))
         {
             conflictWith = Ui_T("bind.conflictLane", modes, lane + 1);
             return true;
@@ -314,6 +543,9 @@ public static class KeyBindings
         // 不能把这类组合键按主键拆开算冲突。
         foreach (var action in Order)
         {
+            if (!IsEnabled(action) || action == BindAction.AutoplayPause) continue;
+            var scope = ScopeOf(action);
+            if (scope is not (BindScope.Global or BindScope.Gameplay)) continue;
             var combo = GetCombo(action);
             if (combo.HasModifiers) continue;
             if (combo.Key != key) continue;
@@ -390,6 +622,7 @@ public static class KeyBindings
     public static void Load()
     {
         foreach (var action in Order) Current[action] = GetDefaultCombo(action);
+        Disabled.Clear();
 
         Lanes.Clear();
         foreach (int mode in KeyModes) Lanes[mode] = BuildDefaultLanes(mode);
@@ -415,6 +648,9 @@ public static class KeyBindings
                 : (int)GetDefaultCombo(action).Modifiers;
 
             Current[action] = new KeyCombo(key, (KeyModifierMask)mods);
+            var enabledValue = config.GetValue(ActionSection, action + "_enabled", true);
+            if (enabledValue.VariantType == Variant.Type.Bool && !(bool)enabledValue)
+                Disabled.Add(action);
         }
 
         foreach (int mode in KeyModes)
@@ -441,6 +677,7 @@ public static class KeyBindings
             var combo = GetCombo(action);
             config.SetValue(ActionSection, action.ToString(), (int)combo.Key);
             config.SetValue(ActionSection, action + "_mods", (int)combo.Modifiers);
+            config.SetValue(ActionSection, action + "_enabled", IsEnabled(action));
         }
 
         foreach (int mode in KeyModes)

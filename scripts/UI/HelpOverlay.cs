@@ -54,30 +54,32 @@ public sealed partial class HelpOverlay : Control
         box.AddChild(title);
         box.AddChild(Ui.Spacer(4));
 
+        string K(BindAction action) => KeyBindings.GetCombo(action).DisplayName();
+
         AppendSection(box, Ui.T("help.secGlobal"), new (string, string)[]
         {
-            ("F1", Ui.T("help.f1")),
-            (KeyBindings.GetCombo(BindAction.ToggleNotifications).DisplayName(), Ui.T("bind.notifications")),
-            ("F11", Ui.T("help.f11")),
+            (K(BindAction.ToggleHelp), Ui.T("help.f1")),
+            (K(BindAction.ToggleNotifications), Ui.T("bind.notifications")),
+            (K(BindAction.ToggleFullscreen), Ui.T("help.f11")),
             (Ui.T("help.altWheelKey"), Ui.T("help.altWheel")),
         });
 
         AppendSection(box, Ui.T("help.secSelect"), new (string, string)[]
         {
-            ("↑ / ↓", Ui.T("help.updown")),
-            ("← / →", Ui.T("help.leftright")),
-            ("Enter", Ui.T("help.enter")),
-            ("F", Ui.T("help.fav")),
-            ("P", Ui.T("help.practice")),
-            ("A", Ui.T("help.autoplay")),
-            ("[ / ]", Ui.T("help.rate")),
-            ("Esc", Ui.T("help.escBack")),
+            ($"{K(BindAction.SelectPrevSong)} / {K(BindAction.SelectNextSong)}", Ui.T("help.updown")),
+            ($"{K(BindAction.SelectPrevChart)} / {K(BindAction.SelectNextChart)}", Ui.T("help.leftright")),
+            (K(BindAction.SelectPlay), Ui.T("help.enter")),
+            (K(BindAction.SelectFavorite), Ui.T("help.fav")),
+            (K(BindAction.SelectPractice), Ui.T("help.practice")),
+            (K(BindAction.SelectAutoplay), Ui.T("help.autoplay")),
+            ($"{K(BindAction.SelectRateDown)} / {K(BindAction.SelectRateUp)}", Ui.T("help.rate")),
+            (K(BindAction.SelectBack), Ui.T("help.escBack")),
         });
 
         AppendSection(box, Ui.T("help.secResult"), new (string, string)[]
         {
-            ("Enter / R", Ui.T("help.retry")),
-            ("Esc", Ui.T("help.escSelect")),
+            ($"{K(BindAction.ResultRetry)} / {K(BindAction.Retry)}", Ui.T("help.retry")),
+            (K(BindAction.ResultBack), Ui.T("help.escSelect")),
         });
 
         box.AddChild(Ui.Spacer(6));
@@ -131,7 +133,7 @@ public sealed partial class HelpOverlay : Control
     {
         if (!_open) return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo
-            && key.Keycode is Key.Escape or Key.F1)
+            && (key.Keycode == Key.Escape || KeyBindings.Matches(key, BindAction.ToggleHelp)))
         {
             Close();
             AcceptEvent();

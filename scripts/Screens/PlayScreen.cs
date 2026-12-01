@@ -1207,7 +1207,7 @@ public sealed partial class PlayScreen : Screen
         // 自动演示：把可暂停的键位直接写在 HUD 上，避免玩家以为不能暂停。
         if (_autoplay != null)
         {
-            var autoHint = Ui.MakeLabel(Ui.T("play.autoplayHint"), 14, Ui.Accent);
+            var autoHint = Ui.MakeLabel(Ui.T("play.autoplayHint", AutoplayPauseKeys()), 14, Ui.Accent);
             autoHint.HorizontalAlignment = HorizontalAlignment.Right;
             topRight.AddChild(autoHint);
         }
@@ -1247,7 +1247,9 @@ public sealed partial class PlayScreen : Screen
         label.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(label);
 
-        var resume = Ui.MakeButton(Ui.T(_autoplay != null ? "play.resumeAutoplay" : "play.resume"), Resume);
+        var resume = Ui.MakeButton(
+            _autoplay != null ? Ui.T("play.resumeAutoplay", AutoplayPauseKeys()) : Ui.T("play.resume"),
+            Resume);
         resume.CustomMinimumSize = new Vector2(0, 54);
         inner.AddChild(resume);
 
@@ -1680,6 +1682,11 @@ public sealed partial class PlayScreen : Screen
             _goTimer -= delta;
             _readyLabel.Text = _goTimer > 0 ? "GO!" : "";
         }
+        else if (_readyLabel.Text == "GO!")
+        {
+            // 跳段会把 _goTimer 直接归零；这里兜底清掉残留的 GO!。
+            _readyLabel.Text = "";
+        }
         if (_audio.Stream != null && _audio.Playing)
         {
             // 减去输出延迟，让判定对齐「听到的声音」而不是混音器进度
@@ -1820,6 +1827,17 @@ public sealed partial class PlayScreen : Screen
 
     // ---------- 手感调整（快捷键） ----------
 
+    /// <summary>自动演示的暂停键提示（支持自定义 / 禁用）。</summary>
+    private static string AutoplayPauseKeys()
+    {
+        var keys = new List<string>(2);
+        if (KeyBindings.IsEnabled(BindAction.AutoplayPause))
+            keys.Add(KeyBindings.GetCombo(BindAction.AutoplayPause).DisplayName());
+        if (KeyBindings.IsEnabled(BindAction.Pause))
+            keys.Add(KeyBindings.GetCombo(BindAction.Pause).DisplayName());
+        return keys.Count > 0 ? string.Join(" / ", keys) : "—";
+    }
+
     /// <summary>调整滚动速度，并弹出提示。</summary>
     private void ChangeScroll(double deltaMs)
     {
@@ -1841,6 +1859,7 @@ public sealed partial class PlayScreen : Screen
         targetMs = 0;
         gapStartMs = 0;
         if (_notes.Length == 0 || IsReplayMode || _finished) return false;
+        if (!KeyBindings.IsEnabled(BindAction.SkipRest)) return false;
 
         // 正按着长条时不允许跳段，否则会把正在按的长条跳过去。
         foreach (var note in _visual)
@@ -1991,10 +2010,15 @@ public sealed partial class PlayScreen : Screen
             _readyLabel.Text = "";
         }
 
+        // 跳段后 GO! 可能正好还在显示；这里无条件清掉。
+        // 只依赖 _goTimer 的话，目标时间已经跳远，计时器归零的那一帧不会进入
+        // “GO 消失”分支，文字会一直留在屏幕上。
+        _readyLabel.Text = "";
+        _goTimer = 0;
+
         // 重置平滑时钟，避免跳转后被「追赶」逻辑慢慢拉回去
         _audioClockValid = false;
         _smoothSongTime = targetMs;
-        _goTimer = 0;
     }
 
     /// <summary>
@@ -3554,8 +3578,8 @@ public sealed partial class PlayScreen : Screen
     {
         Key keycode = evt.Keycode;
 
-        // 自动演示：空格暂停 / 继续。演示时轨道输入本来就被忽略，所以不会和打歌键冲突。
-        if (_autoplay != null && keycode == Key.Space)
+        // 自动演示：暂停 / 继续（默认空格，可在设置里改或单独禁用）。
+        if (_autoplay != null && KeyBindings.Matches(evt, BindAction.AutoplayPause))
         {
             if (_finished) Game.Instance?.ShowSongSelect();
             else TogglePause();
@@ -3590,7 +3614,8 @@ public sealed partial class PlayScreen : Screen
         }
 
         if (MatchesCombo(evt, BindAction.SkipRest)
-            || (keycode == Key.Space && ColumnOfKey(Key.Space) < 0))
+            || (KeyBindings.IsEnabled(BindAction.SkipRest) && keycode == Key.Space
+                && ColumnOfKey(Key.Space) < 0))
         {
             if (!_finished && !_paused && !IsReplayMode) TrySkip();
             return true;
@@ -3601,17 +3626,7 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>这个按键事件是否命中某个动作的绑定（主键相同且修饰键完全一致）。</summary>
     private static bool MatchesCombo(InputEventKey evt, BindAction action)
-    {
-        var combo = KeyBindings.GetCombo(action);
-        if (combo.IsNone || combo.Key != evt.Keycode) return false;
-
-        var pressed = evt.GetModifiersMask() & ModifierMaskAll;
-        return pressed == (combo.Modifiers & ModifierMaskAll);
-    }
-
-    private const KeyModifierMask ModifierMaskAll =
-        KeyModifierMask.MaskCtrl | KeyModifierMask.MaskShift
-        | KeyModifierMask.MaskAlt | KeyModifierMask.MaskMeta;
+        => KeyBindings.Matches(evt, action);
 
     /// <summary>
     /// 重新加载皮肤：清纹理缓存后按当前设置重建资产，并提示结果。

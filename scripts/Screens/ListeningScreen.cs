@@ -299,28 +299,37 @@ public sealed partial class ListeningScreen : Screen
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
-        switch (key.Keycode)
+
+        if (KeyBindings.Matches(key, BindAction.ListeningPlayPause))
         {
-            case Key.Space:
-                Music?.TogglePause();
-                AcceptEvent();
-                break;
-            case Key.Left:
-                Music?.PlayPrev(fromStart: true); UpdateSongInfo();
-                AcceptEvent();
-                break;
-            case Key.Right:
-                Music?.PlayNext(fromStart: true); UpdateSongInfo();
-                AcceptEvent();
-                break;
-            case Key.V:
-                CycleStyle();
-                AcceptEvent();
-                break;
-            case Key.Escape:
-                Game.Instance?.ShowMainMenu();
-                AcceptEvent();
-                break;
+            Music?.TogglePause();
+            AcceptEvent();
+            return;
+        }
+        if (KeyBindings.Matches(key, BindAction.ListeningPrev))
+        {
+            Music?.PlayPrev(fromStart: true);
+            UpdateSongInfo();
+            AcceptEvent();
+            return;
+        }
+        if (KeyBindings.Matches(key, BindAction.ListeningNext))
+        {
+            Music?.PlayNext(fromStart: true);
+            UpdateSongInfo();
+            AcceptEvent();
+            return;
+        }
+        if (KeyBindings.Matches(key, BindAction.ListeningVisual))
+        {
+            CycleStyle();
+            AcceptEvent();
+            return;
+        }
+        if (KeyBindings.Matches(key, BindAction.ListeningBack))
+        {
+            Game.Instance?.ShowMainMenu();
+            AcceptEvent();
         }
     }
 }

@@ -1293,30 +1293,50 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(4));
 
         var buttons = new List<KeyBindButton>();
-        foreach (var action in KeyBindings.Order)
+        foreach (var scope in KeyBindings.Scopes)
         {
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
-            row.AddThemeConstantOverride("separation", 16);
+            box.AddChild(Ui.Spacer(4));
+            box.AddChild(Ui.MakeLabel(Ui.T(KeyBindings.ScopeLabelKey(scope)), 18, Accent));
 
-            var label = Ui.MakeLabel(Ui.T(KeyBindings.LabelKey(action)), 19, Ui.Text);
-            label.CustomMinimumSize = new Vector2(220, 0);
-            label.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(label);
-
-            var button = new KeyBindButton { Action = action };
-            row.AddChild(button);
-            buttons.Add(button);
-
-            var reset = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
+            foreach (var action in KeyBindings.ForScope(scope))
             {
-                KeyBindings.Reset(action);
-                RefreshAll(buttons);
-            }, 16);
-            reset.CustomMinimumSize = new Vector2(120, 48);
-            row.AddChild(reset);
+                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
+                row.AddThemeConstantOverride("separation", 12);
 
-            row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-            box.AddChild(row);
+                var enabledBox = new CheckBox
+                {
+                    ButtonPressed = KeyBindings.IsEnabled(action),
+                    TooltipText = Ui.T("settings.keyEnable"),
+                    CustomMinimumSize = new Vector2(24, 0),
+                };
+                row.AddChild(enabledBox);
+
+                var label = Ui.MakeLabel(Ui.T(KeyBindings.LabelKey(action)), 19, Ui.Text);
+                label.CustomMinimumSize = new Vector2(220, 0);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                row.AddChild(label);
+
+                var button = new KeyBindButton { Action = action };
+                row.AddChild(button);
+                buttons.Add(button);
+
+                enabledBox.Toggled += on =>
+                {
+                    KeyBindings.SetEnabled(action, on);
+                    button.Refresh();
+                };
+
+                var reset = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
+                {
+                    KeyBindings.Reset(action);
+                    RefreshAll(buttons);
+                }, 16);
+                reset.CustomMinimumSize = new Vector2(120, 48);
+                row.AddChild(reset);
+
+                row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+                box.AddChild(row);
+            }
         }
 
         foreach (var button in buttons)

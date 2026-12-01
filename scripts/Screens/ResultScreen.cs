@@ -717,12 +717,15 @@ public sealed partial class ResultScreen : Screen
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
-        if (key.Keycode is Key.Enter or Key.KpEnter or Key.R)
+        bool retry = KeyBindings.Matches(key, BindAction.ResultRetry)
+            || KeyBindings.Matches(key, BindAction.Retry)
+            || (key.Keycode == Key.KpEnter && KeyBindings.IsEnabled(BindAction.ResultRetry));
+        if (retry)
         {
             Game.Instance?.StartPlay(_chart);
             AcceptEvent();
         }
-        else if (key.Keycode == Key.Escape)
+        else if (KeyBindings.Matches(key, BindAction.ResultBack))
         {
             GoBackToOrigin();
             AcceptEvent();
