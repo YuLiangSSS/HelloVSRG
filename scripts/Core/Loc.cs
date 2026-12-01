@@ -626,6 +626,8 @@ public static class Loc
         ["preview.svChip"] = ("变速 ×{0}", "Speed ×{0}"),
         ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
             "Whole chart folded into columns · top→bottom is time · Esc to go back"),
+        ["preview.hintFoldedScroll"] = ("整首按时间折叠成多列 · 上→下为时间推进 · 滚轮/拖动底栏左右浏览 · Esc 返回",
+            "Whole chart folded into columns · top→bottom is time · wheel/drag bar to pan · Esc to go back"),
 
         // 轨道配色
         ["colors.title"] = ("轨道配色", "Track Colors"),
