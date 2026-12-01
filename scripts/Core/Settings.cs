@@ -310,15 +310,30 @@ public static class Settings
     private static bool _vizShowRadar = true;
     private static bool _vizShowDan = true;
 
+    /// <summary>选歌界面 KPS 曲线悬浮提示的平均时间窗口（秒）。</summary>
+    private static double _kpsHoverWindowSec = 2.0;
+
     public static bool VizShowBars => _vizShowBars;
     public static bool VizShowKps => _vizShowKps;
     public static bool VizShowRadar => _vizShowRadar;
     public static bool VizShowDan => _vizShowDan;
+    public static double KpsHoverWindowSec => _kpsHoverWindowSec;
+
+    public const double MinKpsHoverWindowSec = 0.5;
+    public const double MaxKpsHoverWindowSec = 10.0;
 
     public static void SetVizShowBars(bool on) { _vizShowBars = on; MarkModified(); Save(); }
     public static void SetVizShowKps(bool on) { _vizShowKps = on; MarkModified(); Save(); }
     public static void SetVizShowRadar(bool on) { _vizShowRadar = on; MarkModified(); Save(); }
     public static void SetVizShowDan(bool on) { _vizShowDan = on; MarkModified(); Save(); }
+
+    public static void SetKpsHoverWindowSec(double sec)
+    {
+        sec = Math.Round(sec / 0.5) * 0.5;
+        _kpsHoverWindowSec = Math.Clamp(sec, MinKpsHoverWindowSec, MaxKpsHoverWindowSec);
+        MarkModified();
+        Save();
+    }
 
     // ---------- 每键型段位表来源 ----------
 
@@ -859,6 +874,8 @@ public static class Settings
         _vizShowKps = (bool)config.GetValue(Section, "viz_kps", true);
         _vizShowRadar = (bool)config.GetValue(Section, "viz_radar", true);
         _vizShowDan = (bool)config.GetValue(Section, "viz_dan", true);
+        _kpsHoverWindowSec = Math.Clamp((double)config.GetValue(Section, "kps_hover_window_sec", 2.0),
+            MinKpsHoverWindowSec, MaxKpsHoverWindowSec);
 
         for (int k = 4; k <= 10; k++)
             _danTable[k] = ClampTable((int)config.GetValue(Section, "dan_table_" + k, _danTable[k]));
@@ -989,6 +1006,7 @@ public static class Settings
         _vizShowKps = true;
         _vizShowRadar = true;
         _vizShowDan = true;
+        _kpsHoverWindowSec = 2.0;
         ResetDanTableDefaults();
         _danLnThreshold = 30.0;
         _slant = 0f;
@@ -1065,6 +1083,7 @@ public static class Settings
         config.SetValue(Section, "viz_kps", _vizShowKps);
         config.SetValue(Section, "viz_radar", _vizShowRadar);
         config.SetValue(Section, "viz_dan", _vizShowDan);
+        config.SetValue(Section, "kps_hover_window_sec", _kpsHoverWindowSec);
         for (int k = 4; k <= 10; k++)
             config.SetValue(Section, "dan_table_" + k, DanTableFor(k));
         config.SetValue(Section, "dan_ln_threshold", _danLnThreshold);

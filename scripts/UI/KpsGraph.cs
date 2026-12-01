@@ -15,20 +15,45 @@ public sealed partial class KpsGraph : Control
     private double _max = 1;
     private double _lengthMs;
 
+    private PanelContainer? _hoverCard;
+    private Label? _hoverLabel;
+
+    /// <summary>鼠标悬浮时用于计算平均 KPS 的时间窗口（秒），由设置页控制。</summary>
+    public double HoverWindowSec { get; set; } = 2.0;
+
     public Color LineColor = Ui.Accent;
 
     public KpsGraph()
     {
         CustomMinimumSize = new Vector2(0, 60);
         ClipContents = true;
-        MouseFilter = MouseFilterEnum.Ignore;
+        // Pass 才能收到鼠标移动事件，同时滚轮仍能交给外层 ScrollContainer。
+        MouseFilter = MouseFilterEnum.Pass;
+    }
+
+    public override void _Ready()
+    {
+        _hoverCard = new PanelContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 10,
+        };
+        _hoverCard.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color(0.02f, 0.03f, 0.05f, 0.94f), Ui.Accent with { A = 0.55f }, 1, 8, 10, 6));
+        _hoverLabel = Ui.MakeLabel("", 12, Colors.White);
+        _hoverLabel.MouseFilter = MouseFilterEnum.Ignore;
+        _hoverCard.AddChild(_hoverLabel);
+        AddChild(_hoverCard);
+
+        MouseExited += HideHover;
     }
 
     public void SetData(double[] kps, double lengthMs)
     {
         var src = kps ?? Array.Empty<double>();
         _kps = new double[src.Length];
-        _lengthMs = lengthMs;
+        _lengthMs = Math.Max(1, lengthMs);
 
         // 脏数据（NaN/Infinity/负数）会把顶点算成非法坐标；先清洗再求峰值。
         _max = 1;
@@ -40,8 +65,77 @@ public sealed partial class KpsGraph : Control
             if (v > _max) _max = v;
         }
 
-        TooltipText = _kps.Length > 0 ? Ui.T("viz.kpsTip", _max.ToString("0.0")) : "";
+        HideHover();
         QueueRedraw();
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            ShowHover(motion.Position);
+            AcceptEvent();
+        }
+    }
+
+    private void ShowHover(Vector2 position)
+    {
+        if (_hoverCard == null || _hoverLabel == null || _kps.Length == 0 || Size.X < 8)
+            return;
+
+        double timeMs = Math.Clamp(position.X / Size.X * _lengthMs, 0, _lengthMs);
+        double windowMs = Math.Max(250.0, HoverWindowSec * 1000.0);
+        double startMs = Math.Max(0, timeMs - windowMs * 0.5);
+        double endMs = Math.Min(_lengthMs, timeMs + windowMs * 0.5);
+        if (endMs <= startMs) endMs = Math.Min(_lengthMs, startMs + 1);
+
+        double kps = AverageKps(startMs, endMs);
+        _hoverLabel.Text = Ui.T("viz.kpsHover", TimeLabel(startMs), TimeLabel(endMs), $"{kps:0.0}");
+        _hoverCard.Visible = true;
+        _hoverCard.ResetSize();
+
+        var cardSize = _hoverCard.GetCombinedMinimumSize();
+        float x = Mathf.Clamp(position.X + 14, 4, Mathf.Max(4, Size.X - cardSize.X - 4));
+        float y = position.Y > Size.Y * 0.5f ? 4 : Size.Y - cardSize.Y - 4;
+        _hoverCard.Position = new Vector2(x, Math.Max(4, y));
+    }
+
+    private double AverageKps(double startMs, double endMs)
+    {
+        int n = _kps.Length;
+        if (n == 0) return 0;
+
+        double binMs = _lengthMs / n;
+        double total = 0;
+        double weight = 0;
+        int first = Math.Max(0, (int)Math.Floor(startMs / binMs));
+        int last = Math.Min(n - 1, (int)Math.Floor((endMs - 0.0001) / binMs));
+        for (int i = first; i <= last; i++)
+        {
+            double binStart = i * binMs;
+            double binEnd = binStart + binMs;
+            double overlap = Math.Min(endMs, binEnd) - Math.Max(startMs, binStart);
+            if (overlap <= 0) continue;
+            total += _kps[i] * overlap;
+            weight += overlap;
+        }
+
+        if (weight <= 0) return 0;
+        return total / weight;
+    }
+
+    private void HideHover()
+    {
+        if (_hoverCard != null) _hoverCard.Visible = false;
+    }
+
+    private static string TimeLabel(double ms)
+    {
+        int totalTenths = Math.Max(0, (int)Math.Round(ms / 100.0));
+        int minutes = totalTenths / 600;
+        int seconds = totalTenths / 10 % 60;
+        int tenths = totalTenths % 10;
+        return $"{minutes}:{seconds:00}.{tenths}";
     }
 
     public override void _Draw()

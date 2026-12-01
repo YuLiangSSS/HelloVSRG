@@ -361,6 +361,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.pacemaker"] = new[] { "pacemaker", "pace", "差值" },
         ["settings.slant"] = new[] { "slant", "tilt", "3d", "倾斜", "斜轨" },
         ["settings.kpsDisplay"] = new[] { "kps", "keys per second", "按键速度" },
+        ["settings.kpsHoverWindow"] = new[] { "kps", "hover", "tooltip", "curve", "graph", "密度", "悬浮", "曲线" },
         ["settings.searchDelayEnabled"] = new[] { "search", "delay", "搜索", "延迟" },
         ["settings.listRowHeight"] = new[] { "row", "height", "list", "行高", "列表" },
         ["settings.modPanelShowAll"] = new[] { "mod", "panel", "mod面板" },
@@ -1217,6 +1218,16 @@ public sealed partial class SettingsScreen : Screen
         var vizKps = new CheckBox { Text = Ui.T("settings.vizKps"), ButtonPressed = Settings.VizShowKps };
         vizKps.Toggled += on => Settings.SetVizShowKps(on);
         box.AddChild(vizKps);
+
+        box.AddChild(MakeSettingSlider(
+            "settings.kpsHoverWindow",
+            Settings.MinKpsHoverWindowSec, Settings.MaxKpsHoverWindowSec, 0.5,
+            Settings.KpsHoverWindowSec, 2.0,
+            v => $"{v:0.#} s",
+            v => Settings.SetKpsHoverWindowSec(v)));
+        var kpsHoverNote = Ui.MakeLabel(Ui.T("settings.kpsHoverNote"), 14, TextDim);
+        kpsHoverNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(kpsHoverNote);
 
         var vizRadar = new CheckBox { Text = Ui.T("settings.vizRadar"), ButtonPressed = Settings.VizShowRadar };
         vizRadar.Toggled += on => Settings.SetVizShowRadar(on);

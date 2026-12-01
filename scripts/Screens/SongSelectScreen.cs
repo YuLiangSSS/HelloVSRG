@@ -3329,6 +3329,7 @@ public sealed partial class SongSelectScreen : Screen
         _danRow.Visible = showDan;
 
         var (kps, len) = ChartDensity.Kps(chart, _mods);
+        _kpsGraph.HoverWindowSec = Settings.KpsHoverWindowSec;
         _kpsGraph.SetData(kps, len);
 
         var (rice, noodle, keys) = ChartDensity.RiceNoodle(chart, _mods);
