@@ -610,7 +610,7 @@ public sealed class PracticeSettings
 
     private static string TimeText(double ms)
     {
-        int s = (int)Math.Round(Math.Max(0, ms) / 1000.0);
-        return $"{s / 60}:{s % 60:00}";
+        int total = Math.Max(0, (int)Math.Round(ms));
+        return $"{total / 60000}:{total / 1000 % 60:00}.{total % 1000:000}";
     }
 }

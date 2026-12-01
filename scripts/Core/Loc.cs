@@ -45,8 +45,8 @@ public static class Loc
             "The \"Open Mods…\" button on Song Select opens a separate Mod overlay: multi-select, per-mod options, and incompatible mods are greyed out immediately.\n" +
             "Rate changes music speed and difficulty (best scores tracked per rate); Mirror has a mirror chance; seeded mods pick a new seed each play when left blank."),
 
-        ["guide.practice"] = ("点「练习」可以选择段落起点 / 终点并循环练习，适合攻克难点。练习成绩不计入最佳成绩，但会保留历史与回放。",
-            "\"Practice\" lets you pick a start and end point and loop that section — great for hard parts. Practice runs don't count as best, but history and replays are kept."),
+        ["guide.practice"] = ("Mod 面板旁的「练习」可手动填写 start / end 时间；「预览选段」会在全谱预览里开启练习选区，拖动谱面即可框选并直接开练。练习从段首前摇开始，只结算区间内的音符，成绩不计入最佳。",
+            "\"Practice\" beside the Mod panel accepts manual start / end times; \"Pick in Preview\" turns the chart preview into a drag-to-select practice range. Practice starts with a lead-in, only judges notes inside the range, and doesn't count as best."),
 
         ["guide.progress"] = ("选歌界面点 ☆ 收藏当前歌曲，左侧下拉可以只看收藏 / 未游玩 / 自建歌单。\n" +
             "「成绩」按钮查看该难度的历史成绩趋势与所有回放；「游玩统计」页展示玩家评级与最佳表现。",
@@ -376,8 +376,8 @@ public static class Loc
         ["settings.scrollNote"] = ("音符从出现到判定线所用时间 {0} ms，数值越小下落越快。",
             "Note travel time {0} ms — smaller means faster falling."),
         ["settings.preRoll"] = ("前摇 / 空段落（自适应）", "Lead-in (Adaptive)"),
-        ["settings.preRollNote"] = ("目标准备时间 {0} 秒（步长 0.1 秒）。自适应：只有当谱面第一颗音符来得比这个时间还早（开头很急促）时才补足空段落；本来就有长前奏的谱面不会额外加空白。音频与音符一起延后，音符始终从屏幕上方落下、不会凭空出现在中间。0 = 关闭额外空白。",
-            "Target prep time {0}s (0.1s steps). Adaptive: an empty lead-in is only added when the chart's first note comes earlier than this (very abrupt intros); charts that already have a long intro get nothing extra. Audio and notes are delayed together, and notes always fall in from above (never pop in mid-screen). 0 = no extra padding."),
+        ["settings.preRollNote"] = ("目标准备时间 {0} 秒（步长 0.1 秒）。自适应：只有当谱面第一颗音符来得比这个时间还早（开头很急促）时才补足空段落；本来就有长前奏的谱面不会额外加空白。音频与音符一起延后，音符始终从屏幕上方落下、不会凭空出现在中间。0 = 普通开谱不加额外空白；跳段 / 练习仍会保留至少 0.25 秒前摇。",
+            "Target prep time {0}s (0.1s steps). Adaptive: an empty lead-in is only added when the chart's first note comes earlier than this (very abrupt intros); charts that already have a long intro get nothing extra. Audio and notes are delayed together, and notes always fall in from above (never pop in mid-screen). 0 = no extra padding for normal starts; skipping / practice still keep at least 0.25s of lead-in."),
         ["settings.rateStep"] = ("速率调节步长", "Rate Step"),
         ["settings.rateStepNote"] = ("选歌界面速率滑条、微调与 [ ] 快捷键每次调整的量（0.05 / 0.025 / 0.01，默认 0.025）。",
             "How much each rate adjustment moves in Song Select (slider, nudges and [ ] hotkeys): 0.05 / 0.025 / 0.01, default 0.025."),
@@ -628,6 +628,17 @@ public static class Loc
             "Whole chart folded into columns · bottom→top is time · Esc to go back"),
         ["preview.hintFoldedScroll"] = ("整首按时间折叠成多列 · 下→上为时间推进 · 滚轮/拖动底栏左右浏览 · Esc 返回",
             "Whole chart folded into columns · bottom→top is time · wheel/drag bar to pan · Esc to go back"),
+        ["preview.practiceSelect"] = ("练习选段", "Practice Section"),
+        ["preview.practiceHint"] = ("开启后按住左键在谱面上拖动选择练习区间；右键清除。",
+            "Turn on, then drag on the chart to select a practice range; right-click clears it."),
+        ["preview.practiceNone"] = ("练习选区：拖动谱面选择起点 / 终点", "Practice range: drag on the chart to pick start / end"),
+        ["preview.practiceRange"] = ("练习选区 {0} → {1}  ·  {2}s  ·  {3} 个音符",
+            "Practice range {0} → {1}  ·  {2}s  ·  {3} notes"),
+        ["preview.practiceRangeEmpty"] = ("练习选区 {0} → {1}  ·  区间内没有音符",
+            "Practice range {0} → {1}  ·  no notes in range"),
+        ["preview.practiceLoop"] = ("循环", "Loop"),
+        ["preview.practiceStart"] = ("开始练习此段", "Practice This Section"),
+        ["preview.practiceClear"] = ("清除选区", "Clear"),
 
         // 轨道配色
         ["colors.title"] = ("轨道配色", "Track Colors"),
@@ -824,9 +835,9 @@ public static class Loc
         // 跳段
         ["settings.skipSection"] = ("跳段（前奏 / 休息段）", "Skipping (Intro / Rest)"),
         ["settings.restSkipThreshold"] = ("休息段阈值", "Rest Threshold"),
-        ["settings.skipLead"] = ("跳过提前量", "Skip Lead"),
-        ["settings.skipNote"] = ("谱面前方空白（前奏）或连续 {0} 秒以上没有音符的休息段，可按快捷键（默认 {1}）跳过，跳到下一个音符前 {2} 秒。",
-            "Press the hotkey (default {1}) to skip a long empty intro, or a rest gap longer than {0}s, landing {2}s before the next note."),
+        ["settings.skipLead"] = ("跳过提前量（跟随前摇）", "Skip Lead (Follows Lead-in)"),
+        ["settings.skipNote"] = ("谱面前方空白（前奏）或连续 {0} 秒以上没有音符的休息段，可按 {1} 跳过；落点 = 下一个音符前 {2} 秒，统一使用上方「前摇 / 空段落」设置。",
+            "Press {1} to skip a long intro or a rest gap longer than {0}s. The landing point is {2}s before the next note, using the Lead-in setting above."),
 
 
         // 曲库（原导入页）
@@ -951,6 +962,14 @@ public static class Loc
         ["play.ready"] = ("准备…", "Ready…"),
         ["play.pause"] = ("暂停", "Paused"),
         ["play.resume"] = ("继续游戏   (Esc)", "Resume   (Esc)"),
+        ["play.resumeAutoplay"] = ("继续游戏   (空格 / Esc)", "Resume   (Space / Esc)"),
+        ["play.autoplayHint"] = ("自动演示 · 空格 / Esc 暂停", "Autoplay · Space / Esc to pause"),
+        ["play.skipIntroName"] = ("前奏", "intro"),
+        ["play.skipRestName"] = ("休息段", "rest"),
+        ["play.spaceKey"] = ("空格", "Space"),
+        ["play.restHintTitle"] = ("{0} · 下一音符 {1}", "{0} · next note {1}"),
+        ["play.skipHint"] = ("按 {0} 跳过  ·  提前 {1}s 进入前摇",
+            "Press {0} to skip  ·  enter lead-in {1}s early"),
         ["play.scrollSlow"] = ("落速 慢 −", "Speed −"),
         ["play.scrollFast"] = ("落速 快 +", "Speed +"),
         ["play.offsetMinus"] = ("偏移 −", "Offset −"),
@@ -1420,6 +1439,7 @@ public static class Loc
         // ===== 练习模式 =====
         ["practice.title"] = ("练习模式", "Practice"),
         ["practice.open"] = ("练习", "Practice"),
+        ["practice.previewSelect"] = ("预览选段", "Pick in Preview"),
         ["practice.start"] = ("起点", "Start"),
         ["practice.end"] = ("终点", "End"),
         ["practice.toEnd"] = ("到结尾", "to end"),
@@ -1427,8 +1447,12 @@ public static class Loc
         ["practice.begin"] = ("开始练习", "Start Practice"),
         ["practice.fromPreview"] = ("从当前预览位置开始", "Start from current preview"),
         ["practice.looped"] = ("已循环回到段落起点", "Looped back to section start"),
-        ["practice.note"] = ("练习成绩不计入最佳成绩；可用上方滑块或键盘方向键选择片段。",
-            "Practice scores don't count as best; use the sliders or arrow keys to pick a section."),
+        ["practice.note"] = ("练习成绩不计入最佳成绩；可直接填写时间（m:ss.mmm）或用滑块选择，也能去全谱预览里拖选。",
+            "Practice scores don't count as best; type a time (m:ss.mmm), use the sliders, or drag a range in Chart Preview."),
+        ["practice.manualHint"] = ("时间格式 m:ss.mmm；终点留空 / 0 表示练到结尾。练习开始前会保留前摇，不会让音符闪现在判定线上。",
+            "Time format m:ss.mmm; leave end blank / 0 to practice to the end. A lead-in is kept before the section so notes never pop in on the judgement line."),
+        ["practice.invalidRange"] = ("终点必须晚于起点。", "End must be later than start."),
+        ["practice.emptyRange"] = ("所选区间内没有音符，换一个段落试试。", "No notes in the selected range; pick another section."),
         ["practice.pickTitle"] = ("选择练习段落", "Choose Practice Section"),
         ["replay.speed"] = ("观看速度", "Playback speed"),
 

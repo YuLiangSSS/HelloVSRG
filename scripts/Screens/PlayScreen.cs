@@ -60,6 +60,12 @@ public sealed partial class PlayScreen : Screen
     /// <summary>本局练习模式参数。</summary>
     private PracticeSettings _practice = new();
 
+    /// <summary>本局实际使用的前摇（毫秒）。练习起跳与跳段落点都统一用它。</summary>
+    private double _leadInMs = 500;
+
+    /// <summary>每个音符前缀里的最大结束时间，用于 O(log n) 判断当前空白段的起点。</summary>
+    private double[] _prefixMaxEnd = Array.Empty<double>();
+
     /// <summary>打击误差直方图（41 桶，-200~+200ms，每桶 10ms）。</summary>
     private readonly int[] _hitHistogram = new int[41];
 
@@ -357,6 +363,13 @@ public sealed partial class PlayScreen : Screen
     private Label? _svHudLabel;
     private int _shownSvPermille = -1;
     private Label _readyLabel = null!;
+    private PanelContainer _skipHintPanel = null!;
+    private Label _skipHintTitle = null!;
+    private Label _skipHintSeconds = null!;
+    private RestProgressBar _skipHintBar = null!;
+    private Label _skipHintLabel = null!;
+    private string _skipKeyLabel = "";
+    private string _lastSkipHintText = "";
     private CanvasLayer _pauseLayer = null!;
 
     /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
@@ -453,6 +466,11 @@ public sealed partial class PlayScreen : Screen
         // 从设置里取手感参数，进游戏时即生效
         _scrollMs = Settings.ScrollMs;
         _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
+        // 前摇至少留一点：即使设置里选了 0，也不能让跳段 / 练习直接落在音符脸上。
+        _leadInMs = Math.Max(250.0, Settings.PreRollMs);
+
+        // 练习模式只保留区间内的音符：区间外的音符不显示、不判定、也不计入准确率。
+        if (_practice.Enabled) ApplyPracticeNoteFilter();
 
         // Constant Speed 等 Mod 可以忽略谱面的 BPM / SV 变速
         _svTimeline = _mods.IgnoresScrollVelocity ? SvTimeline.Flat : chart.ScrollTimeline;
@@ -462,6 +480,12 @@ public sealed partial class PlayScreen : Screen
         _firstNoteTime = double.PositiveInfinity;
         foreach (var n in _notes) _firstNoteTime = Math.Min(_firstNoteTime, n.Time);
         if (double.IsInfinity(_firstNoteTime) || _firstNoteTime < 0) _firstNoteTime = 0;
+        BuildPrefixMaxEnd();
+        _skipKeyLabel = KeyBindings.GetCombo(BindAction.SkipRest).DisplayName();
+        // 空格是大部分玩家的肌肉记忆；当前键数没有把空格占用为轨道键时，也允许用它跳过。
+        if (ColumnOfKey(Key.Space) < 0
+            && !_skipKeyLabel.Contains("Space", StringComparison.OrdinalIgnoreCase))
+            _skipKeyLabel += " / " + Ui.T("play.spaceKey");
 
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
@@ -480,6 +504,48 @@ public sealed partial class PlayScreen : Screen
 
         if (_notes.Length == 0)
             GD.PushWarning($"谱面没有音符：{chart.ChartPath}");
+    }
+
+    /// <summary>
+    /// 练习模式过滤：按音符开始时间保留 [StartMs, EndMs] 内的音符。
+    /// 跨越终点长条的尾巴裁到终点，保证播到终点就能结算；起点之前的音符彻底移除，
+    /// 因此开局不会因为前面的音符被跳过而记一堆 MISS，准确率从 100% 起算。
+    /// </summary>
+    private void ApplyPracticeNoteFilter()
+    {
+        if (!_practice.Enabled || _notes.Length == 0) return;
+
+        double start = Math.Max(0, _practice.StartMs);
+        double end = _practice.EndMs;
+        bool hasEnd = end > start + 0.5;
+        var kept = new List<ChartNote>(_notes.Length);
+
+        foreach (var note in _notes)
+        {
+            if (note.Time + 0.5 < start) continue;
+            if (hasEnd && note.Time > end + 0.5) continue;
+
+            var copy = note;
+            if (hasEnd && copy.EndTime > end)
+                copy.EndTime = Math.Max(copy.Time, end);
+            kept.Add(copy);
+        }
+
+        kept.Sort((a, b) => a.Time.CompareTo(b.Time));
+        _notes = kept.ToArray();
+    }
+
+    /// <summary>预计算每个前缀的最大长条结束时间，供跳段提示快速找空白段起点。</summary>
+    private void BuildPrefixMaxEnd()
+    {
+        _prefixMaxEnd = new double[_notes.Length];
+        double max = double.NegativeInfinity;
+        for (int i = 0; i < _notes.Length; i++)
+        {
+            double end = _notes[i].IsHold ? _notes[i].EndTime : _notes[i].Time;
+            if (end > max) max = end;
+            _prefixMaxEnd[i] = max;
+        }
     }
 
     /// <summary>
@@ -891,17 +957,12 @@ public sealed partial class PlayScreen : Screen
         _songTime = -_startDelay;
         _started = false;
 
-        // 练习模式：直接从段落起点开始，不要从头播放
+        // 练习模式：从「段落起点 - 前摇」开始。
+        // 这一小段里先播歌曲、不结算任何音符；选段里的第一颗音符会正常从上方落下来。
         if (_practice.Enabled)
         {
-            _songTime = Math.Max(0, _practice.StartMs);
-            _started = true;
             _startDelay = 0;
-            if (_audio.Stream != null)
-            {
-                _audio.Seek((float)(_songTime / 1000.0));
-                _audio.Play();
-            }
+            SeekToPracticeLeadIn(playAudio: true);
         }
 
         // 视觉时间初始化：与歌曲时间一致（卡顿 Mod 下会离散更新）
@@ -964,8 +1025,8 @@ public sealed partial class PlayScreen : Screen
             -HudConfig.ScaleX(this, config.AccRight) - 320,
             HudConfig.ScaleY(this, config.ScorePos));
 
-        // 「准备…」（回放模式永远不显示）
-        _readyLabel.Visible = config.ShowReady && _autoplay == null;
+        // 「准备…」（回放 / 练习模式永不显示）
+        _readyLabel.Visible = config.ShowReady && _autoplay == null && !_practice.Enabled;
 
         // 底部歌曲进度条
         ApplySeekBarLayout(config);
@@ -1104,6 +1165,53 @@ public sealed partial class PlayScreen : Screen
         _readyLabel.CustomMinimumSize = Vector2.Zero;
         hud.AddChild(_readyLabel);
 
+        // 休息段倒计时：参考 Ez2Lazer 的 BreakOverlay——中心显示剩余秒数 + 进度条。
+        // 只在「上一颗音符结束 → 下一颗音符的前摇开始」之间出现；跳过后立刻清零并隐藏。
+        var skipCenter = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(skipCenter);
+        hud.AddChild(skipCenter);
+
+        _skipHintPanel = new PanelContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+            CustomMinimumSize = new Vector2(430, 0),
+        };
+        _skipHintPanel.AddThemeStyleboxOverride("panel",
+            Ui.Style(0, new Color(0.02f, 0.03f, 0.05f, 0.82f), Ui.Accent with { A = 0.42f }, 1, 16, 30, 20));
+
+        var skipBox = new VBoxContainer();
+        skipBox.AddThemeConstantOverride("separation", 6);
+        _skipHintPanel.AddChild(skipBox);
+
+        _skipHintTitle = Ui.MakeLabel("", 16, TextDim);
+        _skipHintTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        skipBox.AddChild(_skipHintTitle);
+
+        _skipHintSeconds = Ui.MakeLabel("0", 54, Colors.White);
+        _skipHintSeconds.HorizontalAlignment = HorizontalAlignment.Center;
+        skipBox.AddChild(_skipHintSeconds);
+
+        _skipHintBar = new RestProgressBar
+        {
+            CustomMinimumSize = new Vector2(350, 9),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        skipBox.AddChild(_skipHintBar);
+
+        _skipHintLabel = Ui.MakeLabel("", 15, Ui.Accent);
+        _skipHintLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        skipBox.AddChild(_skipHintLabel);
+        skipCenter.AddChild(_skipHintPanel);
+
+        // 自动演示：把可暂停的键位直接写在 HUD 上，避免玩家以为不能暂停。
+        if (_autoplay != null)
+        {
+            var autoHint = Ui.MakeLabel(Ui.T("play.autoplayHint"), 14, Ui.Accent);
+            autoHint.HorizontalAlignment = HorizontalAlignment.Right;
+            topRight.AddChild(autoHint);
+        }
+
         // 判定覆盖层放在 HUD 之上，判断信息不被遮挡
         _hud = new JudgeOverlay();
         Ui.Fill(_hud);
@@ -1139,7 +1247,7 @@ public sealed partial class PlayScreen : Screen
         label.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(label);
 
-        var resume = Ui.MakeButton(Ui.T("play.resume"), Resume);
+        var resume = Ui.MakeButton(Ui.T(_autoplay != null ? "play.resumeAutoplay" : "play.resume"), Resume);
         resume.CustomMinimumSize = new Vector2(0, 54);
         inner.AddChild(resume);
 
@@ -1463,6 +1571,7 @@ public sealed partial class PlayScreen : Screen
         UpdateTime(delta);
         UpdateStutter();
         UpdateNotes(delta);
+        UpdateSkipHint();
         UpdateJudgeLabel(delta);
         UpdateHud();
         SampleCurves(delta);
@@ -1490,11 +1599,13 @@ public sealed partial class PlayScreen : Screen
         UpdateVibration(delta);
         UpdateKpsHud();
 
-        // 练习模式：到达段落终点后循环或结算
+        // 练习模式：到达段落终点后循环或结算。
+        // 多给 250ms 让最后一颗 / 最后一根长条的尾巴能正常落地，但不会再显示终点后的音符。
         if (_practice.Enabled && _started && !_finished)
         {
             double end = _practice.EndMs > 0 ? _practice.EndMs : _lastNoteTime + 1600;
-            if (_songTime >= end)
+            double finishAt = _practice.EndMs > 0 ? end + 250.0 : end;
+            if (_songTime >= finishAt)
             {
                 if (_practice.Loop)
                 {
@@ -1718,56 +1829,124 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>
-    /// 跳段（前奏 / 休息段）：找出「下一个音符」并在它之前 <see cref="Settings.SkipLeadMs"/> 处落点。
-    /// 只在确实处于一段足够长的空白（前奏或休息段）里才跳，避免随手按下就乱跳。
+    /// 跳段（前奏 / 休息段）：找出「下一个音符」并在它之前 <see cref="_leadInMs"/> 处落点。
+    /// 落点统一使用设置里的「前摇 / 空段落」时间，保证跳过去后音符还有时间从上方落下来。
+    /// 只在确实处于一段足够长的空白（前奏或休息段）里才允许跳。
     /// </summary>
+    private bool FindSkipOpportunity(out bool isIntro, out double nextNoteMs, out double targetMs,
+        out double gapStartMs)
+    {
+        isIntro = false;
+        nextNoteMs = 0;
+        targetMs = 0;
+        gapStartMs = 0;
+        if (_notes.Length == 0 || IsReplayMode || _finished) return false;
+
+        // 正按着长条时不允许跳段，否则会把正在按的长条跳过去。
+        foreach (var note in _visual)
+        {
+            if (note.Data.IsHold && _songTime >= note.Data.Time && _songTime <= note.Data.EndTime)
+                return false;
+        }
+
+        int index = FirstNoteAtOrAfter(_songTime - 0.5);
+        if (index >= _notes.Length) return false;
+
+        nextNoteMs = _notes[index].Time;
+        double prevEnd = index > 0 ? _prefixMaxEnd[index - 1] : double.NegativeInfinity;
+        isIntro = index == 0 && double.IsNegativeInfinity(prevEnd);
+
+        double gapStart = isIntro ? 0.0 : Math.Max(0, prevEnd);
+        double gapLen = nextNoteMs - gapStart;
+        if (!isIntro && gapLen < Settings.RestSkipThresholdSec * 1000.0) return false;
+
+        // 落点 = 下一颗音符的 StartTime - 前摇时间（本局已按最低 250ms 保护）。
+        targetMs = nextNoteMs - _leadInMs;
+        if (targetMs < 0 || targetMs < gapStart + 1) return false;
+        if (targetMs <= _songTime + 50) return false;
+        gapStartMs = gapStart;
+        return true;
+    }
+
+    /// <summary>第一个开始时间 &gt;= timeMs 的音符下标（音符已按时间排序）。</summary>
+    private int FirstNoteAtOrAfter(double timeMs)
+    {
+        int lo = 0, hi = _notes.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (_notes[mid].Time < timeMs) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private static string TimeLabelMs(double ms)
+    {
+        int total = Math.Max(0, (int)Math.Round(ms));
+        return $"{total / 60000}:{total / 1000 % 60:00}";
+    }
+
     private void TrySkip()
     {
-        if (_notes.Length == 0) return;
-
-        // 从现在往后，找第一个「还没被判定窗口覆盖」的音符起点。
-        // 允许往回一点点容差（正好在音符跟前时不要误判为空白）。
-        double lead = Settings.SkipLeadMs;
-        double threshold = Settings.RestSkipThresholdSec * 1000.0;
-
-        // 正按着长条时不允许跳段，否则会把正在按的长条跳过去
-        foreach (var n in _notes)
-        {
-            if (n.IsHold && _songTime >= n.Time && _songTime <= n.EndTime)
-                return;
-        }
-
-        // 找出 nextNote：第一个 Time >= _songTime 的音符
-        double nextNote = double.PositiveInfinity;
-        foreach (var n in _notes)
-        {
-            if (n.Time >= _songTime - 1e-3) { nextNote = n.Time; break; }
-        }
-        if (double.IsPositiveInfinity(nextNote)) return; // 后面没音符了
-
-        // 计算「当前所在空白」的起点：当前时间之前最近一个音符的结束时间
-        double prevNoteEnd = double.NegativeInfinity;
-        foreach (var n in _notes)
-        {
-            double end = n.IsHold ? n.EndTime : n.Time;
-            if (end <= _songTime + 1e-3 && end > prevNoteEnd) prevNoteEnd = end;
-        }
-
-        // 当前空白的长度：从上一音符结束（或歌曲开头）到 nextNote
-        double gapStart = double.IsNegativeInfinity(prevNoteEnd) ? 0.0 : prevNoteEnd;
-        double gapLen = nextNote - gapStart;
-
-        // 前奏 / 休息段判定：空白够长才允许跳
-        bool isIntro = double.IsNegativeInfinity(prevNoteEnd) && _songTime < nextNote;
-        if (!isIntro && gapLen < threshold) return;
-
-        // 目标：nextNote 之前 lead 毫秒；但不能倒退到当前时间之前
-        double target = nextNote - lead;
-        if (target <= _songTime + 50) return; // 已经离目标很近，避免原地跳
+        if (!FindSkipOpportunity(out bool isIntro, out _, out double target, out _)) return;
 
         SkipTo(target);
+        // 跳段后倒计时立即清零并撤掉 UI，而不是等下一帧。
+        HideSkipHint();
         int ts = (int)Math.Round(target / 1000.0);
-        _toast?.Show(Ui.T("toast.skipped"), $"{ts / 60}:{ts % 60:00}");
+        string what = Ui.T(isIntro ? "play.skipIntroName" : "play.skipRestName");
+        _toast?.Show(Ui.T("toast.skipped"), $"{what} · {ts / 60}:{ts % 60:00}");
+    }
+
+    /// <summary>每帧刷新「可跳过」提示：只在当前处于足够长的前奏 / 休息段时出现。</summary>
+    private void UpdateSkipHint()
+    {
+        if (_skipHintPanel == null) return;
+
+        if (_paused || _finished || IsReplayMode
+            || !FindSkipOpportunity(out bool isIntro, out double nextNote, out double target, out double gapStart))
+        {
+            HideSkipHint();
+            return;
+        }
+
+        // 从休息段开始到「下一音符 - 前摇」这段时间显示倒计时；跨过落点后立刻消失。
+        if (_songTime >= target)
+        {
+            HideSkipHint();
+            return;
+        }
+
+        double remainMs = Math.Max(0, target - _songTime);
+        int seconds = (int)Math.Ceiling(remainMs / 1000.0);
+        double progress = target > gapStart
+            ? Math.Clamp((_songTime - gapStart) / (target - gapStart), 0, 1)
+            : 0;
+
+        string what = Ui.T(isIntro ? "play.skipIntroName" : "play.skipRestName");
+        string title = Ui.T("play.restHintTitle", what, TimeLabelMs(nextNote));
+        string keyHint = Ui.T("play.skipHint", _skipKeyLabel, $"{_leadInMs / 1000.0:0.##}");
+        string state = $"{title}|{seconds}|{keyHint}";
+
+        if (state != _lastSkipHintText)
+        {
+            _lastSkipHintText = state;
+            _skipHintTitle.Text = title;
+            _skipHintSeconds.Text = seconds.ToString();
+            _skipHintLabel.Text = keyHint;
+        }
+        _skipHintBar.SetProgress((float)progress);
+        _skipHintPanel.Visible = true;
+    }
+
+    private void HideSkipHint()
+    {
+        if (_skipHintPanel == null) return;
+        if (_skipHintPanel.Visible) _skipHintPanel.Visible = false;
+        if (_skipHintSeconds.Text != "0") _skipHintSeconds.Text = "0";
+        _skipHintBar.SetProgress(0);
+        _lastSkipHintText = "";
     }
 
     /// <summary>
@@ -1793,10 +1972,7 @@ public sealed partial class PlayScreen : Screen
         // 音频跳转（扣掉输出延迟与偏移，让落地时间与判定一致）
         if (_audio.Stream != null)
         {
-            double latency = AudioServer.GetOutputLatency() * 1000.0;
-            float sec = (float)((targetMs + latency + _offsetMs) / 1000.0);
-            sec = Mathf.Max(0, sec);
-            _audio.Seek(sec);
+            SeekAudioToSongTime(targetMs, forcePlay: true);
 
             // 关键：前奏阶段（还没开始播放）跳过时也要正式进入游玩状态，
             // 否则 UpdateTime 会把 _songTime 重新从 0 开始，看起来就像“跳过没生效”。
@@ -1806,7 +1982,6 @@ public sealed partial class PlayScreen : Screen
                 _startDelay = 0;
                 _readyLabel.Text = "";
             }
-            if (!_audio.Playing) _audio.Play();
         }
         else
         {
@@ -3360,6 +3535,14 @@ public sealed partial class PlayScreen : Screen
     {
         Key keycode = evt.Keycode;
 
+        // 自动演示：空格暂停 / 继续。演示时轨道输入本来就被忽略，所以不会和打歌键冲突。
+        if (_autoplay != null && keycode == Key.Space)
+        {
+            if (_finished) Game.Instance?.ShowSongSelect();
+            else TogglePause();
+            return true;
+        }
+
         // 组合键优先匹配：Ctrl+Alt+Shift+S 这类必须先比对修饰键，
         // 否则按 S 会被当成单键处理。
         if (MatchesCombo(evt, BindAction.ReloadSkin))
@@ -3387,7 +3570,8 @@ public sealed partial class PlayScreen : Screen
             return true;
         }
 
-        if (MatchesCombo(evt, BindAction.SkipRest))
+        if (MatchesCombo(evt, BindAction.SkipRest)
+            || (keycode == Key.Space && ColumnOfKey(Key.Space) < 0))
         {
             if (!_finished && !_paused && !IsReplayMode) TrySkip();
             return true;
@@ -3481,6 +3665,7 @@ public sealed partial class PlayScreen : Screen
     private void Pause()
     {
         _paused = true;
+        HideSkipHint();
         _pauseLayer.Visible = true;
         _audio.StreamPaused = true;
         _heatWave?.Freeze();
@@ -3495,15 +3680,58 @@ public sealed partial class PlayScreen : Screen
         _paused = false;
         _pauseLayer.Visible = false;
         _weatherAudio?.SetPaused(false);
-        if (_audio.Stream != null && _started) _audio.StreamPaused = false;
+        // 自动演示的时间由 Autoplay 驱动，_started 可能一直为 false，也要恢复音频流。
+        if (_audio.Stream != null && (_started || _autoplay != null)) _audio.StreamPaused = false;
         if (_cfxOverlay != null) _cfxOverlay.Visible = true;
     }
 
-    /// <summary>练习循环：回到段落起点并清空本段成绩状态。</summary>
+    /// <summary>练习起点的「歌曲时钟」：段首减去前摇，音频从这里提前播放。</summary>
+    private double PracticeLeadInStartMs()
+        => _practice.StartMs - _leadInMs;
+
+    /// <summary>
+    /// 把歌曲时间移动到练习前摇起点。目标可能是负数（选段离歌曲开头太近），
+    /// 此时先走倒计时，到 0 再开始播音频，确保仍然有完整的前摇。
+    /// </summary>
+    private void SeekToPracticeLeadIn(bool playAudio)
+    {
+        _songTime = PracticeLeadInStartMs();
+        _smoothSongTime = _songTime;
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
+        _audioClockValid = false;
+        _finished = false;
+
+        if (_songTime >= 0)
+        {
+            _started = true;
+            if (playAudio) SeekAudioToSongTime(_songTime, forcePlay: true);
+        }
+        else
+        {
+            _started = false;
+            _audio?.Stop();
+        }
+    }
+
+    /// <summary>把音频 seek 到指定「歌曲时间」。补偿输出延迟与谱面偏移，避免跳转后音画错位。</summary>
+    private void SeekAudioToSongTime(double targetMs, bool forcePlay)
+    {
+        if (_audio.Stream == null) return;
+
+        double latency = AudioServer.GetOutputLatency() * 1000.0;
+        float sec = (float)((targetMs + latency + _offsetMs) / 1000.0);
+        sec = Mathf.Max(0, sec);
+        _audio.Seek(sec);
+        if (forcePlay && !_audio.Playing) _audio.Play();
+    }
+
+    /// <summary>练习循环：回到「段落起点 - 前摇」并清空本段成绩状态。</summary>
     private void RestartPracticeSegment()
     {
         Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
         Array.Clear(_hitHistogram, 0, _hitHistogram.Length);
+        _hitErrors.Clear();
         _combo = 0;
         _maxCombo = 0;
         _accuracySum = 0;
@@ -3514,22 +3742,13 @@ public sealed partial class PlayScreen : Screen
         _accSamples.Clear();
         _comboSamples.Clear();
         _curveSampleTimer = 0;
+        _curveTotalMs = 0;
         _judgeTimer = 0;
         _lastJudgeIndex = -1;
         _verdicts.Clear();
+        _replayInputs.Clear();
 
-        _songTime = Math.Max(0, _practice.StartMs);
-        _smoothSongTime = _songTime;
-        _visualSongTime = _songTime;
-        _visualHoldUntil = _songTime + _stutterInterval;
-        _audioClockValid = false;
-
-        if (_audio.Stream != null)
-        {
-            _audio.Seek((float)(_songTime / 1000.0));
-            if (!_audio.Playing) _audio.Play();
-        }
-
+        SeekToPracticeLeadIn(playAudio: true);
         UpdateNotes(0);
         _toast?.Show(Ui.T("practice.looped"));
     }
@@ -3537,6 +3756,7 @@ public sealed partial class PlayScreen : Screen
     private void Finish()
     {
         _finished = true;
+        HideSkipHint();
         ResetShake();
         if (_autoplay == null && _replay == null)
         {
@@ -3553,7 +3773,10 @@ public sealed partial class PlayScreen : Screen
             return;
         }
 
-        double acc = _accuracyCount == 0 ? 0 : _accuracySum / _accuracyCount;
+        // 练习区间内一颗都没判过（例如很短的空白段）时按 100% 计；正常游玩空谱仍为 0。
+        double acc = _accuracyCount == 0
+            ? (_practice.Enabled ? 1.0 : 0.0)
+            : _accuracySum / _accuracyCount;
         int finalCombo = _maxCombo;
         int[] finalCounts = (int[])_judgeCounts.Clone();
 
@@ -3623,6 +3846,33 @@ public sealed partial class PlayScreen : Screen
     }
 
     // ---------- 绘制区 ----------
+
+    /// <summary>休息段倒计时进度条：纯 DrawRect 自绘，避免每帧创建 StyleBox。</summary>
+    private sealed partial class RestProgressBar : Control
+    {
+        private float _progress;
+
+        public void SetProgress(float value)
+        {
+            value = Mathf.Clamp(value, 0f, 1f);
+            if (Mathf.Abs(value - _progress) < 0.0005f) return;
+            _progress = value;
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            var size = Size;
+            if (size.X < 2 || size.Y < 2) return;
+
+            DrawRect(new Rect2(Vector2.Zero, size), new Color(1, 1, 1, 0.12f));
+            float w = size.X * _progress;
+            if (w <= 0) return;
+            DrawRect(new Rect2(0, 0, w, size.Y), Ui.Accent);
+            // 末端亮一点，让进度推进更明显。
+            DrawRect(new Rect2(Mathf.Max(0, w - 3), 0, Mathf.Min(3, w), size.Y), Colors.White);
+        }
+    }
 
     /// <summary>轨道与音符的绘制。直接读 PlayScreen 的状态。</summary>
     private sealed partial class PlayArea : Control

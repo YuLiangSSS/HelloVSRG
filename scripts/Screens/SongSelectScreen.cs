@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using HelloVSRG.Core;
@@ -156,9 +157,12 @@ public sealed partial class SongSelectScreen : Screen
     private ConfirmationDialog? _practiceDialog;
     private ValueSlider? _practiceStartBar;
     private ValueSlider? _practiceEndBar;
+    private LineEdit? _practiceStartInput;
+    private LineEdit? _practiceEndInput;
     private Label? _practiceStartValue;
     private Label? _practiceEndValue;
     private CheckBox? _practiceLoopToggle;
+    private bool _syncingPracticeInputs;
 
     /// <summary>歌单管理对话框（懒创建）。</summary>
     private ConfirmationDialog? _playlistDialog;
@@ -772,10 +776,10 @@ public sealed partial class SongSelectScreen : Screen
         resetOffset.CustomMinimumSize = new Vector2(0, 34);
         offsetRow.AddChild(resetOffset);
 
-        // ---- Mod 面板 ----
+        // ---- Mod 面板（练习模式入口也放在这里，紧挨 Mod 功能） ----
         panelBox.AddChild(BuildModsPanel());
 
-        // 底部：开始 / 练习 / 设置 / 返回（固定在滚动区外，永远可见）
+        // 底部：开始 / 设置 / 返回（固定在滚动区外，永远可见）
         var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
         rowActions.AddThemeConstantOverride("separation", 12);
         rightCol.AddChild(rowActions);
@@ -785,11 +789,6 @@ public sealed partial class SongSelectScreen : Screen
         _playButton.SizeFlagsVertical = SizeFlags.ExpandFill;
         _playButton.SizeFlagsStretchRatio = 2.2f;
         rowActions.AddChild(_playButton);
-
-        var practice = Ui.MakeButton(Ui.T("practice.open"), OnPracticePressed, 17);
-        practice.SizeFlagsVertical = SizeFlags.ExpandFill;
-        practice.SizeFlagsStretchRatio = 1f;
-        rowActions.AddChild(practice);
 
         var settings = Ui.MakeButton(Ui.T("common.settings"), OnSettingsPressed, 17);
         settings.SizeFlagsVertical = SizeFlags.ExpandFill;
@@ -912,6 +911,24 @@ public sealed partial class SongSelectScreen : Screen
         scrollRow.AddChild(_scrollValue);
         box.AddChild(scrollRow);
 
+        // 第四行：练习模式（手动填写坐标 / 从全谱预览拖动选段）
+        var practiceRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
+        practiceRow.AddThemeConstantOverride("separation", 8);
+
+        var practiceLabel = Ui.MakeLabel(Ui.T("practice.title"), 14, Ui.Text);
+        practiceLabel.VerticalAlignment = VerticalAlignment.Center;
+        practiceRow.AddChild(practiceLabel);
+        practiceRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var practiceBtn = Ui.MakeButton(Ui.T("practice.open"), OnPracticePressed, 13);
+        practiceBtn.CustomMinimumSize = new Vector2(0, 30);
+        practiceRow.AddChild(practiceBtn);
+
+        var previewSelectBtn = Ui.MakeButton(Ui.T("practice.previewSelect"), OnOpenPracticePreviewPressed, 13);
+        previewSelectBtn.CustomMinimumSize = new Vector2(0, 30);
+        practiceRow.AddChild(previewSelectBtn);
+        box.AddChild(practiceRow);
+
         return box;
     }
 
@@ -999,12 +1016,21 @@ public sealed partial class SongSelectScreen : Screen
         Game.Instance?.ShowChartAnalysis(_song.Charts[index], _mods);
     }
 
-    /// <summary>打开当前难度的全谱预览覆盖页。</summary>
-    private void OnOpenPreviewPressed()
+    /// <summary>打开当前难度的全谱预览覆盖页；在预览里拖选时间段即可直接开始练习。</summary>
+    private void OnOpenPreviewPressed() => OpenChartPreview(openPracticeMode: false);
+
+    /// <summary>打开全谱预览并直接进入练习选段模式（从 Mod 面板 / 练习对话框进入）。</summary>
+    private void OnOpenPracticePreviewPressed() => OpenChartPreview(openPracticeMode: true);
+
+    private void OpenChartPreview(bool openPracticeMode)
     {
         if (_song == null || _song.Charts.Count == 0) return;
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        Game.Instance?.ShowChartPreview(_song.Charts[index]);
+        var chart = _song.Charts[index];
+        var mods = _mods.Clone();
+        Game.Instance?.ShowChartPreview(chart,
+            (start, end, loop) => StartPractice(chart, mods, start, end, loop),
+            openPracticeMode: openPracticeMode);
     }
 
     /// <summary>
@@ -2382,17 +2408,40 @@ public sealed partial class SongSelectScreen : Screen
     private void OnPracticePressed()
     {
         if (_song == null || _song.Charts.Count == 0) return;
+
+        // 先取预览位置，StopPreview() 会把播放位置归零。
+        double previewMs = PreviewTimeMs;
         StopPreview();
 
         double total = TotalChartMs();
         double start = Settings.AutoplayFromPreview
-            ? Math.Clamp(PreviewTimeMs, 0, Math.Max(0, total - 1000))
+            ? Math.Clamp(previewMs, 0, Math.Max(0, total - 1000))
             : 0;
 
+        OpenPracticeDialog(start, 0);
+    }
+
+    private void OpenPracticeDialog(double startMs, double endMs)
+    {
+        if (_song == null || _song.Charts.Count == 0) return;
+
+        double total = TotalChartMs();
         _practiceDialog ??= BuildPracticeDialog();
         if (_practiceDialog.GetParent() == null) AddChild(_practiceDialog);
-        SyncPracticeDialog(total, start);
-        _practiceDialog.PopupCentered(new Vector2I(720, 430));
+        SyncPracticeDialog(total, startMs, endMs);
+
+        // ConfirmationDialog 的内容较多时，Godot 的 PopupCentered 会先按内容最小尺寸撑高；
+        // 这里在弹出后统一锁定尺寸并重新居中，避免对话框跑到屏幕顶部、按钮看不见。
+        var desired = new Vector2I(
+            Mathf.RoundToInt(820f * Ui.Scale),
+            Mathf.RoundToInt(480f * Ui.Scale));
+        _practiceDialog.PopupCentered(desired);
+        _practiceDialog.MaxSize = desired;
+        _practiceDialog.Size = desired;
+        var viewport = GetViewport().GetVisibleRect().Size;
+        _practiceDialog.Position = new Vector2I(
+            Mathf.Max(0, Mathf.RoundToInt((viewport.X - desired.X) * 0.5f)),
+            Mathf.Max(0, Mathf.RoundToInt((viewport.Y - desired.Y) * 0.5f)));
     }
 
     private ConfirmationDialog BuildPracticeDialog()
@@ -2405,7 +2454,7 @@ public sealed partial class SongSelectScreen : Screen
             Exclusive = true,
         };
 
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(660, 300) };
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(740, 340) };
         box.AddThemeConstantOverride("separation", 12);
         dialog.AddChild(box);
 
@@ -2415,9 +2464,9 @@ public sealed partial class SongSelectScreen : Screen
 
         // 起点
         var startRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        startRow.AddThemeConstantOverride("separation", 12);
+        startRow.AddThemeConstantOverride("separation", 10);
         var startLabel = Ui.MakeLabel(Ui.T("practice.start"), 15, Ui.Text);
-        startLabel.CustomMinimumSize = new Vector2(80, 0);
+        startLabel.CustomMinimumSize = new Vector2(60, 0);
         startLabel.VerticalAlignment = VerticalAlignment.Center;
         startRow.AddChild(startLabel);
 
@@ -2425,25 +2474,30 @@ public sealed partial class SongSelectScreen : Screen
         {
             MinValue = 0,
             MaxValue = 1000,
-            Step = 100,
-            CustomMinimumSize = new Vector2(430, 28),
+            Step = 10,
+            CustomMinimumSize = new Vector2(390, 28),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             NudgeStep = 1000,
         };
         _practiceStartBar.ValueChanged += _ => UpdatePracticeLabels();
         startRow.AddChild(_practiceStartBar);
 
-        _practiceStartValue = Ui.MakeLabel("0:00", 15, Accent);
-        _practiceStartValue.CustomMinimumSize = new Vector2(70, 0);
+        _practiceStartValue = Ui.MakeLabel("0:00.000", 15, Accent);
+        _practiceStartValue.CustomMinimumSize = new Vector2(90, 0);
         _practiceStartValue.VerticalAlignment = VerticalAlignment.Center;
         startRow.AddChild(_practiceStartValue);
+
+        _practiceStartInput = MakePracticeTimeInput();
+        _practiceStartInput.TextSubmitted += _ => ApplyPracticeInput(start: true);
+        _practiceStartInput.FocusExited += () => ApplyPracticeInput(start: true);
+        startRow.AddChild(_practiceStartInput);
         box.AddChild(startRow);
 
         // 终点
         var endRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        endRow.AddThemeConstantOverride("separation", 12);
+        endRow.AddThemeConstantOverride("separation", 10);
         var endLabel = Ui.MakeLabel(Ui.T("practice.end"), 15, Ui.Text);
-        endLabel.CustomMinimumSize = new Vector2(80, 0);
+        endLabel.CustomMinimumSize = new Vector2(60, 0);
         endLabel.VerticalAlignment = VerticalAlignment.Center;
         endRow.AddChild(endLabel);
 
@@ -2451,8 +2505,8 @@ public sealed partial class SongSelectScreen : Screen
         {
             MinValue = 0,
             MaxValue = 1000,
-            Step = 100,
-            CustomMinimumSize = new Vector2(430, 28),
+            Step = 10,
+            CustomMinimumSize = new Vector2(390, 28),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             NudgeStep = 1000,
         };
@@ -2460,22 +2514,51 @@ public sealed partial class SongSelectScreen : Screen
         endRow.AddChild(_practiceEndBar);
 
         _practiceEndValue = Ui.MakeLabel(Ui.T("practice.toEnd"), 15, Accent);
-        _practiceEndValue.CustomMinimumSize = new Vector2(70, 0);
+        _practiceEndValue.CustomMinimumSize = new Vector2(90, 0);
         _practiceEndValue.VerticalAlignment = VerticalAlignment.Center;
         endRow.AddChild(_practiceEndValue);
+
+        _practiceEndInput = MakePracticeTimeInput();
+        _practiceEndInput.TextSubmitted += _ => ApplyPracticeInput(start: false);
+        _practiceEndInput.FocusExited += () => ApplyPracticeInput(start: false);
+        endRow.AddChild(_practiceEndInput);
         box.AddChild(endRow);
+
+        var formatHint = Ui.MakeLabel(Ui.T("practice.manualHint"), 12, TextDim);
+        formatHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(formatHint);
 
         // 循环
         _practiceLoopToggle = new CheckBox { Text = Ui.T("practice.loop"), ButtonPressed = true };
         _practiceLoopToggle.AddThemeFontSizeOverride("font_size", 15);
         box.AddChild(_practiceLoopToggle);
 
+        // 从全谱预览选段：打开预览页，拖动选定后可直接开始练习。
+        var previewBtn = Ui.MakeButton(Ui.T("practice.previewSelect"), () =>
+        {
+            _practiceDialog?.Hide();
+            OnOpenPracticePreviewPressed();
+        }, 14);
+        previewBtn.CustomMinimumSize = new Vector2(0, 34);
+        box.AddChild(previewBtn);
+
         dialog.Confirmed += BeginPractice;
         return dialog;
     }
 
+    private static LineEdit MakePracticeTimeInput()
+    {
+        return new LineEdit
+        {
+            PlaceholderText = "0:00.000",
+            CustomMinimumSize = new Vector2(104, 36),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            Alignment = HorizontalAlignment.Right,
+        };
+    }
+
     /// <summary>把对话框里的滑条同步到当前歌/难度的时长。</summary>
-    private void SyncPracticeDialog(double totalMs, double startMs)
+    private void SyncPracticeDialog(double totalMs, double startMs, double endMs)
     {
         if (_practiceStartBar == null || _practiceEndBar == null) return;
 
@@ -2483,22 +2566,98 @@ public sealed partial class SongSelectScreen : Screen
         _practiceStartBar.MaxValue = totalMs;
         _practiceEndBar.MaxValue = totalMs;
         _practiceStartBar.SetValueSilent(Math.Clamp(startMs, 0, totalMs));
-        _practiceEndBar.SetValueSilent(0);
+        _practiceEndBar.SetValueSilent(endMs > 0 ? Math.Clamp(endMs, 0, totalMs) : 0);
+        UpdatePracticeLabels(forceInputs: true);
+    }
+
+    private void UpdatePracticeLabels(bool forceInputs = false)
+    {
+        if (_practiceStartValue == null || _practiceEndValue == null) return;
+
+        double start = _practiceStartBar?.Value ?? 0;
+        double end = _practiceEndBar?.Value ?? 0;
+        _practiceStartValue.Text = FormatPracticeTime(start);
+        _practiceEndValue.Text = end <= 1 ? Ui.T("practice.toEnd") : FormatPracticeTime(end);
+
+        if (_syncingPracticeInputs) return;
+        _syncingPracticeInputs = true;
+        try
+        {
+            if (forceInputs || _practiceStartInput == null || !_practiceStartInput.HasFocus())
+                if (_practiceStartInput != null) _practiceStartInput.Text = FormatPracticeTime(start);
+            if (forceInputs || _practiceEndInput == null || !_practiceEndInput.HasFocus())
+                if (_practiceEndInput != null)
+                    _practiceEndInput.Text = end <= 1 ? "" : FormatPracticeTime(end);
+        }
+        finally
+        {
+            _syncingPracticeInputs = false;
+        }
+    }
+
+    private void ApplyPracticeInput(bool start)
+    {
+        if (_syncingPracticeInputs) return;
+        var input = start ? _practiceStartInput : _practiceEndInput;
+        var bar = start ? _practiceStartBar : _practiceEndBar;
+        if (input == null || bar == null) return;
+
+        string text = input.Text.Trim();
+        if (text.Length == 0 && !start)
+        {
+            bar.SetValueSilent(0);
+            UpdatePracticeLabels();
+            return;
+        }
+
+        if (!TryParsePracticeTime(text, out double ms))
+        {
+            UpdatePracticeLabels(forceInputs: true);
+            return;
+        }
+
+        bar.SetValueSilent(Math.Clamp(ms, bar.MinValue, bar.MaxValue));
         UpdatePracticeLabels();
     }
 
-    private void UpdatePracticeLabels()
+    private static bool TryParsePracticeTime(string text, out double ms)
     {
-        if (_practiceStartValue == null || _practiceEndValue == null) return;
-        _practiceStartValue.Text = TimeTextMs(_practiceStartBar?.Value ?? 0);
-        double end = _practiceEndBar?.Value ?? 0;
-        _practiceEndValue.Text = end <= 1 ? Ui.T("practice.toEnd") : TimeTextMs(end);
+        ms = 0;
+        text = (text ?? "").Trim();
+        if (text.Length == 0) return false;
+
+        string[] parts = text.Split(':');
+        if (parts.Length > 2) return false;
+
+        double secondsPart;
+        if (parts.Length == 2)
+        {
+            if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int minutes)
+                || minutes < 0)
+                return false;
+            if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out secondsPart)
+                || secondsPart < 0)
+                return false;
+            ms = (minutes * 60.0 + secondsPart) * 1000.0;
+        }
+        else
+        {
+            if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out secondsPart)
+                || secondsPart < 0)
+                return false;
+            ms = secondsPart * 1000.0;
+        }
+
+        return true;
     }
 
-    private static string TimeTextMs(double ms)
+    private static string FormatPracticeTime(double ms)
     {
-        int s = (int)Math.Round(Math.Max(0, ms) / 1000.0);
-        return $"{s / 60}:{s % 60:00}";
+        int total = Math.Max(0, (int)Math.Round(ms));
+        int minutes = total / 60000;
+        int seconds = total / 1000 % 60;
+        int millis = total % 1000;
+        return $"{minutes}:{seconds:00}.{millis:000}";
     }
 
     private void BeginPractice()
@@ -2506,20 +2665,56 @@ public sealed partial class SongSelectScreen : Screen
         if (_song == null || _song.Charts.Count == 0) return;
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
 
-        double total = TotalChartMs();
         double start = _practiceStartBar?.Value ?? 0;
         double end = _practiceEndBar?.Value ?? 0;
-        if (end > 0 && end <= start + 500) end = Math.Min(total, start + 500);
+        bool loop = _practiceLoopToggle?.ButtonPressed ?? false;
+        StartPractice(_song.Charts[index], _mods, start, end, loop);
+    }
+
+    /// <summary>
+    /// 启动练习。endMs = 0 表示练到结尾；否则范围内没有音符时留在选歌页并提示，
+    /// 避免进游戏后只看到一条空白轨道。
+    /// </summary>
+    private void StartPractice(ChartInfo chart, GameMods mods, double startMs, double endMs, bool loop)
+    {
+        double total = 0;
+        foreach (var n in chart.Notes) total = Math.Max(total, n.EndTime);
+        startMs = Math.Clamp(startMs, 0, Math.Max(0, total));
+        if (endMs > 0) endMs = Math.Clamp(endMs, 0, Math.Max(0, total));
+
+        if (endMs > 0 && endMs <= startMs + 100)
+        {
+            Game.Instance?.Notify(Ui.T("practice.invalidRange"), "error");
+            return;
+        }
+
+        int notes = CountPracticeNotes(chart, startMs, endMs);
+        if (notes == 0)
+        {
+            Game.Instance?.Notify(Ui.T("practice.emptyRange"), "error");
+            return;
+        }
 
         var practice = new PracticeSettings
         {
             Enabled = true,
-            StartMs = start,
-            EndMs = end,
-            Loop = _practiceLoopToggle?.ButtonPressed ?? false,
+            StartMs = startMs,
+            EndMs = endMs,
+            Loop = loop,
         };
+        Game.Instance?.StartPlay(chart, mods, practice);
+    }
 
-        Game.Instance?.StartPlay(_song.Charts[index], _mods, practice);
+    private static int CountPracticeNotes(ChartInfo chart, double startMs, double endMs)
+    {
+        int count = 0;
+        foreach (var note in chart.Notes)
+        {
+            if (note.Time + 0.5 < startMs) continue;
+            if (endMs > 0 && note.Time > endMs + 0.5) continue;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>当前难度总时长（毫秒）。</summary>

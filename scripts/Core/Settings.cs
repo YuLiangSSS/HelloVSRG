@@ -533,16 +533,10 @@ public static class Settings
     /// <summary>休息段判定阈值（秒）：相邻音符间隔超过它就算一段休息。</summary>
     private static double _restSkipThresholdSec = 5.0;
 
-    /// <summary>跳过时提前量（毫秒）：跳到目标段第一个音符之前这么多，给玩家反应时间。</summary>
-    private static double _skipLeadMs = 1500.0;
-
     public static double RestSkipThresholdSec => _restSkipThresholdSec;
-    public static double SkipLeadMs => _skipLeadMs;
 
     public const double MinRestSkipThreshold = 1.0;
     public const double MaxRestSkipThreshold = 30.0;
-    public const double MinSkipLeadMs = 0.0;
-    public const double MaxSkipLeadMs = 5000.0;
 
     /// <summary>游玩中按偏移快捷键时，是否同时改全局偏移。</summary>
     private static bool _offsetAffectsGlobal;
@@ -892,10 +886,6 @@ public static class Settings
 
         _restSkipThresholdSec = Math.Clamp((double)config.GetValue(Section, "rest_skip_threshold_sec", 5.0),
             MinRestSkipThreshold, MaxRestSkipThreshold);
-        // 旧版本默认提前量是 1000ms；升级后统一迁移到新的 1500ms 默认值
-        double skipLead = (double)config.GetValue(Section, "skip_lead_ms", 1500.0);
-        if (Math.Abs(skipLead - 1000.0) < 0.01) skipLead = 1500.0;
-        _skipLeadMs = Math.Clamp(skipLead, MinSkipLeadMs, MaxSkipLeadMs);
 
         int mode = (int)config.GetValue(Section, "frame_mode", (int)FrameMode.Limited);
         _frameMode = mode is >= 0 and <= 2 ? (FrameMode)mode : FrameMode.Limited;
@@ -1007,7 +997,6 @@ public static class Settings
         _rateStep = 0.025;
         _modState = "";
         _restSkipThresholdSec = 5.0;
-        _skipLeadMs = 1500.0;
         _frameMode = FrameMode.Limited;
         _frameLimit = 165;
         _frameLimitInitialized = false;
@@ -1088,7 +1077,6 @@ public static class Settings
         config.SetValue(Section, "mod_mirror", _modState.Contains("mirror", StringComparison.OrdinalIgnoreCase));
         config.SetValue(Section, "mod_random", _modState.Contains("random", StringComparison.OrdinalIgnoreCase));
         config.SetValue(Section, "rest_skip_threshold_sec", _restSkipThresholdSec);
-        config.SetValue(Section, "skip_lead_ms", _skipLeadMs);
         config.SetValue(Section, "frame_mode", (int)_frameMode);
         config.SetValue(Section, "frame_limit", _frameLimit);
         config.SetValue(Section, "frame_limit_initialized", _frameLimitInitialized);
@@ -1275,13 +1263,6 @@ public static class Settings
     public static void SetRestSkipThresholdSec(double sec)
     {
         _restSkipThresholdSec = Math.Clamp(sec, MinRestSkipThreshold, MaxRestSkipThreshold);
-        MarkModified();
-        Save();
-    }
-
-    public static void SetSkipLeadMs(double ms)
-    {
-        _skipLeadMs = Math.Clamp(ms, MinSkipLeadMs, MaxSkipLeadMs);
         MarkModified();
         Save();
     }

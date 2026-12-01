@@ -30,10 +30,23 @@ public sealed partial class ChartPreviewScreen : Screen
     private ChartNote[] _notes = Array.Empty<ChartNote>();
 
     private Label _infoLabel = null!;
+    private Label _practiceInfo = null!;
     private PreviewCanvas _canvas = null!;
     private PreviewScrollBar _scrollBar = null!;
+    private Button _practiceToggle = null!;
+    private Button _practiceStartBtn = null!;
+    private CheckBox _practiceLoop = null!;
+
+    private double _practiceStartMs = -1;
+    private double _practiceEndMs = -1;
 
     public Action? OnBack { get; set; }
+
+    /// <summary>拖选练习区间后点「开始练习此段」时回调：起点、终点、是否循环。</summary>
+    public Action<double, double, bool>? OnPracticeRange { get; set; }
+
+    /// <summary>打开时直接进入练习选段模式（从选歌界面的「预览选段」进入时使用）。</summary>
+    public bool OpenInPracticeMode { get; set; }
 
     public void Setup(ChartInfo chart)
     {
@@ -77,6 +90,45 @@ public sealed partial class ChartPreviewScreen : Screen
         _infoLabel.VerticalAlignment = VerticalAlignment.Center;
         trailing.AddChild(_infoLabel);
 
+        // 练习选段工具条：开启后按住左键在谱面上拖动，直接框选练习时间区间。
+        var practiceRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+        practiceRow.AddThemeConstantOverride("separation", 10);
+
+        _practiceToggle = new Button
+        {
+            Text = Ui.T("preview.practiceSelect"),
+            ToggleMode = true,
+            CustomMinimumSize = new Vector2(0, 32),
+        };
+        _practiceToggle.AddThemeFontSizeOverride("font_size", 14);
+        _practiceToggle.TooltipText = Ui.T("preview.practiceHint");
+        _practiceToggle.Toggled += OnPracticeModeToggled;
+        practiceRow.AddChild(_practiceToggle);
+
+        _practiceInfo = Ui.MakeLabel(Ui.T("preview.practiceNone"), 13, TextDim);
+        _practiceInfo.TooltipText = Ui.T("preview.practiceHint");
+        _practiceInfo.VerticalAlignment = VerticalAlignment.Center;
+        _practiceInfo.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _practiceInfo.ClipText = true;
+        _practiceInfo.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        practiceRow.AddChild(_practiceInfo);
+
+        _practiceLoop = new CheckBox { Text = Ui.T("preview.practiceLoop"), ButtonPressed = true };
+        _practiceLoop.AddThemeFontSizeOverride("font_size", 13);
+        practiceRow.AddChild(_practiceLoop);
+
+        _practiceStartBtn = Ui.MakeButton(Ui.T("preview.practiceStart"), StartSelectedPractice, 14);
+        _practiceStartBtn.CustomMinimumSize = new Vector2(0, 32);
+        _practiceStartBtn.Disabled = true;
+        _practiceStartBtn.Visible = OnPracticeRange != null;
+        practiceRow.AddChild(_practiceStartBtn);
+
+        var clearBtn = Ui.MakeButton(Ui.T("preview.practiceClear"), ClearPracticeSelection, 14);
+        clearBtn.CustomMinimumSize = new Vector2(0, 32);
+        practiceRow.AddChild(clearBtn);
+
+        column.AddChild(practiceRow);
+
         var holder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         holder.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         column.AddChild(holder);
@@ -102,6 +154,98 @@ public sealed partial class ChartPreviewScreen : Screen
 
         RefreshInfo();
         _canvas.QueueRedraw();
+
+        if (OpenInPracticeMode)
+        {
+            _practiceToggle.ButtonPressed = true;
+            _canvas.SetSelectionMode(true);
+        }
+    }
+
+    private bool HasPracticeSelection
+        => _practiceStartMs >= 0 && _practiceEndMs > _practiceStartMs + 50;
+
+    public double PracticeSelectionStart => _practiceStartMs;
+    public double PracticeSelectionEnd => _practiceEndMs;
+    public bool PracticeSelectionMode => _practiceToggle?.ButtonPressed ?? false;
+
+    private void OnPracticeModeToggled(bool on)
+    {
+        // 关掉选段后保留已经选好的区间，方便看一眼再继续调整。
+        _canvas.SetSelectionMode(on);
+        UpdatePracticeInfo();
+    }
+
+    /// <summary>画布拖动时回报时间；自动按大小排序，允许从后往前拖。</summary>
+    public void SetPracticeSelectionFromCanvas(double a, double b)
+    {
+        double total = TotalMs();
+        a = Math.Clamp(a, 0, total);
+        b = Math.Clamp(b, 0, total);
+        _practiceStartMs = Math.Min(a, b);
+        _practiceEndMs = Math.Max(a, b);
+        UpdatePracticeInfo();
+        _canvas.QueueRedraw();
+    }
+
+    public void ClearPracticeSelection()
+    {
+        _practiceStartMs = -1;
+        _practiceEndMs = -1;
+        UpdatePracticeInfo();
+        _canvas.QueueRedraw();
+    }
+
+    private void UpdatePracticeInfo()
+    {
+        if (_practiceInfo == null) return;
+
+        if (!HasPracticeSelection)
+        {
+            _practiceInfo.Text = Ui.T("preview.practiceNone");
+            if (_practiceStartBtn != null) _practiceStartBtn.Disabled = true;
+            return;
+        }
+
+        int notes = CountNotes(_practiceStartMs, _practiceEndMs);
+        _practiceInfo.Text = notes > 0
+            ? Ui.T("preview.practiceRange", FormatTime(_practiceStartMs), FormatTime(_practiceEndMs),
+                $"{(_practiceEndMs - _practiceStartMs) / 1000.0:0.000}", notes)
+            : Ui.T("preview.practiceRangeEmpty", FormatTime(_practiceStartMs), FormatTime(_practiceEndMs));
+        if (_practiceStartBtn != null)
+            _practiceStartBtn.Disabled = OnPracticeRange == null || notes == 0;
+    }
+
+    private int CountNotes(double startMs, double endMs)
+    {
+        // 音符按时间排序，拖动时用二分而不是每次扫整张谱。
+        int lo = LowerBound(_notes, startMs - 0.5);
+        int hi = LowerBound(_notes, endMs + 0.5001);
+        return Math.Max(0, hi - lo);
+    }
+
+    private static int LowerBound(ChartNote[] notes, double timeMs)
+    {
+        int lo = 0, hi = notes.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (notes[mid].Time < timeMs) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private void StartSelectedPractice()
+    {
+        if (!HasPracticeSelection || OnPracticeRange == null) return;
+        OnPracticeRange(_practiceStartMs, _practiceEndMs, _practiceLoop?.ButtonPressed ?? true);
+    }
+
+    private static string FormatTime(double ms)
+    {
+        int total = Math.Max(0, (int)Math.Round(ms));
+        return $"{total / 60000}:{total / 1000 % 60:00}.{total % 1000:000}";
     }
 
     private void RefreshInfo()
@@ -180,6 +324,8 @@ public sealed partial class ChartPreviewScreen : Screen
         private int _bucketsNoteCount = -1;
 
         private bool _panning;
+        private bool _selecting;
+        private double _selectionAnchorMs;
         private float _panStartX;
         private float _panStartScroll;
 
@@ -235,7 +381,9 @@ public sealed partial class ChartPreviewScreen : Screen
 
             _contentW = contentW;
             _scrollX = Mathf.Clamp(_scrollX, 0, Mathf.Max(0, _contentW - viewportW));
-            MouseDefaultCursorShape = _contentW > viewportW + 0.5f ? CursorShape.Drag : CursorShape.Arrow;
+            MouseDefaultCursorShape = _owner.PracticeSelectionMode
+                ? CursorShape.Cross
+                : (_contentW > viewportW + 0.5f ? CursorShape.Drag : CursorShape.Arrow);
 
             EnsureBuckets();
             _owner.UpdateScrollBar(_contentW, viewportW);
@@ -247,6 +395,38 @@ public sealed partial class ChartPreviewScreen : Screen
             float max = Mathf.Max(0, _contentW - Size.X);
             _scrollX = Mathf.Clamp(value, 0, max);
             QueueRedraw();
+        }
+
+        public void SetSelectionMode(bool on)
+        {
+            _selecting = false;
+            _panning = false;
+            MouseDefaultCursorShape = on
+                ? CursorShape.Cross
+                : (_contentW > Size.X + 0.5f ? CursorShape.Drag : CursorShape.Arrow);
+            QueueRedraw();
+        }
+
+        /// <summary>鼠标位置 → 折列布局里的谱面时间（毫秒）。</summary>
+        private double TimeAt(Vector2 position)
+        {
+            if (_columns <= 0) return 0;
+
+            int keys = Math.Max(1, _owner._chart.KeyCount);
+            float scale = Mathf.Clamp(Ui.Scale, 0.8f, 1.4f);
+            float columnW = keys * LaneWidth * scale;
+            float pitch = columnW + ColumnGap * scale;
+            float offsetX = Mathf.Max(0, (Size.X - _contentW) * 0.5f) - _scrollX;
+
+            int column = Mathf.FloorToInt((position.X - offsetX) / Mathf.Max(1f, pitch));
+            column = Mathf.Clamp(column, 0, _columns - 1);
+
+            float drawH = Mathf.Max(1f, Size.Y - PadY * 2);
+            float y = Mathf.Clamp(position.Y, PadY, PadY + drawH);
+            double sliceStart = column * _sliceMs;
+            double sliceEnd = sliceStart + _sliceMs;
+            double timeMs = sliceEnd - (y - PadY) / drawH * _sliceMs;
+            return Math.Clamp(timeMs, 0, _owner.TotalMs());
         }
 
         /// <summary>把音符按列分桶，滚动重绘时只遍历当前可见列的音符。</summary>
@@ -298,29 +478,66 @@ public sealed partial class ChartPreviewScreen : Screen
                     return;
                 }
 
+                // 选段模式：右键清空选区。
+                if (mb.ButtonIndex == MouseButton.Right && mb.Pressed && _owner.PracticeSelectionMode)
+                {
+                    _owner.ClearPracticeSelection();
+                    AcceptEvent();
+                    return;
+                }
+
                 if (mb.ButtonIndex == MouseButton.Left)
                 {
                     if (mb.Pressed)
                     {
-                        _panning = true;
-                        _panStartX = mb.Position.X;
-                        _panStartScroll = _scrollX;
-                        MouseDefaultCursorShape = CursorShape.Drag;
+                        if (_owner.PracticeSelectionMode)
+                        {
+                            _selecting = true;
+                            _selectionAnchorMs = TimeAt(mb.Position);
+                            _owner.SetPracticeSelectionFromCanvas(_selectionAnchorMs, _selectionAnchorMs);
+                            MouseDefaultCursorShape = CursorShape.Cross;
+                        }
+                        else
+                        {
+                            _panning = true;
+                            _panStartX = mb.Position.X;
+                            _panStartScroll = _scrollX;
+                            MouseDefaultCursorShape = CursorShape.Drag;
+                        }
                     }
-                    else if (_panning)
+                    else
                     {
-                        _panning = false;
-                        MouseDefaultCursorShape = CursorShape.Drag;
+                        if (_selecting)
+                        {
+                            _selecting = false;
+                            double t = TimeAt(mb.Position);
+                            _owner.SetPracticeSelectionFromCanvas(_selectionAnchorMs, t);
+                            MouseDefaultCursorShape = CursorShape.Cross;
+                        }
+                        else if (_panning)
+                        {
+                            _panning = false;
+                            MouseDefaultCursorShape = CursorShape.Drag;
+                        }
                     }
                     AcceptEvent();
                 }
                 return;
             }
 
-            if (@event is InputEventMouseMotion mm && _panning)
+            if (@event is InputEventMouseMotion mm)
             {
-                _owner.ScrollPreviewTo(_panStartScroll + (_panStartX - mm.Position.X));
-                AcceptEvent();
+                if (_selecting && (mm.ButtonMask & MouseButtonMask.Left) != 0)
+                {
+                    double t = TimeAt(mm.Position);
+                    _owner.SetPracticeSelectionFromCanvas(_selectionAnchorMs, t);
+                    AcceptEvent();
+                }
+                else if (_panning)
+                {
+                    _owner.ScrollPreviewTo(_panStartScroll + (_panStartX - mm.Position.X));
+                    AcceptEvent();
+                }
             }
         }
 
@@ -416,6 +633,46 @@ public sealed partial class ChartPreviewScreen : Screen
                         float center = Y(note.Time);
                         var color = ColumnColors.Get(keys, lane);
                         DrawRect(new Rect2(x, center - noteH * 0.5f, noteWidth, noteH), color);
+                    }
+                }
+            }
+
+            // 练习选区：在谱面上盖一层半透明高亮，起点 / 终点各画一条横线。
+            if (_owner.PracticeSelectionStart >= 0
+                && _owner.PracticeSelectionEnd > _owner.PracticeSelectionStart)
+            {
+                double selStart = _owner.PracticeSelectionStart;
+                double selEnd = _owner.PracticeSelectionEnd;
+                var fill = Ui.Accent with { A = 0.16f };
+                var line = Ui.Accent with { A = 0.90f };
+
+                for (int c = firstCol; c <= lastCol; c++)
+                {
+                    double sliceStart = c * sliceMs;
+                    double sliceEnd = (c + 1) * sliceMs;
+                    if (selEnd < sliceStart || selStart > sliceEnd) continue;
+
+                    float colX = offsetX + c * (columnW + columnGap);
+                    double segStart = Math.Max(selStart, sliceStart);
+                    double segEnd = Math.Min(selEnd, sliceEnd);
+                    if (segEnd > segStart)
+                    {
+                        float top = PadY + (float)((sliceEnd - segEnd) / sliceMs) * drawH;
+                        float bottom = PadY + (float)((sliceEnd - segStart) / sliceMs) * drawH;
+                        DrawRect(new Rect2(colX, top, columnW, Mathf.Max(2f, bottom - top)), fill);
+                        DrawLine(new Vector2(colX, top), new Vector2(colX + columnW, top), line, 1.5f);
+                        DrawLine(new Vector2(colX, bottom), new Vector2(colX + columnW, bottom), line, 1.5f);
+                    }
+
+                    if (selStart >= sliceStart && selStart <= sliceEnd)
+                    {
+                        float y = PadY + (float)((sliceEnd - selStart) / sliceMs) * drawH;
+                        DrawLine(new Vector2(colX, y), new Vector2(colX + columnW, y), line, 2f);
+                    }
+                    if (selEnd >= sliceStart && selEnd <= sliceEnd)
+                    {
+                        float y = PadY + (float)((sliceEnd - selEnd) / sliceMs) * drawH;
+                        DrawLine(new Vector2(colX, y), new Vector2(colX + columnW, y), line, 2f);
                     }
                 }
             }

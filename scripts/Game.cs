@@ -292,10 +292,18 @@ public sealed partial class Game : Control
     public void ShowHudEditor(Action? onBack = null)
         => Swap(new HudEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
-    /// <summary>打开全谱预览覆盖页。</summary>
-    public void ShowChartPreview(ChartInfo chart, Action? onBack = null)
+    /// <summary>
+    /// 打开全谱预览覆盖页。onPracticeRange 非空时，预览页可以在选中的时间区间上直接开始练习。
+    /// </summary>
+    public void ShowChartPreview(ChartInfo chart, Action<double, double, bool>? onPracticeRange = null,
+        Action? onBack = null, bool openPracticeMode = false)
     {
-        var screen = new ChartPreviewScreen { OnBack = onBack ?? GoBack };
+        var screen = new ChartPreviewScreen
+        {
+            OnBack = onBack ?? GoBack,
+            OnPracticeRange = onPracticeRange,
+            OpenInPracticeMode = openPracticeMode,
+        };
         screen.Setup(chart);
         Swap(screen, pushHistory: true);
     }

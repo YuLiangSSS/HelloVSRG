@@ -1033,38 +1033,13 @@ public sealed partial class SettingsScreen : Screen
         restRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(restRow);
 
-        // 提前量（毫秒）
-        var leadRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
-        leadRow.AddThemeConstantOverride("separation", 12);
-        var leadLabel = Ui.MakeLabel(Ui.T("settings.skipLead"), 19, Ui.Text);
-        leadLabel.CustomMinimumSize = new Vector2(200, 0);
-        leadLabel.VerticalAlignment = VerticalAlignment.Center;
-        leadRow.AddChild(leadLabel);
-
-        var leadBar = new ValueSlider
-        {
-            MinValue = Settings.MinSkipLeadMs,
-            MaxValue = Settings.MaxSkipLeadMs,
-            Step = 50,
-            CustomMinimumSize = new Vector2(300, 30),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        leadBar.SetValueSilent(Settings.SkipLeadMs);
-        leadBar.WithDefault(1500);
-        leadRow.AddChild(leadBar);
-
-        var leadVal = Ui.MakeLabel($"{Settings.SkipLeadMs:0} ms", 19, Accent);
-        leadVal.CustomMinimumSize = new Vector2(90, 0);
-        leadVal.VerticalAlignment = VerticalAlignment.Center;
-        leadRow.AddChild(leadVal);
-        leadRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        box.AddChild(leadRow);
-
-        // 说明（含当前快捷键）
+        // 说明（含当前快捷键）：跳段落点统一跟随上面的「前摇 / 空段落」设置，
+        // 不再单独维护一套提前量，避免两个数值互相打架。
         string skipKey = KeyBindings.KeyName(KeyBindings.Get(BindAction.SkipRest));
+        double effectiveLeadSec = Math.Max(250.0, Settings.PreRollMs) / 1000.0;
         var skipNote = Ui.MakeLabel(Ui.T("settings.skipNote",
             $"{Settings.RestSkipThresholdSec:0}",
-            skipKey, $"{Settings.SkipLeadMs / 1000.0:0.#}"), 14, TextDim);
+            skipKey, $"{effectiveLeadSec:0.#}"), 14, TextDim);
         skipNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(skipNote);
 
@@ -1072,13 +1047,8 @@ public sealed partial class SettingsScreen : Screen
         {
             Settings.SetRestSkipThresholdSec(v);
             restVal.Text = $"{v:0} s";
-            skipNote.Text = Ui.T("settings.skipNote", $"{v:0}", skipKey, $"{Settings.SkipLeadMs / 1000.0:0.#}");
-        };
-        leadBar.ValueChanged += v =>
-        {
-            Settings.SetSkipLeadMs(v);
-            leadVal.Text = $"{v:0} ms";
-            skipNote.Text = Ui.T("settings.skipNote", $"{Settings.RestSkipThresholdSec:0}", skipKey, $"{v / 1000.0:0.#}");
+            skipNote.Text = Ui.T("settings.skipNote", $"{v:0}", skipKey,
+                $"{Math.Max(250.0, Settings.PreRollMs) / 1000.0:0.#}");
         };
 
         box.AddChild(Ui.Spacer(10));
