@@ -252,6 +252,8 @@ public static class JudgeSets
         public double Weight { get; set; }
         public bool BreaksCombo { get; set; }
         public string ColorHex { get; set; } = "#ffffff";
+        /// <summary>新格式颜色样式；旧存档没有该字段时回退到 ColorHex。</summary>
+        public JudgeColorStyle? ColorStyle { get; set; }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -312,7 +314,7 @@ public static class JudgeSets
                         LateCoef = wm.LateCoef > 0 ? wm.LateCoef : Math.Abs(wm.Late) * (sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120),
                         Weight = wm.Weight,
                         BreaksCombo = wm.BreaksCombo,
-                        ColorHex = wm.ColorHex,
+                        ColorStyle = wm.ColorStyle?.Clone() ?? JudgeColorStyle.Solid(wm.ColorHex),
                     });
                 }
 
@@ -375,7 +377,9 @@ public static class JudgeSets
                         LateCoef = w.LateCoef,
                         Weight = w.Weight,
                         BreaksCombo = w.BreaksCombo,
-                        ColorHex = w.ColorHex,
+                        // 同时写旧字段，保证旧版本读取新存档时仍能拿到主颜色。
+                        ColorHex = w.ColorStyle.PrimaryHex,
+                        ColorStyle = w.ColorStyle.Clone(),
                     });
                 }
                 model.Sets.Add(sm);

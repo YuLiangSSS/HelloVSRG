@@ -34,10 +34,17 @@ public sealed class JudgeWindow
     /// <summary>命中该档位是否断连击。</summary>
     public bool BreaksCombo;
 
-    /// <summary>该档位的显示颜色（存 hex）。</summary>
-    public string ColorHex = "#7fe7ff";
+    /// <summary>该档位的颜色样式（纯色 / 未来渐变）。</summary>
+    public JudgeColorStyle ColorStyle = JudgeColorStyle.Solid("#7fe7ff");
 
-    public Color Color => new(ColorHex);
+    /// <summary>兼容旧代码 / 旧存档的单色入口。</summary>
+    public string ColorHex
+    {
+        get => ColorStyle.PrimaryHex;
+        set => ColorStyle = JudgeColorStyle.Solid(value);
+    }
+
+    public Color Color => ColorStyle.Primary;
 
     /// <summary>是否是最后一档（最差档 / Miss）。</summary>
     public bool IsWorst;
@@ -62,7 +69,7 @@ public sealed class JudgeWindow
         Late = Late,
         Weight = Weight,
         BreaksCombo = BreaksCombo,
-        ColorHex = ColorHex,
+        ColorStyle = ColorStyle.Clone(),
         IsWorst = IsWorst,
         EarlyCoef = EarlyCoef,
         LateCoef = LateCoef,
@@ -144,7 +151,7 @@ public sealed class JudgeSet
     }
 
     public Color ColorOf(int index)
-        => index >= 0 && index < Windows.Count ? Windows[index].Color : Colors.White;
+        => index >= 0 && index < Windows.Count ? Windows[index].ColorStyle.SampleAt(0f) : Colors.White;
 
     /// <summary>
     /// 断连上限（派生值）：「从最好档数起的档位索引」，该档及更差档命中即断连。

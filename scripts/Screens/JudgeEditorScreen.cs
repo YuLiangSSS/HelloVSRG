@@ -52,6 +52,12 @@ public sealed partial class JudgeEditorScreen : Screen
 
     private JudgeSet? _editing;
 
+    /// <summary>通用调色板浮层；颜色选择不绑定具体档位，方便以后复用到渐变 stop。</summary>
+    private ColorPaletteOverlay _paletteOverlay = null!;
+
+    private JudgeSet? _paletteSet;
+    private int _paletteWindowIndex = -1;
+
     /// <summary>新建判定集时选择的类型（0 = 绝对，1 = BPM 关联）。</summary>
     private OptionButton _newType = null!;
 
@@ -175,6 +181,10 @@ public sealed partial class JudgeEditorScreen : Screen
             preferred = _lastEditSetId;
         _lastGlobalJudgeSetId = Settings.JudgeSetId;
         ReloadSets(preferred);
+
+        _paletteOverlay = new ColorPaletteOverlay();
+        _paletteOverlay.ColorPicked += OnPaletteColorPicked;
+        AddChild(_paletteOverlay);
     }
 
     /// <summary>重建左侧列表并选中指定判定集。</summary>
@@ -264,7 +274,7 @@ public sealed partial class JudgeEditorScreen : Screen
         var nameEdit = new LineEdit
         {
             Text = _editing.Name,
-            CustomMinimumSize = new Vector2(320, 40),
+            CustomMinimumSize = new Vector2(420, 40),
             Editable = !_editing.IsBuiltin,
         };
         nameEdit.TextChanged += text =>
@@ -376,7 +386,8 @@ public sealed partial class JudgeEditorScreen : Screen
         var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
         head.AddThemeConstantOverride("separation", 8);
         _detail.AddChild(head);
-        head.AddChild(HeaderCell(Ui.T("judge.colName"), 120));
+        head.AddChild(HeaderCell("", 30));
+        head.AddChild(HeaderCell(Ui.T("judge.colName"), 160));
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 96));
         head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 96));
         head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 96));
@@ -541,6 +552,28 @@ public sealed partial class JudgeEditorScreen : Screen
         return l;
     }
 
+    private void OpenPalette(JudgeSet set, int index)
+    {
+        if (index < 0 || index >= set.Windows.Count || set.IsBuiltin) return;
+        _paletteSet = set;
+        _paletteWindowIndex = index;
+        _paletteOverlay.Open(set.Windows[index].ColorStyle.Primary);
+    }
+
+    private void OnPaletteColorPicked(Color color)
+    {
+        if (_paletteSet == null || _paletteWindowIndex < 0
+            || _paletteWindowIndex >= _paletteSet.Windows.Count)
+            return;
+
+        var window = _paletteSet.Windows[_paletteWindowIndex];
+        // 只改主色；渐变相关字段保留，后续增加第二个色标时不会互相覆盖。
+        window.ColorStyle.PrimaryHex = "#" + color.ToHtml(color.A < 0.999f);
+        _dirty = true;
+        SaveEdits();
+        CallDeferred(nameof(RebuildDetail));
+    }
+
     /// <summary>一档一行：名字、早/晚窗口、权重、断连、删除。</summary>
     private Control MakeWindowRow(JudgeSet set, int index)
     {
@@ -550,35 +583,26 @@ public sealed partial class JudgeEditorScreen : Screen
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         row.AddThemeConstantOverride("separation", 8);
 
-        // 颜色小块 + 名字
+        // 颜色小块：点击打开通用调色板（大量 HSV 预设 + 自定义 Hex），不再循环固定色号。
         var colorBtn = new Button
         {
-            CustomMinimumSize = new Vector2(18, 18),
+            CustomMinimumSize = new Vector2(30, 30),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             Disabled = !editable,
             TooltipText = Ui.T("judge.colColor"),
         };
-        colorBtn.AddThemeStyleboxOverride("normal", Ui.Style(0, w.Color, Ui.TextDim, 1, 4, 0, 0));
-        colorBtn.AddThemeStyleboxOverride("hover", Ui.Style(0, w.Color, Colors.White, 1, 4, 0, 0));
-        colorBtn.Pressed += () =>
-        {
-            // 点一下颜色就在预设色板里轮换（简化实现，避免引入取色器）
-            string[] palette =
-            {
-                "#7fe7ff", "#9dff9d", "#ffd166", "#ff9f6b", "#c78bff",
-                "#ff6b6b", "#8ee8f5", "#b6ff9d", "#ffc266", "#d8a8ff",
-            };
-            int cur = Array.IndexOf(palette, w.ColorHex);
-            w.ColorHex = palette[(cur + 1) % palette.Length];
-            SaveEdits();
-            RebuildDetail();
-        };
+        var swatch = w.ColorStyle.Primary;
+        colorBtn.AddThemeStyleboxOverride("normal", Ui.Style(0, swatch, Ui.TextDim, 1, 5, 0, 0));
+        colorBtn.AddThemeStyleboxOverride("hover", Ui.Style(0, swatch, Colors.White, 2, 5, 0, 0));
+        colorBtn.AddThemeStyleboxOverride("pressed", Ui.Style(0, swatch, Colors.White, 2, 5, 0, 0));
+        colorBtn.Pressed += () => OpenPalette(set, index);
+        colorBtn.Name = $"judge_color_{index}";
         row.AddChild(colorBtn);
 
         var nameEdit = new LineEdit
         {
             Text = w.Name,
-            CustomMinimumSize = new Vector2(96, 34),
+            CustomMinimumSize = new Vector2(160, 34),
             Editable = editable,
         };
         nameEdit.TextChanged += text => { w.Name = text; SaveEdits(); RefreshListLabels(); };
@@ -1062,7 +1086,10 @@ public sealed partial class JudgeEditorScreen : Screen
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
         if (key.Keycode == Key.Escape)
         {
-            Back();
+            if (_paletteOverlay != null && _paletteOverlay.Visible)
+                _paletteOverlay.Close();
+            else
+                Back();
             AcceptEvent();
         }
     }
