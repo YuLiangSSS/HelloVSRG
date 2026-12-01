@@ -13,9 +13,9 @@ namespace HelloVSRG.Screens;
 ///
 /// 布局思路（对齐 Rizu/DJMAX 那种一屏看完整首的谱面预览）：
 /// - 整个时间轴被切成若干时间片，从左到右排成一列列，列与列之间留出明显间隔；
-/// - 每一列内部，纵向 = 该时间片内的时间（上早下晚），横向 = 该时间片内的各 key 轨道；
-/// - 音符画成固定大小的色块，长条画成竖向色条（跨片的长条自动折到右列同一轨道，
-///   超出部分从右列底部接续向上）。
+/// - 每一列内部，纵向 = 该时间片内的时间（下早晚上），横向 = 该时间片内的各 key 轨道；
+/// - 音符画成固定大小的色块，长条画成竖向色条（跨片的长条自动折到右列同一轨道：
+///   到列顶后从右列底部继续）。
 /// - 短谱自动铺满整屏；长谱保持可读的音符尺寸、总宽超出屏幕，底部出现横向滚动条。
 /// </summary>
 public sealed partial class ChartPreviewScreen : Screen
@@ -382,25 +382,15 @@ public sealed partial class ChartPreviewScreen : Screen
                     float x = colX + lane * laneWidth + laneGap * 0.5f;
 
                     float Y(double timeMs)
-                        => PadY + (float)((timeMs - sliceStart) / sliceMs) * drawH;
+                        => PadY + (float)((sliceEnd - timeMs) / sliceMs) * drawH;
 
                     if (note.IsHold)
                     {
                         float headY = Y(note.Time);
                         float tailY = Y(note.EndTime);
-                        float segTop = Y(segStart);
-                        float segBottom = Y(segEnd);
+                        float segTop = Y(segEnd);
+                        float segBottom = Y(segStart);
                         if (segBottom < segTop) (segTop, segBottom) = (segBottom, segTop);
-
-                        // 长条超出上一列后，剩余部分从右列底部接续向上画：
-                        // 这样长条不会在列顶突然截断，而是按「下→上」折到下一列继续。
-                        bool continuedFromLeft = note.Time < sliceStart - 0.001;
-                        if (continuedFromLeft)
-                        {
-                            float segHeight = Mathf.Max(0f, segBottom - segTop);
-                            segBottom = PadY + drawH;
-                            segTop = segBottom - segHeight;
-                        }
 
                         // 面尾 note 开启时，身体两端各外扩半个 note 高，
                         // 使长条色块与同位置的普通 note 上下边缘对齐（头到 note 顶部、尾到 note 底部）
@@ -417,12 +407,8 @@ public sealed partial class ChartPreviewScreen : Screen
                             var cap = ColumnColors.Get(keys, lane);
                             if (note.Time >= sliceStart && note.Time < sliceEnd)
                                 DrawRect(new Rect2(x, headY - noteH * 0.5f, noteWidth, noteH), cap);
-
                             if (note.EndTime >= sliceStart && note.EndTime <= sliceEnd)
-                            {
-                                float tailCenter = continuedFromLeft ? segTop : tailY;
-                                DrawRect(new Rect2(x, tailCenter - noteH * 0.5f, noteWidth, noteH), cap);
-                            }
+                                DrawRect(new Rect2(x, tailY - noteH * 0.5f, noteWidth, noteH), cap);
                         }
                     }
                     else

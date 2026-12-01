@@ -624,10 +624,10 @@ public static class Loc
         ["preview.nps"] = ("{0} NPS", "{0} NPS"),
         ["preview.npsCurve"] = ("密度曲线 · 平均 {0} NPS", "Density curve · avg {0} NPS"),
         ["preview.svChip"] = ("变速 ×{0}", "Speed ×{0}"),
-        ["preview.hintFolded"] = ("整首按时间折叠成多列 · 上→下为时间推进 · Esc 返回",
-            "Whole chart folded into columns · top→bottom is time · Esc to go back"),
-        ["preview.hintFoldedScroll"] = ("整首按时间折叠成多列 · 上→下为时间推进 · 滚轮/拖动底栏左右浏览 · Esc 返回",
-            "Whole chart folded into columns · top→bottom is time · wheel/drag bar to pan · Esc to go back"),
+        ["preview.hintFolded"] = ("整首按时间折叠成多列 · 下→上为时间推进 · Esc 返回",
+            "Whole chart folded into columns · bottom→top is time · Esc to go back"),
+        ["preview.hintFoldedScroll"] = ("整首按时间折叠成多列 · 下→上为时间推进 · 滚轮/拖动底栏左右浏览 · Esc 返回",
+            "Whole chart folded into columns · bottom→top is time · wheel/drag bar to pan · Esc to go back"),
 
         // 轨道配色
         ["colors.title"] = ("轨道配色", "Track Colors"),
