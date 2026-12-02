@@ -432,6 +432,11 @@ public sealed partial class JudgeEditorScreen : Screen
         fracHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _detail.AddChild(fracHint);
 
+        // ---- 可判定范围（偏早 / 偏晚） ----
+        _detail.AddChild(Ui.Spacer(12));
+        _detail.AddChild(Ui.MakeLabel(Ui.T("range.section"), 21, Accent));
+        _detail.AddChild(MakeJudgeRangePanel(_editing));
+
         // ---- 长条判定机制（每个判定集各有一份）----
         _detail.AddChild(Ui.Spacer(12));
         _detail.AddChild(Ui.MakeLabel(Ui.T("hold.section"), 21, Accent));
@@ -698,6 +703,133 @@ public sealed partial class JudgeEditorScreen : Screen
         row.AddChild(down);
 
         return row;
+    }
+
+    /// <summary>可判定范围配置面板：偏早 / 偏晚各自选择截止档位与落判。</summary>
+    private Control MakeJudgeRangePanel(JudgeSet set)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 4);
+        bool editable = !set.IsBuiltin;
+        int worst = set.Windows.Count - 1;
+
+        var hint = Ui.MakeLabel(Ui.T("range.hint"), 12, TextDim);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(hint);
+        box.AddChild(MakeJudgeRangeSide(set, true, editable, worst));
+        box.AddChild(MakeJudgeRangeSide(set, false, editable, worst));
+
+        var explain = Ui.MakeLabel(BuildRangeExplain(set), 13, TextDim);
+        explain.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(explain);
+        return box;
+    }
+
+    private Control MakeJudgeRangeSide(JudgeSet set, bool early, bool editable, int worst)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 2);
+        var range = set.Range;
+
+        int cutoff = early ? range.EarlyCutoffTier : range.LateCutoffTier;
+        int fallback = early ? range.EarlyFallbackTier : range.LateFallbackTier;
+
+        var cutoffRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        cutoffRow.AddThemeConstantOverride("separation", 12);
+        var cutoffLabel = Ui.MakeLabel(Ui.T(early ? "range.earlyCutoff" : "range.lateCutoff"), 16, Ui.Text);
+        cutoffLabel.CustomMinimumSize = new Vector2(150, 0);
+        cutoffLabel.VerticalAlignment = VerticalAlignment.Center;
+        cutoffRow.AddChild(cutoffLabel);
+
+        var cutoffOption = Ui.MakeOption(15);
+        cutoffOption.Name = early ? "range_early_cutoff" : "range_late_cutoff";
+        cutoffOption.CustomMinimumSize = new Vector2(340, 28);
+        cutoffOption.AddItem(Ui.T("range.off"));
+        for (int i = 0; i <= worst; i++)
+            cutoffOption.AddItem(Ui.T(early ? "range.earlyItem" : "range.cutoffItem", set.NameOf(i)));
+        cutoffOption.Selected = cutoff >= 0 && cutoff < set.Windows.Count ? cutoff + 1 : 0;
+        cutoffOption.Disabled = !editable;
+        cutoffOption.ItemSelected += index =>
+        {
+            int value = (int)index - 1;
+            if (early) range.EarlyCutoffTier = value;
+            else range.LateCutoffTier = value;
+
+            int currentFallback = early ? range.EarlyFallbackTier : range.LateFallbackTier;
+            if (value < 0)
+            {
+                if (early) range.EarlyFallbackTier = -1;
+                else range.LateFallbackTier = -1;
+            }
+            else
+            {
+                // 落判不能好于截止档位；-1 代表 Miss，保持最差档即可。
+                int normalized = currentFallback < 0
+                    ? worst
+                    : Math.Clamp(currentFallback, value, worst);
+                if (early) range.EarlyFallbackTier = normalized;
+                else range.LateFallbackTier = normalized;
+            }
+
+            SaveEdits();
+            RebuildDetail();
+        };
+        cutoffRow.AddChild(cutoffOption);
+        cutoffRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(cutoffRow);
+
+        var fallbackRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        fallbackRow.AddThemeConstantOverride("separation", 12);
+        var fallbackLabel = Ui.MakeLabel(Ui.T(early ? "range.earlyFallback" : "range.lateFallback"), 16, Ui.Text);
+        fallbackLabel.CustomMinimumSize = new Vector2(150, 0);
+        fallbackLabel.VerticalAlignment = VerticalAlignment.Center;
+        fallbackRow.AddChild(fallbackLabel);
+
+        var fallbackOption = Ui.MakeOption(15);
+        fallbackOption.Name = early ? "range_early_fallback" : "range_late_fallback";
+        fallbackOption.CustomMinimumSize = new Vector2(340, 28);
+        if (cutoff < 0 || cutoff >= set.Windows.Count)
+        {
+            fallbackOption.AddItem("—");
+            fallbackOption.Selected = 0;
+            fallbackOption.Disabled = true;
+        }
+        else
+        {
+            for (int i = cutoff; i <= worst; i++)
+                fallbackOption.AddItem(Ui.T("range.fallbackItem", set.NameOf(i)));
+            int effective = fallback < 0 ? worst : Math.Clamp(fallback, cutoff, worst);
+            fallbackOption.Selected = effective - cutoff;
+            fallbackOption.Disabled = !editable;
+        }
+        fallbackOption.ItemSelected += index =>
+        {
+            if (cutoff < 0 || cutoff >= set.Windows.Count) return;
+            int value = cutoff + (int)index;
+            if (early) range.EarlyFallbackTier = value;
+            else range.LateFallbackTier = value;
+            SaveEdits();
+            RebuildDetail();
+        };
+        fallbackRow.AddChild(fallbackOption);
+        fallbackRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(fallbackRow);
+
+        return box;
+    }
+
+    private static string BuildRangeExplain(JudgeSet set)
+    {
+        var range = set.Range;
+        string early = range.EarlyEnabled
+            ? Ui.T("range.explainEarly", set.NameOf(range.EarlyCutoffTier),
+                set.NameOf(range.EarlyFallbackIndex(set.WorstIndex)))
+            : Ui.T("range.explainEarlyOff");
+        string late = range.LateEnabled
+            ? Ui.T("range.explainLate", set.NameOf(range.LateCutoffTier),
+                set.NameOf(range.LateFallbackIndex(set.WorstIndex)))
+            : Ui.T("range.explainLateOff");
+        return early + "\n" + late + "\n" + Ui.T("range.explainHold");
     }
 
     /// <summary>长条判定机制配置面板 + 下方说明文字。</summary>

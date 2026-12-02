@@ -2105,7 +2105,8 @@ public sealed partial class PlayScreen : Screen
     /// <param name="dropped">是否中途松手</param>
     /// <param name="overheld">是否按过头</param>
     private int JudgeHold(JudgeSet js, double headDelta, double releaseDelta, bool dropped, bool overheld)
-        => ScoreRecalc.JudgeHold(js, headDelta, releaseDelta, dropped, overheld, _mechanics);
+        => ScoreRecalc.ApplyRangeToHoldJudge(js, headDelta, releaseDelta,
+            ScoreRecalc.JudgeHold(js, headDelta, releaseDelta, dropped, overheld, _mechanics));
 
     /// <summary>
     /// 面尾的最大有效窗口（最差非 Miss 档 × 乘数）。
@@ -2148,6 +2149,7 @@ public sealed partial class PlayScreen : Screen
     private int TailJudge(JudgeSet js, double releaseDelta, bool capped)
     {
         int judge = JudgeTailV2(js, releaseDelta);
+        judge = js.Range.ApplyToOffset(js, releaseDelta, judge);
         if (capped)
             judge = Math.Max(judge, Math.Clamp(_mechanics.ReboundMaxTier, 0, js.WorstIndex));
         return judge;
@@ -2336,6 +2338,19 @@ public sealed partial class PlayScreen : Screen
                 }
                 else if (_mechanics.Kind == HoldMechanicKind.Combined)
                 {
+                    // ---- 可判定范围的偏晚截止也作用于长条面尾 ----
+                    double rangeTailAfter = js.Range.LateEdge(js);
+                    if (held && !double.IsPositiveInfinity(rangeTailAfter)
+                        && _songTime > note.Data.EndTime + rangeTailAfter)
+                    {
+                        note.ReleaseDelta = _songTime - note.Data.EndTime;
+                        note.HoldDone = true;
+                        note.ReleaseJudged = true;
+                        AddJudgement(js.Range.LateFallbackIndex(js.WorstIndex), note);
+                        note.JudgeDone = true;
+                        continue;
+                    }
+
                     // ---- 按过头：只有按住时间超过用户选定的判定窗口才自动结算 ----
                     double overholdAfter = OverholdThresholdMs(js);
                     if (held && _songTime > note.Data.EndTime + overholdAfter)
@@ -2411,6 +2426,17 @@ public sealed partial class PlayScreen : Screen
                     continue;
                 }
 
+                // 可判定范围的偏晚截止也作用于长条面尾（优先于按住不松阈值）
+                double rangeTailAfter = js.Range.LateEdge(js);
+                if (!double.IsPositiveInfinity(rangeTailAfter) && releaseDelta > rangeTailAfter)
+                {
+                    note.ReleaseDelta = releaseDelta;
+                    note.ReleaseJudged = true;
+                    AddJudgement(js.Range.LateFallbackIndex(js.WorstIndex), note);
+                    note.JudgeDone = true;
+                    continue;
+                }
+
                 // 按住不松：超过设定阈值按「按住不松判定上限」结算（默认 = 最差档，即 Miss）
                 double overholdAfter = OverholdThresholdMs(js);
                 if (overholdAfter > 0 && releaseDelta > overholdAfter)
@@ -2442,15 +2468,22 @@ public sealed partial class PlayScreen : Screen
                 continue;
             }
 
-            // 漏掉的头判 Miss
-            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + js.MaxWindow)
+            // 漏掉的头判：到达「可判定范围」的偏晚截止点（未设置时 = 完整最大窗口）仍未按下
+            if (!note.Hit && !note.Missed && _songTime > note.Data.Time + js.Range.LateMissAt(js))
             {
                 note.Missed = true;
-                AddJudgement(js.WorstIndex, note);
+                bool rangeLate = js.Range.LateEnabled && js.Range.LateCutoffTier < js.WorstIndex;
+                int missJudge = rangeLate ? js.Range.LateFallbackIndex(js.WorstIndex) : js.WorstIndex;
+                AddJudgement(missJudge, note);
 
                 if (!note.Data.IsHold)
                 {
                     // 米漏接：整颗判定完毕
+                    note.JudgeDone = true;
+                }
+                else if (rangeLate)
+                {
+                    // 可判定范围已关闭：整根长条直接按偏晚落判结算，不再允许接面身。
                     note.JudgeDone = true;
                 }
                 else if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
@@ -2606,7 +2639,8 @@ public sealed partial class PlayScreen : Screen
 
         if (target == null) return;
 
-        double rawOffset = target.Data.Time - _songTime;
+        // 正值 = 偏晚，负值 = 偏早；与长条 ReleaseDelta、误差散点条的方向一致。
+        double rawOffset = _songTime - target.Data.Time;
         double offset = Math.Abs(rawOffset);
         _lastOffset = rawOffset;
         var judge = JudgeOf(ResolveForNote(target.Data.Time), rawOffset);
@@ -2655,8 +2689,8 @@ public sealed partial class PlayScreen : Screen
         _judgeLabel.Visible = true;
     }
 
-    /// <summary>按（可能已按 BPM 解析的）判定集把时间偏移折算成档位索引。</summary>
-    private int JudgeOf(JudgeSet js, double offset) => js.Judge(offset);
+    /// <summary>按（可能已按 BPM 解析的）判定集把时间偏移折算成档位索引（含可判定范围）。</summary>
+    private int JudgeOf(JudgeSet js, double offset) => js.JudgeWithRange(offset);
 
     /// <summary>
     /// 面身松开瞬间的连击清零：同时写一条只影响连击的事件记录，

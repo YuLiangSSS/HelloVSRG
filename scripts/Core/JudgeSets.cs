@@ -193,6 +193,11 @@ public static class JudgeSets
         }
 
         set.Windows.Insert(at, w);
+        var range = set.Range;
+        range.EarlyCutoffTier = RemapForInsert(range.EarlyCutoffTier, at);
+        range.EarlyFallbackTier = RemapForInsert(range.EarlyFallbackTier, at);
+        range.LateCutoffTier = RemapForInsert(range.LateCutoffTier, at);
+        range.LateFallbackTier = RemapForInsert(range.LateFallbackTier, at);
         set.Normalize();
         return w;
     }
@@ -201,7 +206,16 @@ public static class JudgeSets
     {
         // 至少保留 1 个档位（最后一个即 Miss）
         if (set.Windows.Count <= 1) return;
+        int removedAt = set.Windows.IndexOf(window);
         set.Windows.Remove(window);
+        if (removedAt >= 0)
+        {
+            var range = set.Range;
+            range.EarlyCutoffTier = RemapForRemove(range.EarlyCutoffTier, removedAt);
+            range.EarlyFallbackTier = RemapForRemove(range.EarlyFallbackTier, removedAt);
+            range.LateCutoffTier = RemapForRemove(range.LateCutoffTier, removedAt);
+            range.LateFallbackTier = RemapForRemove(range.LateFallbackTier, removedAt);
+        }
         set.Normalize();
     }
 
@@ -223,6 +237,12 @@ public static class JudgeSets
         mech.ReboundMaxTier = RemapWindowIndex(mech.ReboundMaxTier, from, to);
         mech.OverholdThresholdTier = RemapWindowIndex(mech.OverholdThresholdTier, from, to);
 
+        var range = set.Range;
+        range.EarlyCutoffTier = RemapWindowIndex(range.EarlyCutoffTier, from, to);
+        range.EarlyFallbackTier = RemapWindowIndex(range.EarlyFallbackTier, from, to);
+        range.LateCutoffTier = RemapWindowIndex(range.LateCutoffTier, from, to);
+        range.LateFallbackTier = RemapWindowIndex(range.LateFallbackTier, from, to);
+
         set.Normalize();
         return true;
     }
@@ -235,6 +255,16 @@ public static class JudgeSets
         if (from < to && index > from && index <= to) return index - 1;
         if (to < from && index >= to && index < from) return index + 1;
         return index;
+    }
+
+    private static int RemapForInsert(int index, int at)
+        => index < 0 ? index : index >= at ? index + 1 : index;
+
+    private static int RemapForRemove(int index, int removedAt)
+    {
+        if (index < 0) return index;
+        if (index == removedAt) return -1;
+        return index > removedAt ? index - 1 : index;
     }
 
     // ---------- 存取 ----------
@@ -257,6 +287,12 @@ public static class JudgeSets
         public double ReferenceBpm { get; set; } = 120;
 
         public List<WindowModel> Windows { get; set; } = new();
+
+        // ---- 可判定范围（偏早 / 偏晚） ----
+        public int EarlyCutoffTier { get; set; } = -1;
+        public int EarlyFallbackTier { get; set; } = -1;
+        public int LateCutoffTier { get; set; } = -1;
+        public int LateFallbackTier { get; set; } = -1;
 
         // ---- 每个判定集自带的长条判定机制 ----
         public int HoldMechanic { get; set; }
@@ -321,6 +357,13 @@ public static class JudgeSets
                     MinBpm = Math.Clamp(sm.MinBpm <= 0 ? 60 : sm.MinBpm, 1, 100000),
                     MaxBpm = Math.Clamp(sm.MaxBpm <= 0 ? 600 : sm.MaxBpm, 1, 100000),
                     ReferenceBpm = sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120,
+                    Range = new JudgeRange
+                    {
+                        EarlyCutoffTier = sm.EarlyCutoffTier,
+                        EarlyFallbackTier = sm.EarlyFallbackTier,
+                        LateCutoffTier = sm.LateCutoffTier,
+                        LateFallbackTier = sm.LateFallbackTier,
+                    },
                     HoldMechanics = new HoldMechanics
                     {
                         Kind = sm.HoldMechanic is >= 0 and <= 5
@@ -391,6 +434,10 @@ public static class JudgeSets
                     MinBpm = set.MinBpm,
                     MaxBpm = set.MaxBpm,
                     ReferenceBpm = set.ReferenceBpm,
+                    EarlyCutoffTier = set.Range.EarlyCutoffTier,
+                    EarlyFallbackTier = set.Range.EarlyFallbackTier,
+                    LateCutoffTier = set.Range.LateCutoffTier,
+                    LateFallbackTier = set.Range.LateFallbackTier,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,

@@ -83,6 +83,7 @@ public sealed class JudgeWindow
 /// <summary>
 /// 一整套判定规则。档位数量完全由数组长度决定，不设固定上限，
 /// 因此可以做出 osu!mania 的 6 档、Quaver 的 6 档、DJMAX 的多档等任意体系。
+/// 每个判定集还带自己的可判定范围（偏早/偏晚截止）与长条机制。
 /// </summary>
 public sealed class JudgeSet
 {
@@ -102,6 +103,9 @@ public sealed class JudgeSet
 
     /// <summary>长条判定机制与参数（V1 头尾结合 / V2 头尾分开）。</summary>
     public HoldMechanics HoldMechanics = new();
+
+    /// <summary>可判定范围：偏早 / 偏晚的截断档位与落判。</summary>
+    public JudgeRange Range = new();
 
     /// <summary>
     /// 是否「BPM 关联判定」（在创建判定集时确定，不能与绝对判定混用）。
@@ -141,6 +145,9 @@ public sealed class JudgeSet
 
         return WorstIndex;
     }
+
+    /// <summary>先按普通窗口判，再套用「可判定范围」的偏早/偏晚截止。</summary>
+    public int JudgeWithRange(double offsetMs) => Range.ApplyToOffset(this, offsetMs, Judge(offsetMs));
 
     /// <summary>取档位显示名（缺省时回退到 Id 大写）。</summary>
     public string NameOf(int index)
@@ -267,6 +274,8 @@ public sealed class JudgeSet
             }
             if (w.Id.Length == 0) w.Id = $"j{i}";
         }
+
+        Range.Normalize(Windows.Count);
     }
 
     public JudgeSet Clone()
@@ -282,6 +291,7 @@ public sealed class JudgeSet
             MaxBpm = MaxBpm,
             ReferenceBpm = ReferenceBpm,
             HoldMechanics = HoldMechanics.Clone(),
+            Range = Range.Clone(),
         };
         foreach (var w in Windows) copy.Windows.Add(w.Clone());
         return copy;

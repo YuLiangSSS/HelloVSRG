@@ -48,14 +48,15 @@ public static class ScoreRecalc
 
         int worst = js.WorstIndex;
 
-        // 没打到 -> 最差档
-        if (!v.Hit) return worst;
+        // 没打到：目标判定集开了偏晚可判定范围时，按它的偏晚落判结算。
+        if (!v.Hit)
+            return js.Range.LateEnabled ? js.Range.LateFallbackIndex(worst) : worst;
 
         // 头尾分开：面头单独记录，按普通音符窗口判定
-        if (v.SeparateHead) return js.Judge(v.Head);
+        if (v.SeparateHead) return js.JudgeWithRange(v.Head);
 
         if (!v.Hold)
-            return js.Judge(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
+            return js.JudgeWithRange(v.Head); // 单点：直接按窗口扫描（超出最大窗口自然落到最差档）
 
         // 长条：
         var mech = set.HoldMechanics;
@@ -63,7 +64,7 @@ public static class ScoreRecalc
 
         // 只判面头的机制：准确率只看面头（面尾/面身不参与准确率）
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
-            return js.Judge(v.Head);
+            return js.JudgeWithRange(v.Head);
 
         // 断面身后没有续接：到面尾时刻已经按 Miss 结算，换算到会判面尾的机制仍是 Miss。
         if (v.BodyBroken && !v.Rebounded) return worst;
@@ -72,6 +73,7 @@ public static class ScoreRecalc
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
             int judge = JudgeTailV2(js, mech!, v.Tail);
+            judge = js.Range.ApplyToOffset(js, v.Tail, judge);
             // 「断面身影响尾判上限」开启（默认）时，续接后的尾判按上限降级
             if (v.Rebounded && mech != null)
                 judge = mech.CapRejoinedJudge(judge, js.WorstIndex);
@@ -98,6 +100,7 @@ public static class ScoreRecalc
             int judge = v.CombinedMean && mech != null
                 ? mech.JudgeCombined(js, v.Head, v.Tail)
                 : JudgeHoldLegacy(js, v.Head, v.Tail, v.Dropped);
+            judge = ApplyRangeToHoldJudge(js, v.Head, v.Tail, judge);
             // 断手续接过：受「断面身影响尾判上限」控制，最高只能拿到「面尾续接上限」档位。
             if (v.Rebounded && mech != null)
                 judge = mech.CapRejoinedJudge(judge, js.WorstIndex);
@@ -105,6 +108,14 @@ public static class ScoreRecalc
         }
 
         return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld, mech);
+    }
+
+    /// <summary>把可判定范围的偏早/偏晚限制套到长条的头、尾两个事件上。</summary>
+    public static int ApplyRangeToHoldJudge(JudgeSet set, double headDelta, double tailDelta, int judge)
+    {
+        judge = set.Range.ApplyToOffset(set, headDelta, judge);
+        judge = set.Range.ApplyToOffset(set, tailDelta, judge);
+        return judge;
     }
 
     /// <summary>
