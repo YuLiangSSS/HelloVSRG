@@ -62,6 +62,7 @@ public sealed partial class ListeningScreen : Screen
         var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
         card.CustomMinimumSize = new Vector2(Ui.Px(400), 0);
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.TooltipText = Ui.T("listen.footerTip");
 
         var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", Ui.Px(7));
@@ -96,9 +97,6 @@ public sealed partial class ListeningScreen : Screen
         meta.AddChild(Ui.MakeChip(Ui.T("listen.localLibrary"), Ui.TextDim, 9));
 
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
-        var note = Ui.MakeMonoLabel(Ui.T("listen.footerNote"), Ui.Fs(9), TextDim);
-        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(note);
         return card;
     }
 

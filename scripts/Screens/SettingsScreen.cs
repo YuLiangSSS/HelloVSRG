@@ -97,9 +97,6 @@ public sealed partial class SettingsScreen : Screen
         AddNav(nav, Section.Library, "settings.library", "08");
 
         nav.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
-        var navHint = Ui.MakeMonoLabel(Ui.T("settings.navHint"), Ui.Fs(9), TextDim);
-        navHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        nav.AddChild(navHint);
 
         var rightSide = new VBoxContainer
         {

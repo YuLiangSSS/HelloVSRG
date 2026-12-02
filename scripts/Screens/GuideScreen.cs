@@ -52,8 +52,6 @@ public sealed partial class GuideScreen : Screen
         box.AddChild(Ui.MakeKicker("INDEX / HANDBOOK"));
         var title = Ui.MakeDisplayLabel(Ui.T("guide.title"), Ui.Fs(22), Colors.White);
         box.AddChild(title);
-        var desc = Ui.MakeLabel(Ui.T("guide.indexDesc"), Ui.Fs(11), TextDim, true);
-        box.AddChild(desc);
         box.AddChild(Ui.MakeDivider());
 
         AddIndex(box, "guide.section.basic", "01");
@@ -100,7 +98,6 @@ public sealed partial class GuideScreen : Screen
         top.AddThemeConstantOverride("separation", Ui.Px(8));
         top.AddChild(Ui.MakeKicker("READ / PLAY", Ui.Accent));
         top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        top.AddChild(Ui.MakeMonoLabel(Ui.T("guide.pageHint"), Ui.Fs(9), TextDim));
         wrapper.AddChild(top);
 
         _scroll = new ScrollContainer

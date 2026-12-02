@@ -111,6 +111,7 @@ public sealed partial class StatsScreen : Screen
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
         card.SizeFlagsStretchRatio = 1.22f;
+        card.TooltipText = Ui.T("stats.ratingTip");
 
         var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", Ui.Px(2));
@@ -134,7 +135,6 @@ public sealed partial class StatsScreen : Screen
         unit.VerticalAlignment = VerticalAlignment.Bottom;
         valueRow.AddChild(unit);
 
-        box.AddChild(Ui.MakeLabel(Ui.T("stats.ratingDesc"), Ui.Fs(12), Ui.TextDim, true));
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 
         var ticks = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(18)) };
@@ -163,14 +163,18 @@ public sealed partial class StatsScreen : Screen
         grid.AddThemeConstantOverride("v_separation", Ui.Px(10));
         grid.SizeFlagsStretchRatio = 0.88f;
 
-        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.charts"), $"{data.PlayedCharts} / {data.TotalCharts}",
-            Ui.Accent, Ui.T("stats.chartsCaption")));
-        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.plays"), data.TotalPlays.ToString(), Ui.Pink,
-            Ui.T("stats.playsCaption")));
-        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.bestAcc"), $"{data.BestAcc * 100:0.00}%", Ui.Gold,
-            Ui.T("stats.bestAccCaption")));
-        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.fc"), data.FullCombos.ToString(), Ui.Success,
-            Ui.T("stats.fcCaption")));
+        var chartsCard = Ui.MakeStatCard(Ui.T("stats.charts"), $"{data.PlayedCharts} / {data.TotalCharts}", Ui.Accent);
+        chartsCard.TooltipText = Ui.T("stats.chartsCaption");
+        grid.AddChild(chartsCard);
+        var playsCard = Ui.MakeStatCard(Ui.T("stats.plays"), data.TotalPlays.ToString(), Ui.Pink);
+        playsCard.TooltipText = Ui.T("stats.playsCaption");
+        grid.AddChild(playsCard);
+        var accCard = Ui.MakeStatCard(Ui.T("stats.bestAcc"), $"{data.BestAcc * 100:0.00}%", Ui.Gold);
+        accCard.TooltipText = Ui.T("stats.bestAccCaption");
+        grid.AddChild(accCard);
+        var fcCard = Ui.MakeStatCard(Ui.T("stats.fc"), data.FullCombos.ToString(), Ui.Success);
+        fcCard.TooltipText = Ui.T("stats.fcCaption");
+        grid.AddChild(fcCard);
         return grid;
     }
 
@@ -194,7 +198,7 @@ public sealed partial class StatsScreen : Screen
 
         if (data.Performances.Count == 0)
         {
-            box.AddChild(EmptyState(Ui.T("stats.emptyTopTitle"), Ui.T("stats.empty"), Ui.T("menu.start"),
+            box.AddChild(EmptyState(Ui.T("stats.emptyTopTitle"), Ui.T("menu.start"),
                 () => Game.Instance?.ShowSongSelect(), Ui.Accent));
             return card;
         }
@@ -272,7 +276,7 @@ public sealed partial class StatsScreen : Screen
 
         if (data.Recent.Count == 0)
         {
-            box.AddChild(EmptyState(Ui.T("stats.emptyRecentTitle"), Ui.T("stats.empty"), Ui.T("menu.library"),
+            box.AddChild(EmptyState(Ui.T("stats.emptyRecentTitle"), Ui.T("menu.library"),
                 () => Game.Instance?.ShowLibrary(), Ui.Pink));
             return card;
         }
@@ -335,7 +339,7 @@ public sealed partial class StatsScreen : Screen
         return card;
     }
 
-    private static Control EmptyState(string title, string desc, string actionText, Action action, Color color)
+    private static Control EmptyState(string title, string actionText, Action action, Color color)
     {
         var center = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -353,10 +357,6 @@ public sealed partial class StatsScreen : Screen
         var titleLabel = Ui.MakeDisplayLabel(title, Ui.Fs(19), Colors.White);
         titleLabel.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(titleLabel);
-        var descLabel = Ui.MakeLabel(desc, Ui.Fs(12), Ui.TextDim, true);
-        descLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        descLabel.CustomMinimumSize = new Vector2(Ui.Px(320), 0);
-        box.AddChild(descLabel);
         var button = Ui.MakePrimaryButton(actionText, action, Ui.Fs(13), compact: true);
         button.CustomMinimumSize = new Vector2(Ui.Px(160), Ui.Px(38));
         button.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;

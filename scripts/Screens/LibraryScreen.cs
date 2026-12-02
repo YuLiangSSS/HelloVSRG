@@ -99,6 +99,7 @@ public sealed partial class LibraryScreen : Screen
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
         card.SizeFlagsStretchRatio = 1.38f;
+        card.TooltipText = Ui.T("library.importTip");
 
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", Ui.Px(7));
@@ -219,6 +220,7 @@ public sealed partial class LibraryScreen : Screen
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.SizeFlagsStretchRatio = 1.2f;
+        card.TooltipText = Ui.T("folders.noteTip");
 
         var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", Ui.Px(7));

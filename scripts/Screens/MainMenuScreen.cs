@@ -46,7 +46,6 @@ public sealed partial class MainMenuScreen : Screen
         primary.AddChild(BuildHero());
         primary.AddChild(BuildReadouts());
         primary.AddChild(BuildMenuIndex());
-        primary.AddChild(BuildTipStrip());
 
         var side = new VBoxContainer
         {
@@ -133,9 +132,6 @@ public sealed partial class MainMenuScreen : Screen
         var title = Ui.MakeDisplayLabel(Ui.T("menu.heroTitle"), Ui.Fs(_compact ? 32 : 37), Colors.White);
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         copy.AddChild(title);
-        var desc = Ui.MakeLabel(Ui.T("menu.heroDesc"), Ui.Fs(13), Ui.TextDim, true);
-        desc.CustomMinimumSize = new Vector2(0, Ui.Px(34));
-        copy.AddChild(desc);
 
         var actions = new HBoxContainer();
         actions.AddThemeConstantOverride("separation", Ui.Px(9));
@@ -160,9 +156,6 @@ public sealed partial class MainMenuScreen : Screen
         var number = Ui.MakeMonoLabel("01", Ui.Fs(70), Ui.Accent with { A = 0.9f });
         number.HorizontalAlignment = HorizontalAlignment.Right;
         marker.AddChild(number);
-        var mode = Ui.MakeKicker(Ui.T("menu.modePlay"), Ui.TextDim);
-        mode.HorizontalAlignment = HorizontalAlignment.Right;
-        marker.AddChild(mode);
         row.AddChild(marker);
 
         return card;
@@ -210,7 +203,6 @@ public sealed partial class MainMenuScreen : Screen
         head.AddThemeConstantOverride("separation", Ui.Px(10));
         head.AddChild(Ui.MakeSectionTitle(Ui.T("menu.explore"), 16));
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        head.AddChild(Ui.MakeMonoLabel(Ui.T("menu.exploreHint"), Ui.Fs(10), Ui.TextDim));
         wrap.AddChild(head);
 
         var list = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -227,17 +219,17 @@ public sealed partial class MainMenuScreen : Screen
         return wrap;
     }
 
-    private MenuTileButton IndexRow(int index, string title, string caption,
+    private MenuTileButton IndexRow(int index, string title, string tooltip,
         Color tint, Action action, bool featured)
     {
         var row = new MenuTileButton
         {
             Index = index.ToString("00"),
             Title = title,
-            Caption = caption,
             Tint = tint,
             Featured = featured,
-            CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 49 : 56)),
+            CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 44 : 50)),
+            TooltipText = tooltip,
         };
         row.Pressed += action;
         return row;
@@ -377,21 +369,6 @@ public sealed partial class MainMenuScreen : Screen
         }
     }
 
-    private Control BuildTipStrip()
-    {
-        var panel = Ui.MakePanel(new Color("0d0b08"), 10);
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", Ui.Px(8));
-        panel.AddChild(row);
-        row.AddChild(Ui.MakeMonoLabel("TIP", Ui.Fs(9), Ui.Accent));
-        var text = Ui.MakeMonoLabel(Ui.T("menu.dropTip"), Ui.Fs(9), Ui.TextDim);
-        text.VerticalAlignment = VerticalAlignment.Center;
-        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        row.AddChild(text);
-        row.AddChild(Ui.MakeMonoLabel("F1 / HELP", Ui.Fs(9), Ui.TextDim));
-        return panel;
-    }
-
     private Control BuildQuickSettings()
     {
         var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("332c23"), 18, 0);
@@ -474,7 +451,6 @@ public sealed partial class MainMenuScreen : Screen
     {
         var footer = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 17 : 20)) };
         footer.AddThemeConstantOverride("separation", Ui.Px(8));
-        footer.AddChild(Ui.MakeMonoLabel("HELLOVSRG / CODE-DRAWN VSRG / GODOT 4 + C#", Ui.Fs(9), Ui.TextDim));
         footer.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         footer.AddChild(Ui.MakeMonoLabel(Ui.T("menu.escHint"), Ui.Fs(9), Ui.TextDim));
         return footer;
