@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.UI;
@@ -251,13 +252,16 @@ public sealed partial class ValueSlider : Control
 
                     if (!IsSelected)
                     {
-                        // 第一次点击：只选中，不改数值（避免误触）
+                        // 防误触开启时第一次点击只选中；关闭时点击即直接调整。
                         Select();
-                        AcceptEvent();
-                        return;
+                        if (Settings.SliderGuard)
+                        {
+                            AcceptEvent();
+                            return;
+                        }
                     }
 
-                    // 已选中：开始拖动
+                    // 已选中（或防误触关闭）：开始拖动
                     _dragging = true;
                     DragEnded?.Invoke(true);
                     ApplyFromX(mb.Position.X);

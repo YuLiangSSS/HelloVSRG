@@ -117,6 +117,9 @@ public static class Settings
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
 
+    /// <summary>滑条防误触：开启时第一次点击只选中，第二次才拖动。</summary>
+    private static bool _sliderGuard = true;
+
     /// <summary>主题主色（hex）。SIGNAL 默认信号橙。</summary>
     private static string _themeAccent = "ff5838";
 
@@ -519,6 +522,16 @@ public static class Settings
 
     public static float UiScale => _uiScale;
 
+    /// <summary>滑条防误触辅助（默认开启）。</summary>
+    public static bool SliderGuard => _sliderGuard;
+
+    public static void SetSliderGuard(bool enabled)
+    {
+        _sliderGuard = enabled;
+        MarkModified();
+        Save();
+    }
+
     public static void SetUiScale(float scale)
     {
         _uiScale = Math.Clamp(scale, 0.75f, 1.5f);
@@ -857,6 +870,7 @@ public static class Settings
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
+        _sliderGuard = (bool)config.GetValue(Section, "slider_guard", true);
         int uiFont = (int)config.GetValue(Section, "ui_font", 0);
         _uiFont = uiFont is >= 0 and <= 1 ? (UiFontKind)uiFont : UiFontKind.Default;
         _themeAccent = (string)config.GetValue(Section, "theme_accent", "ff5838");
@@ -998,6 +1012,7 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
+        _sliderGuard = true;
         _uiFont = UiFontKind.Default;
         _themeAccent = "ff5838";
         _pacemaker = true;
@@ -1076,6 +1091,7 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
+        config.SetValue(Section, "slider_guard", _sliderGuard);
         config.SetValue(Section, "ui_font", (int)_uiFont);
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);

@@ -882,6 +882,7 @@ public static class Loc
         ["toast.skipped"] = ("已跳过", "Skipped"),
 
         // 选歌列表显示
+        ["settings.interfacePanel"] = ("界面与操作", "Interface & Controls"),
         ["settings.listSection"] = ("选歌列表", "Song List"),
         ["settings.interface"] = ("界面", "Interface"),
         ["settings.listApplyNote"] = ("改动会在下次进入选歌界面时生效。", "Changes apply the next time you open Song Select."),
@@ -892,6 +893,10 @@ public static class Loc
         ["settings.listRowNarrow"] = ("窄", "Narrow"),
         ["settings.listRowMedium"] = ("中", "Medium"),
         ["settings.listRowWide"] = ("宽", "Wide"),
+        ["settings.operationSection"] = ("操作辅助", "Control Assistance"),
+        ["settings.sliderGuard"] = ("滑条防误触（第一次点击只选中）", "Slider misclick guard (first click only selects)"),
+        ["settings.sliderGuardNote"] = ("开启后，调整滑条需要先单击选中，再拖动或滚轮微调，避免误触改变数值。关闭后，鼠标点到滑条就直接调整。默认开启。",
+            "When on, click a slider once to select it before dragging or scrolling; this prevents accidental changes. Turn off to adjust immediately on click. On by default."),
         ["settings.listNote"] = ("曲名始终显示；关掉艺术家后只显示曲名。宽行以后可用于显示更多信息。",
             "The title is always shown; turn off artist to show only the title. Wide rows leave room for more info later."),
         ["settings.uiScaleSection"] = ("界面缩放", "UI Scale"),

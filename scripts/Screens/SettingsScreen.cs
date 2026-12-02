@@ -1087,8 +1087,25 @@ public sealed partial class SettingsScreen : Screen
 
     private PanelContainer MakeInterfacePanel()
     {
-        var (panel, box) = MakeSection(Ui.T("settings.listSection"));
+        var (panel, box) = MakeSection(Ui.T("settings.interfacePanel"));
 
+        // ---- 操作辅助 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.operationSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
+        var guardToggle = new CheckBox
+        {
+            Text = Ui.T("settings.sliderGuard"),
+            ButtonPressed = Settings.SliderGuard,
+        };
+        guardToggle.Toggled += on => Settings.SetSliderGuard(on);
+        box.AddChild(guardToggle);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.sliderGuardNote"), 13, TextDim, true));
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.Spacer(8));
+
+        // ---- 选歌列表 ----
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.listSection"), 21, Accent));
+        box.AddChild(Ui.Spacer(4));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.listNote"), 14, TextDim));
         box.AddChild(Ui.Spacer(4));
 
