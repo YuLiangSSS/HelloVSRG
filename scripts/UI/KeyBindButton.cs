@@ -41,7 +41,7 @@ public sealed partial class KeyBindButton : Button
     {
         CustomMinimumSize = new Vector2(200, 46);
         AddThemeFontSizeOverride("font_size", 18);
-        FocusMode = FocusModeEnum.None;
+        FocusMode = FocusModeEnum.All;
         Pressed += OnPressed;
     }
 
@@ -74,18 +74,23 @@ public sealed partial class KeyBindButton : Button
         if (_waiting) return;
         _waiting = true;
         Text = Loc.T("bind.waiting");
+        // 抓走焦点，避免 Space 被上方的 OptionButton / 普通按钮消费。
         GrabFocus();
-        SetProcessUnhandledKeyInput(true);
+        SetProcessInput(true);
     }
 
     private void OnPressed() => BeginListening();
 
-    public override void _UnhandledKeyInput(InputEvent @event)
+    public override void _Input(InputEvent @event)
     {
         if (!_waiting) return;
-        if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+        if (@event is not InputEventKey key) return;
 
-        AcceptEvent();
+        // 在 GUI 之前截获键盘事件：Space / Enter / 字母键都不会再触发
+        // OptionButton 弹窗、按钮按下或全局快捷键。
+        GetViewport().SetInputAsHandled();
+
+        if (!key.Pressed || key.Echo) return;
 
         if (key.Keycode == Key.Escape)
         {
@@ -94,7 +99,8 @@ public sealed partial class KeyBindButton : Button
                 // 轨道按键：Esc = 清空这个位置，框中留空。
                 KeyBindings.ClearLaneKey(KeyMode, Lane, LaneSlot);
                 _waiting = false;
-                SetProcessUnhandledKeyInput(false);
+                SetProcessInput(false);
+                ReleaseFocus();
                 Refresh();
                 Canceled?.Invoke();
             }
@@ -133,7 +139,8 @@ public sealed partial class KeyBindButton : Button
         }
 
         _waiting = false;
-        SetProcessUnhandledKeyInput(false);
+        SetProcessInput(false);
+        ReleaseFocus();
         Refresh();
         Bound?.Invoke();
     }
@@ -141,7 +148,8 @@ public sealed partial class KeyBindButton : Button
     private void Cancel()
     {
         _waiting = false;
-        SetProcessUnhandledKeyInput(false);
+        SetProcessInput(false);
+        ReleaseFocus();
         Refresh();
     }
 }
