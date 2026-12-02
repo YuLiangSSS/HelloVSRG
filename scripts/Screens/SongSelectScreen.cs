@@ -396,7 +396,7 @@ public sealed partial class SongSelectScreen : Screen
 
         toolRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var hint = Ui.MakeMonoLabel(Ui.T("select.hint"), Ui.Fs(9), TextDim);
+        var hint = Ui.MakeMonoLabel(Ui.T("select.hint", KeyBindings.KeyName(KeyBindings.Get(BindAction.SelectFullPreview))), Ui.Fs(9), TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
         hint.ClipText = true;
         hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -3594,6 +3594,13 @@ public sealed partial class SongSelectScreen : Screen
         if (KeyBindings.Matches(key, BindAction.SelectAutoplay))
         {
             OnAutoplayPressed();
+            AcceptEvent();
+            return;
+        }
+
+        if (KeyBindings.Matches(key, BindAction.SelectFullPreview))
+        {
+            OnOpenPreviewPressed();
             AcceptEvent();
             return;
         }

@@ -137,6 +137,9 @@ public enum BindAction
     /// <summary>选歌界面：自动回放。</summary>
     SelectAutoplay,
 
+    /// <summary>选歌界面：打开全谱预览。</summary>
+    SelectFullPreview,
+
     /// <summary>选歌界面：降低速率。</summary>
     SelectRateDown,
 
@@ -205,6 +208,7 @@ public static class KeyBindings
         BindAction.SelectFavorite,
         BindAction.SelectPractice,
         BindAction.SelectAutoplay,
+        BindAction.SelectFullPreview,
         BindAction.SelectRateDown,
         BindAction.SelectRateUp,
         BindAction.SelectBack,
@@ -256,6 +260,7 @@ public static class KeyBindings
         [BindAction.SelectFavorite] = new(Key.F),
         [BindAction.SelectPractice] = new(Key.P),
         [BindAction.SelectAutoplay] = new(Key.A),
+        [BindAction.SelectFullPreview] = new(Key.V),
         [BindAction.SelectRateDown] = new(Key.Bracketleft),
         [BindAction.SelectRateUp] = new(Key.Bracketright),
         [BindAction.SelectBack] = new(Key.Escape),
@@ -355,6 +360,7 @@ public static class KeyBindings
         BindAction.SelectPlay or BindAction.SelectPrevSong or BindAction.SelectNextSong
             or BindAction.SelectPrevChart or BindAction.SelectNextChart
             or BindAction.SelectFavorite or BindAction.SelectPractice or BindAction.SelectAutoplay
+            or BindAction.SelectFullPreview
             or BindAction.SelectRateDown or BindAction.SelectRateUp or BindAction.SelectBack
             => BindScope.SongSelect,
         BindAction.ResultRetry or BindAction.ResultBack => BindScope.Result,
@@ -418,6 +424,7 @@ public static class KeyBindings
         BindAction.SelectFavorite => "bind.selectFavorite",
         BindAction.SelectPractice => "bind.selectPractice",
         BindAction.SelectAutoplay => "bind.selectAutoplay",
+        BindAction.SelectFullPreview => "bind.selectFullPreview",
         BindAction.SelectRateDown => "bind.selectRateDown",
         BindAction.SelectRateUp => "bind.selectRateUp",
         BindAction.SelectBack => "bind.selectBack",
