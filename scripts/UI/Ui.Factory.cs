@@ -69,21 +69,13 @@ public static partial class Ui
         return button;
     }
 
-    /// <summary>主操作按钮：实色主色 + 深色文字，金字塔顶端只应该有一个。</summary>
+    /// <summary>主操作按钮：键帽立体样式，金字塔顶端只应该有一个。</summary>
     public static Button MakePrimaryButton(string text, Action onPressed, int fontSize = 19, bool compact = false)
     {
-        var button = MakeButton(text, onPressed, fontSize);
-        button.CustomMinimumSize = new Vector2(0, Px(compact ? 44 : 56));
-        button.AddThemeFontSizeOverride("font_size", fontSize);
-        button.AddThemeStyleboxOverride("normal", PrimaryStyle(false));
-        button.AddThemeStyleboxOverride("hover", PrimaryStyle(true));
-        button.AddThemeStyleboxOverride("pressed", PrimaryStyle(false, pressed: true));
-        button.AddThemeStyleboxOverride("disabled", PrimaryStyle(false, disabled: true));
-        button.AddThemeStyleboxOverride("focus", FocusStyle(Accent, Px(2)));
-        foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
-            button.AddThemeColorOverride(state, OnAccent);
-        button.AddThemeColorOverride("font_disabled_color", TextDim);
-        return button;
+        return new KeyCapButton(KeyCapKind.Primary, text, onPressed, fontSize)
+        {
+            CustomMinimumSize = new Vector2(0, Px(compact ? 44 : 56)),
+        };
     }
 
     /// <summary>次级 / 幽灵按钮：没有整块底色，用于工具栏和轻量操作。</summary>
@@ -103,12 +95,7 @@ public static partial class Ui
 
     public static Button MakeDangerButton(string text, Action onPressed, int fontSize = 16)
     {
-        var button = MakeButton(text, onPressed, fontSize);
-        button.AddThemeStyleboxOverride("normal", Style(Px(14), Danger with { A = 0.06f }, Danger with { A = 0.4f }, 1, Px(10), Px(16), Px(9)));
-        button.AddThemeStyleboxOverride("hover", Style(Px(14), Danger with { A = 0.14f }, Danger with { A = 0.8f }, 1, Px(10), Px(16), Px(9)));
-        button.AddThemeColorOverride("font_color", Danger);
-        button.AddThemeColorOverride("font_hover_color", Colors.White);
-        return button;
+        return new KeyCapButton(KeyCapKind.Danger, text, onPressed, fontSize);
     }
 
     /// <summary>方形图标按钮，带无障碍提示。</summary>
@@ -401,16 +388,6 @@ public static partial class Ui
     // ---------------------------------------------------------------------
     // 样式细节
     // ---------------------------------------------------------------------
-
-    private static StyleBoxFlat PrimaryStyle(bool hover, bool pressed = false, bool disabled = false)
-    {
-        Color bg = disabled ? PanelLight
-            : pressed ? Accent.Darkened(0.14f)
-            : hover ? Accent.Lightened(0.08f)
-            : Accent;
-        Color border = disabled ? new Color(1, 1, 1, 0.08f) : bg.Lightened(0.12f);
-        return Style(0, bg, border, 1, Px(11), Px(22), Px(12));
-    }
 
     private static StyleBoxFlat GhostStyle(bool hover = false, bool pressed = false)
     {
