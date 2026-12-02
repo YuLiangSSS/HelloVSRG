@@ -1194,13 +1194,13 @@ public sealed partial class ModOverlay : Control
     /// <summary>每个分类的主题色，用于分区标题、卡片高亮与侧栏，方便快速辨认。</summary>
     private static Color CategoryAccent(ModCategory category) => category switch
     {
-        ModCategory.Rate => new Color("ff8a5c"),
-        ModCategory.Mirror => new Color("4fd6ff"),
-        ModCategory.Random => new Color("b98bff"),
+        ModCategory.Rate => Ui.Accent,
+        ModCategory.Mirror => Ui.Success,
+        ModCategory.Random => new Color("b9a7ff"),
         ModCategory.Convert => new Color("ffb454"),
-        ModCategory.LN => new Color("6fe3a0"),
-        ModCategory.Visual => new Color("ff6fb0"),
-        ModCategory.Gameplay => new Color("7aa8ff"),
+        ModCategory.LN => Ui.Success,
+        ModCategory.Visual => Ui.Pink,
+        ModCategory.Gameplay => Ui.Gold,
         ModCategory.Fun => new Color("ffe26b"),
         _ => Ui.Accent,
     };

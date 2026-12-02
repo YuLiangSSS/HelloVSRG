@@ -19,7 +19,7 @@ public static class ListFactory
         var panel = new PanelContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         panel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color("10141b"), new Color(1, 1, 1, 0.07f), 1, 10, 0, 0));
+            Ui.Style(0, new Color("0d0b08"), new Color("3a3329"), 1, 0, 0, 0));
 
         var margin = new MarginContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         margin.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;

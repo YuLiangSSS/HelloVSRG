@@ -30,7 +30,6 @@ public sealed class Autoplay
     {
         public ChartNote Data;
         public bool HeadJudged;
-        public bool HeadPerfect;
         public bool TailJudged;
         public bool Holding;
         public bool Done;

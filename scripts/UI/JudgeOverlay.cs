@@ -142,8 +142,8 @@ public sealed partial class JudgeOverlay : Control
         int total = 0;
         foreach (var c in _counts) total += c;
 
-        var font = GetThemeDefaultFont();
-        int fontSize = 15;
+        var font = Ui.MonoFont ?? GetThemeDefaultFont();
+        int fontSize = 14;
         float alpha = Mathf.Clamp(_config.JudgeCounterOpacity, 0f, 1f);
         if (alpha <= 0.01f) return;
 
@@ -154,7 +154,7 @@ public sealed partial class JudgeOverlay : Control
             int count = i < _counts.Length ? _counts[i] : 0;
 
             DrawRect(new Rect2(left, y, width, rowHeight - 3),
-                new Color(0.05f, 0.06f, 0.08f, 0.72f * alpha));
+                new Color("0d0b08") with { A = 0.78f * alpha });
 
             if (total > 0 && count > 0)
             {
@@ -192,7 +192,7 @@ public sealed partial class JudgeOverlay : Control
         if (alpha <= 0.01f) return;
 
         DrawRect(new Rect2(left, top, width, height),
-            new Color(0.04f, 0.05f, 0.07f, 0.6f * alpha));
+            new Color("0d0b08") with { A = 0.7f * alpha });
 
         float maxWindow = (float)Math.Max(1, _set.MaxWindow);
         float centerX = left + width * 0.5f;

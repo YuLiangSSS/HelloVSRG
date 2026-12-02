@@ -95,7 +95,7 @@ public sealed class SkinTuning
     public bool LaneLightUseSkinColor { get; set; } = true;
 
     /// <summary>自定义光效颜色（hex，LaneLightUseSkinColor = false 时生效）。</summary>
-    public string LaneLightColor { get; set; } = "4fd6ff";
+    public string LaneLightColor { get; set; } = "ff5838";
 
     public static SkinTuning Default => new();
 

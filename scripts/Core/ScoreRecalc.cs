@@ -68,13 +68,13 @@ public static class ScoreRecalc
         // 头尾分开 / 断面身：按乘数扩窗 +（断手续接过时）按续接上限降级
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
-            int judge = JudgeTailV2(js, mech, v.Tail);
+            int judge = JudgeTailV2(js, mech!, v.Tail);
             // 「断面身影响尾判上限」开启（默认）时，续接后的尾判按上限降级
-            if (v.Rebounded && (mech == null || mech.ReboundCapsTail))
-                judge = Math.Max(judge, Math.Clamp(mech!.ReboundMaxTier, 0, js.WorstIndex));
+            if (v.Rebounded && mech is { ReboundCapsTail: true })
+                judge = Math.Max(judge, Math.Clamp(mech.ReboundMaxTier, 0, js.WorstIndex));
 
             // 按住不松按目标判定集的「按住不松判定」直接重算（-1 = 最差档，即 Miss）。
-            if (v.Overheld)
+            if (v.Overheld && mech != null)
                 judge = mech.OverholdJudge < 0 ? js.WorstIndex : Math.Clamp(mech.OverholdJudge, 0, js.WorstIndex);
 
             return judge;

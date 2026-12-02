@@ -34,7 +34,7 @@ public sealed class ColorFxMod : ModDef
             new ModOptionChoice("screen", "mods.colorfx.scopeScreen")),
 
         ModOption.ColorHex("colorA", "mods.colorfx.colorA", "#ff5fa2"),
-        ModOption.ColorHex("colorB", "mods.colorfx.colorB", "#4fd6ff"),
+        ModOption.ColorHex("colorB", "mods.colorfx.colorB", "#ff9f1c"),
 
         // 双色渐变：每次变色耗时 / 每个颜色停留时间（秒）
         ModOption.Float("fade", "mods.colorfx.fade", 0.1, 5.0, 0.9, 0.05),

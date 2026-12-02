@@ -15,6 +15,9 @@ public abstract partial class Screen : Control
     protected static readonly Color TextColor = UI.Ui.Text;
     protected static readonly Color TextDim = UI.Ui.TextDim;
 
+    /// <summary>是否绘制全局环境背景。游玩 / 预览等自带场景的页面可以关掉。</summary>
+    protected virtual bool UseAmbientBackdrop => true;
+
     /// <summary>
     /// 点「返回」时的行为。默认走导航栈回到上一页；
     /// 需要特殊返回路径的页面可以覆写它。
@@ -27,23 +30,35 @@ public abstract partial class Screen : Control
         // 根节点不拦截鼠标，让点击能走到 _UnhandledInput；按钮等子控件仍然正常接收。
         MouseFilter = MouseFilterEnum.Ignore;
         SetProcessUnhandledKeyInput(true);
+
+        if (UseAmbientBackdrop)
+        {
+            var backdrop = new UI.AppBackdrop();
+            UI.Ui.Fill(backdrop);
+            AddChild(backdrop);
+        }
+
         Build();
 
-        // 构建完统一给按钮挂点击音，省得每处 new Button 都手动接线
+        // 构建完统一给按钮挂点击音，省得每处 new Button 都手动接线。
         UI.UiSounds.AttachToButtons(this);
 
-        // 柔和淡入：界面切换不再硬切，观感更顺
+        // 界面切换：淡入 + 轻微上浮，避免硬切。
         Modulate = new Color(1, 1, 1, 0);
-        var tween = CreateTween();
-        tween.TweenProperty(this, "modulate:a", 1.0f, 0.14f)
-            .SetTrans(Tween.TransitionType.Sine)
+        Position = new Vector2(0, UI.Ui.Px(5));
+        var tween = CreateTween().SetParallel();
+        tween.TweenProperty(this, "modulate:a", 1.0f, 0.20f)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(this, "position:y", 0.0f, 0.24f)
+            .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
     }
 
     /// <summary>子类在这里搭界面。</summary>
     protected abstract void Build();
 
-    /// <summary>背景装饰（子类可覆写绘制）。</summary>
+    /// <summary>保底背景；开启环境背景时由 AppBackdrop 覆盖。</summary>
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, Size), Bg);

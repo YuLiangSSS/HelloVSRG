@@ -20,7 +20,6 @@ public sealed partial class LibraryScreen : Screen
     private ProgressBar _progress = null!;
     private Button _pickButton = null!;
     private Button _lazerButton = null!;
-    private Button _backButton = null!;
     private CheckBox _lazerCollectionsCheck = null!;
     private FileDialog? _dialog;
     private FileDialog? _lazerFolderPicker;
@@ -40,159 +39,33 @@ public sealed partial class LibraryScreen : Screen
 
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 14);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
         margin.AddChild(column);
 
         var header = Ui.MakeNavBar(Ui.T("library.title"), () => Game.Instance?.GoBack(),
-            out _, Ui.T("menu.title"));
+            out var actions, "HELLOVSRG / LIBRARY", 30);
         column.AddChild(header);
 
-        column.AddChild(Ui.MakeLabel(Ui.T("library.desc"), 17, TextDim));
-        column.AddChild(Ui.MakeLabel(Ui.T("library.descFormats"), 15, TextDim));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("common.openFolder"), OpenDataFolder, Ui.Fs(12)));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("library.rescan"), OnRescanPressed, Ui.Fs(12)));
 
-        var mapsetPath = Ui.MakeLabel(Ui.T("library.mapset", ChartLibrary.MapsetPath), 14, TextDim);
-        mapsetPath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
-        column.AddChild(mapsetPath);
+        var top = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(252)) };
+        top.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(top);
 
-        var skinsPath = Ui.MakeLabel(Ui.T("library.skins", SkinLibrary.SkinPath), 14, TextDim);
-        skinsPath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
-        column.AddChild(skinsPath);
+        top.AddChild(BuildImportCard());
+        top.AddChild(BuildOverviewCard());
 
-        var cachePath = Ui.MakeLabel(Ui.T("library.cache", AppPaths.CacheRoot), 14, TextDim);
-        cachePath.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
-        column.AddChild(cachePath);
+        var bottom = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        bottom.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(bottom);
 
-        _status = Ui.MakeLabel(Ui.T("library.hint"), 19, TextColor);
-        column.AddChild(_status);
-
-        _progress = new ProgressBar
-        {
-            MaxValue = 1,
-            Value = 0,
-            ShowPercentage = false,
-            CustomMinimumSize = new Vector2(0, 10),
-        };
-        column.AddChild(_progress);
-
-        var buttons = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
-        buttons.AddThemeConstantOverride("separation", 12);
-        column.AddChild(buttons);
-
-        _pickButton = Ui.MakeButton(Ui.T("library.pick"), OnPickPressed, 18);
-        _pickButton.SizeFlagsVertical = SizeFlags.ExpandFill;
-        buttons.AddChild(_pickButton);
-
-        _lazerButton = Ui.MakeButton(Ui.T("library.importLazer"), OnImportLazerPressed, 17);
-        _lazerButton.SizeFlagsVertical = SizeFlags.ExpandFill;
-        buttons.AddChild(_lazerButton);
-
-        _lazerCollectionsCheck = new CheckBox
-        {
-            Text = Ui.T("library.lazerCollections"),
-            ButtonPressed = true,
-            CustomMinimumSize = new Vector2(0, 34),
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        _lazerCollectionsCheck.AddThemeFontSizeOverride("font_size", 15);
-        _lazerCollectionsCheck.TooltipText = Ui.T("library.lazerCollectionsHint");
-        buttons.AddChild(_lazerCollectionsCheck);
-
-        _backButton = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
-        _backButton.SizeFlagsVertical = SizeFlags.ExpandFill;
-        buttons.AddChild(_backButton);
-
-        buttons.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-
-        var rescan = Ui.MakeButton(Ui.T("library.rescan"), () =>
-        {
-            ChartLibrary.InvalidateCache();
-            var songs = ChartLibrary.Scan();
-            int charts = 0;
-            foreach (var s in songs) charts += s.Charts.Count;
-            _status.Text = Ui.T("library.library", songs.Count, charts);
-        }, 17);
-        rescan.SizeFlagsVertical = SizeFlags.ExpandFill;
-        buttons.AddChild(rescan);
-
-        // ---- 歌曲文件夹系统（beatoraja/Rizu 风格）----
-        var folderHeader = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
-        folderHeader.AddThemeConstantOverride("separation", 12);
-        column.AddChild(folderHeader);
-
-        folderHeader.AddChild(Ui.MakeSectionTitle(Ui.T("folders.title"), 19));
-        folderHeader.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        var addFolder = Ui.MakeButton(Ui.T("folders.add"), OnAddFolderPressed, 15);
-        addFolder.CustomMinimumSize = new Vector2(0, 40);
-        folderHeader.AddChild(addFolder);
-
-        var folderNote = Ui.MakeLabel(Ui.T("folders.note"), 14, TextDim);
-        folderNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        column.AddChild(folderNote);
-
-        var folderPanel = new PanelContainer
-        {
-            CustomMinimumSize = new Vector2(0, 128),
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-        };
-        folderPanel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color("10141b"), new Color(1, 1, 1, 0.07f), 1, 10, 0, 0));
-        column.AddChild(folderPanel);
-
-        var folderMargin = new MarginContainer();
-        folderMargin.AddThemeConstantOverride("margin_left", 10);
-        folderMargin.AddThemeConstantOverride("margin_right", 10);
-        folderMargin.AddThemeConstantOverride("margin_top", 8);
-        folderMargin.AddThemeConstantOverride("margin_bottom", 8);
-        folderPanel.AddChild(folderMargin);
-
-        var folderScroll = new ScrollContainer
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        folderMargin.AddChild(folderScroll);
-
-        _folderRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _folderRows.AddThemeConstantOverride("separation", 4);
-        folderScroll.AddChild(_folderRows);
-
-        var folderHint = Ui.MakeLabel(Ui.T("folders.unsupportedNote"), 13, TextDim);
-        folderHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        folderHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        column.AddChild(folderHint);
-
-        // 类型选择弹窗（新建用）
-        _addDialog = MakeTypeDialog();
-        AddChild(_addDialog);
-
-        // 日志
-        var panel = Ui.MakeCard(Ui.Presets.CardBg, null, 18, 12);
-        panel.SizeFlagsVertical = SizeFlags.ExpandFill;
-        panel.CustomMinimumSize = new Vector2(0, 180);
-        column.AddChild(panel);
-
-        var logBox = new VBoxContainer();
-        logBox.AddThemeConstantOverride("separation", 8);
-        panel.AddChild(logBox);
-        logBox.AddChild(Ui.MakeSectionTitle(Ui.T("library.logTitle"), 17));
-
-        var scroll = new ScrollContainer
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        logBox.AddChild(scroll);
-
-        _log = Ui.MakeLabel("", 15, TextDim);
-        _log.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
-        _log.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _log.SizeFlagsVertical = SizeFlags.ExpandFill;
-        scroll.AddChild(_log);
+        bottom.AddChild(BuildFoldersCard());
+        bottom.AddChild(BuildLogCard());
 
         // 文件选择框
         _dialog = new FileDialog
@@ -206,7 +79,6 @@ public sealed partial class LibraryScreen : Screen
         _dialog.FilesSelected += OnFilesSelected;
         AddChild(_dialog);
 
-        // lazer 数据文件夹选择框（选目录）
         _lazerFolderPicker = new FileDialog
         {
             FileMode = FileDialog.FileModeEnum.OpenDir,
@@ -219,6 +91,211 @@ public sealed partial class LibraryScreen : Screen
 
         _realmDialog = MakeRealmDialog();
         AddChild(_realmDialog);
+    }
+
+    private Control BuildImportCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.AccentCardBg, Ui.Accent with { A = 0.55f }, 22, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.38f;
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("01 / IMPORT"));
+        head.AddChild(Ui.MakeChip("DROP .OSZ / .OSK", Ui.Accent, 10));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(head);
+
+        box.AddChild(Ui.MakeDisplayLabel(Ui.T("library.importTitle"), Ui.Fs(28), Colors.White));
+        var desc = Ui.MakeLabel(Ui.T("library.importDesc"), Ui.Fs(13), TextDim, true);
+        desc.CustomMinimumSize = new Vector2(0, Ui.Px(36));
+        box.AddChild(desc);
+
+        _status = Ui.MakeMonoLabel(Ui.T("library.hint"), Ui.Fs(11), TextColor);
+        _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(_status);
+
+        _progress = new ProgressBar
+        {
+            MaxValue = 1,
+            Value = 0,
+            ShowPercentage = false,
+            CustomMinimumSize = new Vector2(0, Ui.Px(5)),
+        };
+        box.AddChild(_progress);
+
+        var buttons = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(46)) };
+        buttons.AddThemeConstantOverride("separation", Ui.Px(8));
+        box.AddChild(buttons);
+
+        _pickButton = Ui.MakePrimaryButton(Ui.T("library.pick"), OnPickPressed, Ui.Fs(15));
+        _pickButton.CustomMinimumSize = new Vector2(Ui.Px(168), Ui.Px(44));
+        buttons.AddChild(_pickButton);
+
+        _lazerButton = Ui.MakeGhostButton(Ui.T("library.importLazer"), OnImportLazerPressed, Ui.Fs(13));
+        _lazerButton.CustomMinimumSize = new Vector2(0, Ui.Px(44));
+        buttons.AddChild(_lazerButton);
+
+        _lazerCollectionsCheck = new CheckBox
+        {
+            Text = Ui.T("library.lazerCollections"),
+            ButtonPressed = true,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        _lazerCollectionsCheck.AddThemeFontSizeOverride("font_size", Ui.Fs(12));
+        _lazerCollectionsCheck.TooltipText = Ui.T("library.lazerCollectionsHint");
+        buttons.AddChild(_lazerCollectionsCheck);
+
+        return card;
+    }
+
+    private Control BuildOverviewCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("463b2d"), 20, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.92f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("library.overview"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(head);
+
+        var songs = ChartLibrary.Scan();
+        int charts = 0;
+        foreach (var song in songs) charts += song.Charts.Count;
+        int skins = SkinLibrary.Scan().Count;
+
+        var stats = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(62)) };
+        stats.AddThemeConstantOverride("separation", Ui.Px(14));
+        stats.AddChild(Metric(Ui.T("library.songs"), songs.Count.ToString("000"), Ui.Accent));
+        stats.AddChild(Metric(Ui.T("library.charts"), charts.ToString("000"), Ui.Pink));
+        stats.AddChild(Metric(Ui.T("library.skins"), skins.ToString("000"), Ui.Success));
+        box.AddChild(stats);
+
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeMonoLabel(Ui.T("library.quickPaths"), Ui.Fs(9), TextDim));
+        box.AddChild(PathLine(Ui.T("library.mapset", ChartLibrary.MapsetPath), ChartLibrary.MapsetPath));
+        box.AddChild(PathLine(Ui.T("library.skins", SkinLibrary.SkinPath), SkinLibrary.SkinPath));
+        box.AddChild(PathLine(Ui.T("library.cache", AppPaths.CacheRoot), AppPaths.CacheRoot));
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var open = Ui.MakeGhostButton(Ui.T("common.openFolder"), OpenDataFolder, Ui.Fs(11));
+        open.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        box.AddChild(open);
+        return card;
+    }
+
+    private static Control Metric(string label, string value, Color color)
+    {
+        var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", 0);
+        box.AddChild(Ui.MakeMonoLabel(label, Ui.Fs(9), Ui.TextDim));
+        box.AddChild(Ui.MakeMonoLabel(value, Ui.Fs(25), color));
+        return box;
+    }
+
+    private static Control PathLine(string text, string tooltip)
+    {
+        var label = Ui.MakeMonoLabel(text, Ui.Fs(9), Ui.TextDim);
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        label.TooltipText = tooltip;
+        return label;
+    }
+
+    private Control BuildFoldersCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.2f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("folders.title"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeGhostButton(Ui.T("folders.add"), OnAddFolderPressed, Ui.Fs(11)));
+        box.AddChild(head);
+
+        var note = Ui.MakeLabel(Ui.T("folders.note"), Ui.Fs(11), TextDim, true);
+        note.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        box.AddChild(note);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        _folderRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _folderRows.AddThemeConstantOverride("separation", Ui.Px(4));
+        scroll.AddChild(_folderRows);
+
+        var hint = Ui.MakeMonoLabel(Ui.T("folders.unsupportedNote"), Ui.Fs(9), TextDim);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(hint);
+
+        _addDialog = MakeTypeDialog();
+        AddChild(_addDialog);
+        return card;
+    }
+
+    private Control BuildLogCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.82f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("library.logTitle"), 16));
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        _log = Ui.MakeMonoLabel(Ui.T("library.logEmpty"), Ui.Fs(10), TextDim);
+        _log.AutowrapMode = TextServer.AutowrapMode.Arbitrary;
+        _log.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _log.SizeFlagsVertical = SizeFlags.ExpandFill;
+        scroll.AddChild(_log);
+        return card;
+    }
+
+    private void OpenDataFolder()
+    {
+        AppPaths.EnsureDataDirectories();
+        OS.ShellShowInFileManager(AppPaths.DataRoot);
+    }
+
+    private void OnRescanPressed()
+    {
+        ChartLibrary.InvalidateCache();
+        var songs = ChartLibrary.Scan();
+        int charts = 0;
+        foreach (var s in songs) charts += s.Charts.Count;
+        _status.Text = Ui.T("library.library", songs.Count, charts);
     }
 
     // ---------- lazer 数据导入 ----------
@@ -791,9 +868,8 @@ public sealed partial class LibraryScreen : Screen
 
     private void UpdateActionButtons()
     {
-        if (_pickButton == null || _lazerButton == null || _backButton == null) return;
+        if (_pickButton == null || _lazerButton == null) return;
         _pickButton.Disabled = _busy;
-        _backButton.Disabled = _busy;
         _lazerButton.Disabled = _busy || LazerImportJob.IsBusy;
     }
 

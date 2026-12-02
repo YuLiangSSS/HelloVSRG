@@ -97,9 +97,7 @@ public sealed partial class SongSelectScreen : Screen
     private Button _playButton = null!;
 
     // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
-    private Button _ppPrev = null!;
-    private Button _ppPlay = null!;
-    private Button _ppNext = null!;
+    private TransportButton _ppPlay = null!;
     private CheckBox _listenToggle = null!;
 
     /// <summary>临时把选歌界面当听歌界面（播完按全局切歌方式、从头播放）。每次进界面默认关闭。</summary>
@@ -386,76 +384,61 @@ public sealed partial class SongSelectScreen : Screen
 
     private void BuildLayout()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(40, 20);
         AddChild(margin);
 
         var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 14);
+        column.AddThemeConstantOverride("separation", Ui.Px(9));
         margin.AddChild(column);
 
-        // 标题栏（统一面包屑：← 返回上页 / 主菜单 › 选歌）
+        // 顶部导航轨：只放页面级动作，播放器和皮肤/ HUD 放在下一行，避免一条横栏拥挤。
         var header = Ui.MakeNavBar(Ui.T("select.title"), () => Game.Instance?.GoBack(),
-            out var actions, Ui.T("menu.title"));
+            out var actions, "HELLOVSRG / SONG SELECT", 30);
         column.AddChild(header);
 
-        actions.AddChild(Ui.MakeButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), 17));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), Ui.Fs(12)));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("skin.editSkin"), OnEditSkinPressed, Ui.Fs(12)));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("common.openFolder"), OnOpenFolderPressed, Ui.Fs(12)));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("select.playlists"), OnPlaylistsPressed, Ui.Fs(12)));
 
-        // 皮肤编辑（按钮保留在标题栏，下拉框移到第二行工具栏，避免标题栏过宽）
-        actions.AddChild(Ui.MakeButton(Ui.T("skin.editSkin"), OnEditSkinPressed, 17));
-
-        actions.AddChild(Ui.MakeButton(Ui.T("common.openFolder"), OnOpenFolderPressed, 17));
-        actions.AddChild(Ui.MakeButton(Ui.T("select.playlists"), OnPlaylistsPressed, 17));
-
-        // 顶栏右侧：全局播放控制 + 「当听歌界面」开关（红框区域）
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        header.AddChild(BuildPlayerControls());
-
-        // 第二行工具栏：皮肤 / HUD 预设 + 操作提示
-        var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        toolRow.AddThemeConstantOverride("separation", 10);
+        // 工具栏：皮肤 / HUD 预设 / 右侧试听控制。
+        var toolRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(44)) };
+        toolRow.AddThemeConstantOverride("separation", Ui.Px(8));
         column.AddChild(toolRow);
 
-        var skinLabel = Ui.MakeLabel(Ui.T("select.skin"), 15, TextDim);
-        skinLabel.VerticalAlignment = VerticalAlignment.Center;
-        toolRow.AddChild(skinLabel);
-
+        toolRow.AddChild(Ui.MakeMonoLabel(Ui.T("select.skin"), Ui.Fs(10), TextDim));
         toolRow.AddChild(MakeSkinPicker());
 
-        var hudPresetLabel = Ui.MakeLabel(Ui.T("select.hudPreset"), 15, TextDim);
-        hudPresetLabel.VerticalAlignment = VerticalAlignment.Center;
-        toolRow.AddChild(hudPresetLabel);
-
+        toolRow.AddChild(Ui.MakeMonoLabel(Ui.T("select.hudPreset"), Ui.Fs(10), TextDim));
         toolRow.AddChild(MakeHudPresetPicker());
 
         toolRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var hint = Ui.MakeLabel(Ui.T("select.hint"), 13, TextDim);
+        var hint = Ui.MakeMonoLabel(Ui.T("select.hint"), Ui.Fs(9), TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
-        hint.HorizontalAlignment = HorizontalAlignment.Right;
-        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         hint.ClipText = true;
         hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         toolRow.AddChild(hint);
+        toolRow.AddChild(BuildPlayerControls());
 
-        // 主体
+        // 主体：左 = 曲目索引，右 = 当前曲目工作台。
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", 18);
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
         column.AddChild(body);
 
-        // 左：搜索/筛选/排序工具条 + 曲目列表
-        var leftColumn = new VBoxContainer
-        {
-            CustomMinimumSize = new Vector2(420, 0),
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 0.8f,
-        };
-        leftColumn.AddThemeConstantOverride("separation", 8);
-        body.AddChild(leftColumn);
+        var leftCard = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 12, 0);
+        leftCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        leftCard.SizeFlagsVertical = SizeFlags.ExpandFill;
+        leftCard.SizeFlagsStretchRatio = 0.86f;
+        body.AddChild(leftCard);
+
+        var leftColumn = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        leftColumn.AddThemeConstantOverride("separation", Ui.Px(7));
+        leftCard.AddChild(leftColumn);
 
         BuildToolbar(leftColumn);
 
-        // 列表区（含「加载中」提示，覆盖在列表上）
         var listHolder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         leftColumn.AddChild(listHolder);
 
@@ -471,7 +454,6 @@ public sealed partial class SongSelectScreen : Screen
         listHolder.AddChild(_songList);
         ApplyListRowHeight();
 
-        // 加载中提示（筛选计算中显示，避免用户以为卡死）
         _loadingLabel = Ui.MakeLabel(Ui.T("select.loading"), 18, Ui.Accent);
         _loadingLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _loadingLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -480,15 +462,15 @@ public sealed partial class SongSelectScreen : Screen
         _loadingLabel.MouseFilter = MouseFilterEnum.Ignore;
         listHolder.AddChild(_loadingLabel);
 
-        // 右：信息面板（上：曲绘 + 元数据；中：难度列表；下：操作）
-        // 右：信息面板（可滚动，小分辨率下不会被裁掉）
-        var rightCol = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-        };
-        rightCol.AddThemeConstantOverride("separation", 8);
-        body.AddChild(rightCol);
+        var rightCard = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 14, 0);
+        rightCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        rightCard.SizeFlagsVertical = SizeFlags.ExpandFill;
+        rightCard.SizeFlagsStretchRatio = 1.22f;
+        body.AddChild(rightCard);
+
+        var rightRoot = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        rightRoot.AddThemeConstantOverride("separation", Ui.Px(9));
+        rightCard.AddChild(rightRoot);
 
         var infoScroll = new ScrollContainer
         {
@@ -496,118 +478,97 @@ public sealed partial class SongSelectScreen : Screen
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        rightCol.AddChild(infoScroll);
+        rightRoot.AddChild(infoScroll);
 
-        var info = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsStretchRatio = 1f,
-        };
-        info.AddThemeConstantOverride("separation", 6);
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        info.AddThemeConstantOverride("separation", Ui.Px(7));
         infoScroll.AddChild(info);
 
         _empty = Ui.MakeLabel(Ui.T("select.empty"), 22, TextDim);
         _empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _empty.SizeFlagsVertical = SizeFlags.ExpandFill;
         _empty.VerticalAlignment = VerticalAlignment.Center;
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
         info.AddChild(_empty);
 
-        // 曲绘 + 判定面板并排：曲绘在左，右侧空白处放判定选择（对应界面上的红框位置）
-        var jacketRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        jacketRow.AddThemeConstantOverride("separation", 18);
-        info.AddChild(jacketRow);
+        // 曲目主信息：封面（可隐藏）+ 标题 / 作者 / 成绩 / 收藏。
+        var heroRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        heroRow.AddThemeConstantOverride("separation", Ui.Px(14));
+        info.AddChild(heroRow);
 
-        // 曲绘卡片（带描边）
-        var jacketCard = Ui.MakeCard(new Color(0, 0, 0, 0), new Color(1, 1, 1, 0.10f), 0, 14);
+        var jacketCard = Ui.MakeCard(new Color(0, 0, 0, 0), new Color("5a4c3b"), 0, 0);
+        jacketCard.CustomMinimumSize = new Vector2(Ui.Px(184), Ui.Px(184));
         jacketCard.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         jacketCard.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-        jacketRow.AddChild(jacketCard);
-
-        _jacketHolder = new CenterContainer
-        {
-            CustomMinimumSize = JacketSize,
-            SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
-            SizeFlagsVertical = SizeFlags.ShrinkBegin,
-            Visible = false,
-        };
-        jacketCard.AddChild(_jacketHolder);
+        _jacketHolder = jacketCard;
+        heroRow.AddChild(jacketCard);
 
         _jacket = new TextureRect
         {
-            CustomMinimumSize = JacketSize,
+            CustomMinimumSize = new Vector2(Ui.Px(184), Ui.Px(184)),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             ClipContents = true,
         };
-        _jacketHolder.AddChild(_jacket);
+        jacketCard.AddChild(_jacket);
 
-        // 判定面板：选择判定集 + 显示各档窗口概要
-        _judgePanel = MakeJudgePanel();
-        _judgePanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _judgePanel.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-        _judgePanel.CustomMinimumSize = new Vector2(380, 0);
-        jacketRow.AddChild(_judgePanel);
+        var titleBlock = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        titleBlock.AddThemeConstantOverride("separation", Ui.Px(5));
+        heroRow.AddChild(titleBlock);
 
-        // 标题卡片：标题 / 作者 / 难度数 / 最佳成绩，集中一栏
-        var titleCard = new VBoxContainer();
-        titleCard.AddThemeConstantOverride("separation", 4);
-        info.AddChild(titleCard);
+        titleBlock.AddChild(Ui.MakeKicker("SELECTED TRACK / PLAY DATA", TextDim));
 
-        _title = Ui.MakeLabel("", 28, Colors.White);
+        _title = Ui.MakeDisplayLabel("", 32, Colors.White);
         _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        titleCard.AddChild(_title);
+        titleBlock.AddChild(_title);
 
-        _artist = Ui.MakeLabel("", 18, Accent);
-        titleCard.AddChild(_artist);
+        _artist = Ui.MakeLabel("", 16, Accent);
+        titleBlock.AddChild(_artist);
 
         var metaRow = new HBoxContainer();
-        metaRow.AddThemeConstantOverride("separation", 10);
-        titleCard.AddChild(metaRow);
+        metaRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        titleBlock.AddChild(metaRow);
 
-        _meta = Ui.MakeLabel("", 14, TextDim);
+        _meta = Ui.MakeMonoLabel("", 11, TextDim);
         _meta.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_meta);
 
-        // 谱面星级（双算法彩色胶囊，算好后显示）
         _starChips = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        _starChips.AddThemeConstantOverride("separation", 6);
+        _starChips.AddThemeConstantOverride("separation", Ui.Px(5));
         metaRow.AddChild(_starChips);
 
-        // 最佳成绩胶囊
-        _bestLabel = Ui.MakeLabel("", 14, Accent);
+        _bestLabel = Ui.MakeMonoLabel("", 11, Accent);
         _bestLabel.VerticalAlignment = VerticalAlignment.Center;
         metaRow.AddChild(_bestLabel);
 
-        // 收藏按钮
-        _favButton = Ui.MakeButton("☆", OnToggleFavorite, 18);
-        _favButton.CustomMinimumSize = new Vector2(44, 30);
+        _favButton = Ui.MakeGhostButton("☆", OnToggleFavorite, 18);
+        _favButton.CustomMinimumSize = new Vector2(Ui.Px(38), Ui.Px(30));
         _favButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         _favButton.TooltipText = Ui.T("fav.title");
         metaRow.AddChild(_favButton);
 
-        // 谱面统计行：普通音符数 / 长条数 / (osu) OD / HP
-        _statsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
-        _statsRow.AddThemeConstantOverride("separation", 8);
-        titleCard.AddChild(_statsRow);
+        _statsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
+        _statsRow.AddThemeConstantOverride("separation", Ui.Px(7));
+        titleBlock.AddChild(_statsRow);
 
-        // 难度区（空状态时整块隐藏，避免留白）
+        // 难度区。
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        _chartSection.AddThemeConstantOverride("separation", 6);
+        _chartSection.AddThemeConstantOverride("separation", Ui.Px(5));
         info.AddChild(_chartSection);
 
-        // 难度区标题行：左边「难度」，右边排序下拉
         var chartHead = new HBoxContainer();
-        chartHead.AddThemeConstantOverride("separation", 10);
-        chartHead.AddChild(Ui.MakeLabel(Ui.T("select.difficulties"), 16, TextDim));
+        chartHead.AddThemeConstantOverride("separation", Ui.Px(8));
+        chartHead.AddChild(Ui.MakeSectionTitle(Ui.T("select.difficulties"), 15));
         chartHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var chartSortOption = Ui.MakeOption(14);
-        chartSortOption.CustomMinimumSize = new Vector2(200, 34);
+        var chartSortOption = Ui.MakeOption(12);
+        chartSortOption.CustomMinimumSize = new Vector2(Ui.Px(176), Ui.Px(30));
         Ui.FillOption(chartSortOption,
-            Ui.T("chartsort.default"),
-            Ui.T("chartsort.name"),
-            Ui.T("chartsort.keys"),
-            Ui.T("chartsort.stars"));
+            Ui.T("chartsort.default"), Ui.T("chartsort.name"), Ui.T("chartsort.keys"), Ui.T("chartsort.stars"));
         chartSortOption.Selected = (int)_chartSort;
         chartSortOption.ItemSelected += index =>
         {
@@ -620,8 +581,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartList = new ItemList
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            // 多难度歌曲常见 6~10 个难度；给足高度，避免只露出两行
-            CustomMinimumSize = new Vector2(0, 260),
+            CustomMinimumSize = new Vector2(0, Ui.Px(176)),
             AutoHeight = false,
         };
         _chartList.ItemSelected += idx =>
@@ -631,70 +591,15 @@ public sealed partial class SongSelectScreen : Screen
         };
         _chartList.ItemActivated += _ => StartSelected();
         _chartList.ItemClicked += OnChartItemRightClicked;
-        _chartSection.AddChild(ListFactory.Wrap(_chartList, 14));
+        _chartSection.AddChild(ListFactory.Wrap(_chartList, 10));
 
-        // 谱面概览：KPS 密度折线 + 米/面 比例胶囊
-        _vizPanel = Ui.MakePanel(null, 14);
-        _vizPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        info.AddChild(_vizPanel);
-
-        var vizBox = new VBoxContainer();
-        vizBox.AddThemeConstantOverride("separation", 4);
-        _vizPanel.AddChild(vizBox);
-
-        var vizHead = new HBoxContainer();
-        vizHead.AddThemeConstantOverride("separation", 8);
-        vizBox.AddChild(vizHead);
-        vizHead.AddChild(Ui.MakeLabel(Ui.T("viz.title"), 15, Accent));
-        vizHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        _rnValue = Ui.MakeLabel("", 13, TextDim);
-        _rnValue.VerticalAlignment = VerticalAlignment.Center;
-        vizHead.AddChild(_rnValue);
-
-        // 米/面：每个轨道一根柱（面在上、米在下）
-        var laneRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
-        laneRow.AddThemeConstantOverride("separation", 10);
-        vizBox.AddChild(laneRow);
-        _laneRow = laneRow;
-
-        var rnLabel = Ui.MakeLabel(Ui.T("viz.riceNoodle"), 13, TextDim);
-        rnLabel.VerticalAlignment = VerticalAlignment.Center;
-        rnLabel.CustomMinimumSize = new Vector2(40, 0);
-        laneRow.AddChild(rnLabel);
-
-        _riceNoodle = new RiceNoodleBar
-        {
-            CustomMinimumSize = new Vector2(0, 48),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        laneRow.AddChild(_riceNoodle);
-
-        _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, 58), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        vizBox.AddChild(_kpsGraph);
-
-        // 雷达（RC / LN）放在 KPS 下方；标题按用户指定：左 RC 蓝、右 LN 橙，轴文字保持原位
-        _radarRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarRow.AddThemeConstantOverride("separation", 10);
-        vizBox.AddChild(_radarRow);
-
-        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, 340), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _radarRow.AddChild(MakeRadarBox("viz.rc", _radarLn, new Color("4fa3ff")));
-        _radarRow.AddChild(MakeRadarBox("viz.ln", _radarRc, new Color("ffa51f")));
-
-        // 段位（RC / LN）放在雷达下方
-        _danRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 64) };
-        _danRow.AddThemeConstantOverride("separation", 12);
-        vizBox.AddChild(_danRow);
-
-        // 预览进度条：显示并控制歌曲预览的播放进度
-        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
-        previewRow.AddThemeConstantOverride("separation", 10);
+        // 预览行：细线滑条 + 次级操作。
+        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(32)) };
+        previewRow.AddThemeConstantOverride("separation", Ui.Px(8));
         info.AddChild(previewRow);
 
-        var previewLabel = Ui.MakeLabel(Ui.T("select.preview"), 14, TextDim);
-        previewLabel.CustomMinimumSize = new Vector2(60, 0);
+        var previewLabel = Ui.MakeMonoLabel(Ui.T("select.preview"), Ui.Fs(10), TextDim);
+        previewLabel.CustomMinimumSize = new Vector2(Ui.Px(48), 0);
         previewLabel.VerticalAlignment = VerticalAlignment.Center;
         previewRow.AddChild(previewLabel);
 
@@ -703,52 +608,47 @@ public sealed partial class SongSelectScreen : Screen
             MinValue = 0,
             MaxValue = 100,
             Step = 0.1,
-            CustomMinimumSize = new Vector2(160, 26),
+            CustomMinimumSize = new Vector2(Ui.Px(140), Ui.Px(24)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         previewRow.AddChild(_previewBar);
 
-        _previewTime = Ui.MakeLabel("0:00", 14, TextDim);
-        _previewTime.CustomMinimumSize = new Vector2(64, 0);
+        _previewTime = Ui.MakeMonoLabel("0:00", Ui.Fs(10), TextDim);
+        _previewTime.CustomMinimumSize = new Vector2(Ui.Px(52), 0);
         _previewTime.VerticalAlignment = VerticalAlignment.Center;
         previewRow.AddChild(_previewTime);
 
-        // 预览：打开当前难度的全谱预览（红框位置，在秒数右侧）
-        var previewBtn = Ui.MakeButton(Ui.T("preview.open"), OnOpenPreviewPressed, 15);
-        previewBtn.CustomMinimumSize = new Vector2(0, 36);
+        var previewBtn = Ui.MakeGhostButton(Ui.T("preview.open"), OnOpenPreviewPressed, Ui.Fs(11));
+        previewBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
         previewRow.AddChild(previewBtn);
 
-        // 自动回放：从当前预览进度开始看谱面（秒数右侧、预览按钮之后）
-        var autoplayBtn = Ui.MakeButton(Ui.T("select.autoplay"), OnAutoplayPressed, 15);
-        autoplayBtn.CustomMinimumSize = new Vector2(0, 36);
+        var autoplayBtn = Ui.MakeGhostButton(Ui.T("select.autoplay"), OnAutoplayPressed, Ui.Fs(11));
+        autoplayBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
         previewRow.AddChild(autoplayBtn);
 
-        // 技巧分析（雷达 + 评分）
-        var analysisBtn = Ui.MakeButton(Ui.T("analysis.open"), OnAnalysisPressed, 15);
-        analysisBtn.CustomMinimumSize = new Vector2(0, 36);
+        var analysisBtn = Ui.MakeGhostButton(Ui.T("analysis.open"), OnAnalysisPressed, Ui.Fs(11));
+        analysisBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
         analysisBtn.Visible = Settings.ShowAnalysis;
         previewRow.AddChild(analysisBtn);
 
-        previewRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-
-        // 谱面设置区（以后加 mod / 倍速都往这里放）
-        _chartPanel = Ui.MakePanel(null, 16);
+        // 谱面设置与 Mod 面板。
+        _chartPanel = Ui.MakePanel(null, 12);
         _chartPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.AddChild(_chartPanel);
 
         var panelBox = new VBoxContainer();
-        panelBox.AddThemeConstantOverride("separation", 4);
+        panelBox.AddThemeConstantOverride("separation", Ui.Px(4));
         _chartPanel.AddChild(panelBox);
 
-        panelBox.AddChild(Ui.MakeLabel(Ui.T("select.chartSettings"), 16, Accent));
+        panelBox.AddChild(Ui.MakeSectionTitle(Ui.T("select.chartSettings"), 14));
 
-        // 谱面偏移：拖条改，随时保存
-        var offsetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
-        offsetRow.AddThemeConstantOverride("separation", 14);
+        var offsetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(34)) };
+        offsetRow.AddThemeConstantOverride("separation", Ui.Px(9));
         panelBox.AddChild(offsetRow);
 
-        var offsetLabel = Ui.MakeLabel(Ui.T("select.chartOffset"), 16, Ui.Text);
-        offsetLabel.CustomMinimumSize = new Vector2(150, 0);
+        var offsetLabel = Ui.MakeMonoLabel(Ui.T("select.chartOffset"), Ui.Fs(10), Ui.Text);
+        offsetLabel.CustomMinimumSize = new Vector2(Ui.Px(76), 0);
         offsetLabel.VerticalAlignment = VerticalAlignment.Center;
         offsetRow.AddChild(offsetLabel);
 
@@ -757,48 +657,106 @@ public sealed partial class SongSelectScreen : Screen
             MinValue = Settings.MinOffsetMs,
             MaxValue = Settings.MaxOffsetMs,
             Step = Settings.OffsetStep,
-            CustomMinimumSize = new Vector2(180, 28),
+            CustomMinimumSize = new Vector2(Ui.Px(150), Ui.Px(24)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         _chartOffsetBar.ValueChanged += OnChartOffsetChanged;
         offsetRow.AddChild(_chartOffsetBar);
 
-        _chartOffsetValue = Ui.MakeLabel("+0 ms", 16, Accent);
-        _chartOffsetValue.CustomMinimumSize = new Vector2(90, 0);
+        _chartOffsetValue = Ui.MakeMonoLabel("+0 ms", Ui.Fs(10), Accent);
+        _chartOffsetValue.CustomMinimumSize = new Vector2(Ui.Px(70), 0);
         _chartOffsetValue.VerticalAlignment = VerticalAlignment.Center;
         offsetRow.AddChild(_chartOffsetValue);
 
-        var resetOffset = Ui.MakeButton(Ui.T("select.reset"), () =>
+        var resetOffset = Ui.MakeGhostButton(Ui.T("select.reset"), () =>
         {
             Settings.ClearChartOffset(CurrentChartPath());
             RefreshChartPanel();
-        }, 15);
-        resetOffset.CustomMinimumSize = new Vector2(0, 34);
+        }, Ui.Fs(11));
+        resetOffset.CustomMinimumSize = new Vector2(0, Ui.Px(28));
         offsetRow.AddChild(resetOffset);
 
-        // ---- Mod 面板（练习模式入口也放在这里，紧挨 Mod 功能） ----
         panelBox.AddChild(BuildModsPanel());
 
-        // 底部：开始 / 设置 / 返回（固定在滚动区外，永远可见）
-        var rowActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 56) };
-        rowActions.AddThemeConstantOverride("separation", 12);
-        rightCol.AddChild(rowActions);
+        // 判定集：放在底部工具区，不抢占曲目主信息。
+        _judgePanel = MakeJudgePanel();
+        _judgePanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _judgePanel.CustomMinimumSize = new Vector2(0, 0);
+        info.AddChild(_judgePanel);
 
-        _playButton = Ui.MakeButton(Ui.T("select.play"), StartSelected, 20);
+        // 谱面概览（密度 / 雷达）：信息型区域，仍在同一滚动列内。
+        _vizPanel = Ui.MakePanel(null, 12);
+        _vizPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        info.AddChild(_vizPanel);
+
+        var vizBox = new VBoxContainer();
+        vizBox.AddThemeConstantOverride("separation", Ui.Px(4));
+        _vizPanel.AddChild(vizBox);
+
+        var vizHead = new HBoxContainer();
+        vizHead.AddThemeConstantOverride("separation", Ui.Px(8));
+        vizBox.AddChild(vizHead);
+        vizHead.AddChild(Ui.MakeSectionTitle(Ui.T("viz.title"), 14));
+        vizHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        _rnValue = Ui.MakeMonoLabel("", Ui.Fs(10), TextDim);
+        _rnValue.VerticalAlignment = VerticalAlignment.Center;
+        vizHead.AddChild(_rnValue);
+
+        var laneRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(48)) };
+        laneRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        vizBox.AddChild(laneRow);
+        _laneRow = laneRow;
+
+        var rnLabel = Ui.MakeMonoLabel(Ui.T("viz.riceNoodle"), Ui.Fs(10), TextDim);
+        rnLabel.VerticalAlignment = VerticalAlignment.Center;
+        rnLabel.CustomMinimumSize = new Vector2(Ui.Px(34), 0);
+        laneRow.AddChild(rnLabel);
+
+        _riceNoodle = new RiceNoodleBar
+        {
+            CustomMinimumSize = new Vector2(0, Ui.Px(42)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        laneRow.AddChild(_riceNoodle);
+
+        _kpsGraph = new KpsGraph { CustomMinimumSize = new Vector2(0, Ui.Px(54)), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        vizBox.AddChild(_kpsGraph);
+
+        _radarRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        vizBox.AddChild(_radarRow);
+
+        _radarRc = new RadarChart { CustomMinimumSize = new Vector2(0, Ui.Px(300)), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarLn = new RadarChart { CustomMinimumSize = new Vector2(0, Ui.Px(300)), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _radarRow.AddChild(MakeRadarBox("viz.rc", _radarLn, new Color("ff9f1c")));
+        _radarRow.AddChild(MakeRadarBox("viz.ln", _radarRc, new Color("c9ef5a")));
+
+        _danRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, Ui.Px(58)) };
+        _danRow.AddThemeConstantOverride("separation", Ui.Px(10));
+        vizBox.AddChild(_danRow);
+
+        // 底部主操作条永远固定可见，不随详情滚动。
+        var actionBar = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(54)) };
+        actionBar.AddThemeConstantOverride("separation", Ui.Px(8));
+        rightRoot.AddChild(actionBar);
+
+        _playButton = Ui.MakePrimaryButton(Ui.T("select.play"), StartSelected, Ui.Fs(18));
         _playButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _playButton.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _playButton.SizeFlagsStretchRatio = 2.2f;
-        rowActions.AddChild(_playButton);
+        _playButton.SizeFlagsStretchRatio = 2.4f;
+        actionBar.AddChild(_playButton);
 
-        var settings = Ui.MakeButton(Ui.T("common.settings"), OnSettingsPressed, 17);
+        var settings = Ui.MakeGhostButton(Ui.T("common.settings"), OnSettingsPressed, Ui.Fs(13));
+        settings.CustomMinimumSize = new Vector2(Ui.Px(110), 0);
         settings.SizeFlagsVertical = SizeFlags.ExpandFill;
-        settings.SizeFlagsStretchRatio = 0.9f;
-        rowActions.AddChild(settings);
+        actionBar.AddChild(settings);
 
-        var back = Ui.MakeButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), 17);
+        var back = Ui.MakeGhostButton(Ui.T("common.back"), () => Game.Instance?.GoBack(), Ui.Fs(13));
+        back.CustomMinimumSize = new Vector2(Ui.Px(110), 0);
         back.SizeFlagsVertical = SizeFlags.ExpandFill;
-        back.SizeFlagsStretchRatio = 0.9f;
-        rowActions.AddChild(back);
+        actionBar.AddChild(back);
     }
 
     /// <summary>Mod 面板：速率/落速/Mod 菜单紧凑排布，尽量少占纵向空间。</summary>
@@ -1574,6 +1532,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartSection.Visible = false;
         _chartPanel.Visible = false;
         if (_vizPanel != null) _vizPanel.Visible = false;
+        if (_judgePanel != null) _judgePanel.Visible = false;
         _playButton.Disabled = true;
     }
 
@@ -1851,15 +1810,24 @@ public sealed partial class SongSelectScreen : Screen
 
     private void BuildToolbar(VBoxContainer parent)
     {
-        // 第一行：搜索框 + 计数
-        var row1 = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
-        row1.AddThemeConstantOverride("separation", 10);
+        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
+        header.AddThemeConstantOverride("separation", Ui.Px(8));
+        header.AddChild(Ui.MakeKicker("TRACK INDEX / 曲目索引", TextDim));
+        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        _countLabel = Ui.MakeMonoLabel("", Ui.Fs(9), TextDim);
+        _countLabel.VerticalAlignment = VerticalAlignment.Center;
+        _countLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        header.AddChild(_countLabel);
+        parent.AddChild(header);
+
+        var row1 = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(38)) };
+        row1.AddThemeConstantOverride("separation", Ui.Px(8));
         parent.AddChild(row1);
 
         _searchBox = new LineEdit
         {
             PlaceholderText = Ui.T("select.searchPlaceholder"),
-            CustomMinimumSize = new Vector2(0, 38),
+            CustomMinimumSize = new Vector2(0, Ui.Px(36)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             ClearButtonEnabled = true,
             Text = _query,
@@ -1867,16 +1835,11 @@ public sealed partial class SongSelectScreen : Screen
         _searchBox.TextChanged += OnSearchTextChanged;
         row1.AddChild(_searchBox);
 
-        var collectionLabel = Ui.MakeLabel(Ui.T("select.collections"), 14, TextDim);
-        collectionLabel.VerticalAlignment = VerticalAlignment.Center;
-        row1.AddChild(collectionLabel);
-
-        _collectionFilter = Ui.MakeOption(14);
-        _collectionFilter.CustomMinimumSize = new Vector2(180, 34);
+        _collectionFilter = Ui.MakeOption(12);
+        _collectionFilter.CustomMinimumSize = new Vector2(Ui.Px(176), Ui.Px(36));
         BuildCollectionOptions();
         _collectionFilter.ItemSelected += index =>
         {
-            // 最后一项是「管理收藏夹…」，选中后打开管理对话框并恢复原筛选
             if ((int)index == _collectionFilter.ItemCount - 1)
             {
                 _collectionFilter.Selected = _collectionMode;
@@ -1890,23 +1853,15 @@ public sealed partial class SongSelectScreen : Screen
         };
         row1.AddChild(_collectionFilter);
 
-        _countLabel = Ui.MakeLabel("", 13, TextDim);
-        _countLabel.CustomMinimumSize = new Vector2(100, 0);
-        _countLabel.VerticalAlignment = VerticalAlignment.Center;
-        _countLabel.HorizontalAlignment = HorizontalAlignment.Right;
-        row1.AddChild(_countLabel);
-
-        // 第二行：键数筛选 + 排序 + 分组
-        var row2 = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
-        row2.AddThemeConstantOverride("separation", 8);
+        var row2 = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(34)) };
+        row2.AddThemeConstantOverride("separation", Ui.Px(7));
         parent.AddChild(row2);
 
-        var keyOption = Ui.MakeOption(14);
-        keyOption.CustomMinimumSize = new Vector2(96, 34);
+        var keyOption = Ui.MakeOption(12);
+        keyOption.CustomMinimumSize = new Vector2(Ui.Px(104), Ui.Px(32));
         var keyLabels = new List<string> { Ui.T("select.allKeyModes") };
         foreach (int k in KeyBindings.KeyModes) keyLabels.Add($"{k}K");
         Ui.FillOption(keyOption, keyLabels.ToArray());
-        // 恢复上次的键数筛选
         keyOption.Selected = _keyFilter <= 0
             ? 0
             : Mathf.Max(0, Array.IndexOf(KeyBindings.KeyModes, _keyFilter) + 1);
@@ -1919,8 +1874,8 @@ public sealed partial class SongSelectScreen : Screen
         };
         row2.AddChild(keyOption);
 
-        var sortOption = Ui.MakeOption(14);
-        sortOption.CustomMinimumSize = new Vector2(140, 34);
+        var sortOption = Ui.MakeOption(12);
+        sortOption.CustomMinimumSize = new Vector2(Ui.Px(142), Ui.Px(32));
         Ui.FillOption(sortOption,
             Ui.T("sort.title"), Ui.T("sort.artist"), Ui.T("sort.recentPlayed"),
             Ui.T("sort.recentAdded"), Ui.T("sort.keyMode"), Ui.T("sort.duration"),
@@ -1933,8 +1888,8 @@ public sealed partial class SongSelectScreen : Screen
         };
         row2.AddChild(sortOption);
 
-        var groupOption = Ui.MakeOption(14);
-        groupOption.CustomMinimumSize = new Vector2(120, 34);
+        var groupOption = Ui.MakeOption(12);
+        groupOption.CustomMinimumSize = new Vector2(Ui.Px(120), Ui.Px(32));
         Ui.FillOption(groupOption,
             Ui.T("group.none"), Ui.T("group.folder"), Ui.T("group.initial"), Ui.T("group.keyMode"));
         groupOption.Selected = (int)_group;
@@ -1945,14 +1900,12 @@ public sealed partial class SongSelectScreen : Screen
         };
         row2.AddChild(groupOption);
 
-        // 随机选歌：在当前筛选结果里随机挑一首并选中
-        var randomBtn = Ui.MakeButton(Ui.T("select.random"), OnRandomPressed, 14);
-        randomBtn.CustomMinimumSize = new Vector2(0, 34);
+        var randomBtn = Ui.MakeGhostButton(Ui.T("select.random"), OnRandomPressed, Ui.Fs(11));
+        randomBtn.CustomMinimumSize = new Vector2(0, Ui.Px(32));
         row2.AddChild(randomBtn);
 
-        // 推荐：在当前筛选结果里挑一首难度接近当前谱面的（Interlude 式 random suggestion）
-        var suggestBtn = Ui.MakeButton(Ui.T("select.suggest"), OnSuggestPressed, 14);
-        suggestBtn.CustomMinimumSize = new Vector2(0, 34);
+        var suggestBtn = Ui.MakeGhostButton(Ui.T("select.suggest"), OnSuggestPressed, Ui.Fs(11));
+        suggestBtn.CustomMinimumSize = new Vector2(0, Ui.Px(32));
         suggestBtn.TooltipText = Ui.T("select.suggestNote");
         row2.AddChild(suggestBtn);
     }
@@ -2271,6 +2224,7 @@ public sealed partial class SongSelectScreen : Screen
         UiSounds.Switch();
         _empty.Visible = false;
         _chartSection.Visible = true;
+        if (_judgePanel != null) _judgePanel.Visible = true;
 
         _title.Text = _song.Title;
         _artist.Text = _song.Artist;
@@ -3383,7 +3337,7 @@ public sealed partial class SongSelectScreen : Screen
         int keys = Math.Max(1, chart.KeyCount);
         int tableKey = Settings.DanTableFor(keys);
 
-        _danRow.AddChild(MakeDanPanel("viz.rc", false, tableKey, sunnySR, new Color("4fa3ff")));
+        _danRow.AddChild(MakeDanPanel("viz.rc", false, tableKey, sunnySR, Ui.Success));
 
         // LN 占比低于阈值 → 不算 LN，直接空着
         var (rice, noodle, _) = ChartDensity.RiceNoodle(chart, _mods);
@@ -3484,20 +3438,21 @@ public sealed partial class SongSelectScreen : Screen
         var box = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
         box.AddThemeConstantOverride("separation", 6);
 
-        _ppPrev = Ui.MakeButton("|<", () => SwitchSongByButton(-1), 16);
-        _ppPrev.CustomMinimumSize = new Vector2(46, 40);
-        _ppPrev.TooltipText = Ui.T("listen.prev");
-        box.AddChild(_ppPrev);
+        var prev = new TransportButton { Kind = TransportKind.Previous, Tint = Ui.TextDim };
+        prev.Pressed += () => SwitchSongByButton(-1);
+        prev.TooltipText = Ui.T("listen.prev");
+        box.AddChild(prev);
 
-        _ppPlay = Ui.MakeButton("▶", TogglePlayPause, 16);
-        _ppPlay.CustomMinimumSize = new Vector2(54, 40);
-        _ppPlay.TooltipText = Ui.T("listen.play");
-        box.AddChild(_ppPlay);
+        var play = new TransportButton { Kind = TransportKind.PlayPause, Tint = Ui.Accent };
+        play.Pressed += TogglePlayPause;
+        play.TooltipText = Ui.T("listen.play");
+        _ppPlay = play;
+        box.AddChild(play);
 
-        _ppNext = Ui.MakeButton(">|", () => SwitchSongByButton(1), 16);
-        _ppNext.CustomMinimumSize = new Vector2(46, 40);
-        _ppNext.TooltipText = Ui.T("listen.next");
-        box.AddChild(_ppNext);
+        var next = new TransportButton { Kind = TransportKind.Next, Tint = Ui.TextDim };
+        next.Pressed += () => SwitchSongByButton(1);
+        next.TooltipText = Ui.T("listen.next");
+        box.AddChild(next);
 
         _listenToggle = new CheckBox
         {
@@ -3682,10 +3637,10 @@ public sealed partial class SongSelectScreen : Screen
         var mm = Game.Instance?.Music;
         if (mm != null)
         {
-            if (_ppPlay != null)
+            if (_ppPlay != null && _ppPlay.Playing != mm.IsPlaying)
             {
-                string want = mm.IsPlaying ? "⏸" : "▶";
-                if (_ppPlay.Text != want) _ppPlay.Text = want;
+                _ppPlay.Playing = mm.IsPlaying;
+                _ppPlay.QueueRedraw();
             }
 
             if (mm.CurrentSong != null && _visible.Count > 0)

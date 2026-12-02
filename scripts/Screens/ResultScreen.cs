@@ -130,199 +130,306 @@ public sealed partial class ResultScreen : Screen
 
     protected override void Build()
     {
-        var bg = new ColorRect { Color = Ui.Bg, MouseFilter = MouseFilterEnum.Ignore };
-        Ui.Fill(bg);
-        AddChild(bg);
-
         bool accentResult = _isNewBest && _record.Ranked;
-        if (accentResult)
-        {
-            var glow = new ColorRect
-            {
-                Color = Ui.Accent with { A = 0.10f },
-                MouseFilter = MouseFilterEnum.Ignore,
-                CustomMinimumSize = new Vector2(0, 160),
-            };
-            glow.SetAnchorsPreset(LayoutPreset.TopWide);
-            AddChild(glow);
-        }
-
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 20);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 8);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(8));
         margin.AddChild(column);
 
-        // ---- 顶栏：左上角「←」返回 + 标题 + 观看回放 ----
-        var header = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
-        header.AddThemeConstantOverride("separation", 12);
+        var header = Ui.MakeNavBar(Ui.T("result.header"), GoBackToOrigin, out var actions,
+            "HELLOVSRG / RESULT", 30);
         column.AddChild(header);
-
-        var backBtn = Ui.MakeButton("←", GoBackToOrigin, 22);
-        backBtn.CustomMinimumSize = new Vector2(56, 44);
-        backBtn.TooltipText = Ui.T("common.back");
-        header.AddChild(backBtn);
 
         string headKey = _record.Autoplay ? "result.replayHeader"
             : _record.Practice ? "result.practice"
             : _isNewBest ? "result.newBest" : "result.header";
-        var head = Ui.MakeLabel(Ui.T(headKey), 19, accentResult ? Ui.Accent : Ui.TextDim);
-        head.VerticalAlignment = VerticalAlignment.Center;
-        header.AddChild(head);
-
-        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        actions.AddChild(Ui.MakeChip(Ui.T(headKey), accentResult ? Ui.Accent : Ui.TextDim, 10));
 
         if (_record.HasReplay && !_record.Autoplay)
-        {
-            var replayBtn = Ui.MakeButton(Ui.T("result.watchReplay"), () => OnWatchReplay(), 15);
-            replayBtn.CustomMinimumSize = new Vector2(150, 44);
-            header.AddChild(replayBtn);
-        }
+            actions.AddChild(Ui.MakeGhostButton(Ui.T("result.watchReplay"), () => OnWatchReplay(), Ui.Fs(12)));
 
-        // ---- 主体卡片：一整页，不滚动、不翻页 ----
-        var body = new CenterContainer
+        // 三栏结算台：左 = 成绩主视觉，中 = 曲线与判定分布，右 = 曲目与判定集换算。
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(body);
+
+        var left = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.92f,
         };
-        column.AddChild(body);
+        left.AddThemeConstantOverride("separation", Ui.Px(10));
+        body.AddChild(left);
+        left.AddChild(BuildScoreHero(accentResult));
+        left.AddChild(BuildTrackCard());
 
-        var card = Ui.MakeCard(Ui.Panel, accentResult ? Ui.Accent : new Color(1, 1, 1, 0.09f),
-            accentResult ? 24 : 20, 18);
-        if (accentResult)
-            card.AddThemeStyleboxOverride("panel", Ui.Style(24, Ui.Panel, Ui.Accent, 2, 18));
-        card.CustomMinimumSize = new Vector2(1060, 0);
-        body.AddChild(card);
+        var center = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.16f,
+        };
+        center.AddThemeConstantOverride("separation", Ui.Px(10));
+        body.AddChild(center);
+        center.AddChild(BuildGraphRow());
+        center.AddChild(BuildJudgeDistributionCard());
 
-        var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 6);
-        card.AddChild(root);
+        var right = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.82f,
+        };
+        right.AddThemeConstantOverride("separation", Ui.Px(10));
+        body.AddChild(right);
+        right.AddChild(BuildSessionCard());
+        right.AddChild(BuildJudgeConvertBar());
+    }
 
-        // 曲目信息
-        var title = Ui.MakeLabel(_chart.Title, 26, Colors.White);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
+    private Control BuildScoreHero(bool accentResult)
+    {
+        var card = Ui.MakeCard(accentResult ? Ui.Presets.AccentCardBg : Ui.Presets.CardBgHi,
+            accentResult ? Ui.Accent : new Color("463b2d"), 22, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.22f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(8));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("01 / PERFORMANCE", accentResult ? Ui.Accent : Ui.Pink));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel(Ui.T("result.localScore"), Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        var gradeRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        gradeRow.AddThemeConstantOverride("separation", Ui.Px(16));
+        box.AddChild(gradeRow);
+
+        _gradeHolder = new CenterContainer
+        {
+            CustomMinimumSize = new Vector2(Ui.Px(226), Ui.Px(198)),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        FillGradeBadge();
+        gradeRow.AddChild(_gradeHolder);
+
+        var stats = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        stats.AddThemeConstantOverride("separation", Ui.Px(2));
+        gradeRow.AddChild(stats);
+
+        stats.AddChild(Ui.MakeMonoLabel(Ui.T("result.accuracy"), Ui.Fs(9), Ui.TextDim));
+        _accValueLabel = Ui.MakeMonoLabel($"{_dAcc * 100:0.00}%", Ui.Fs(48), Ui.Accent);
+        stats.AddChild(_accValueLabel);
+        stats.AddChild(Ui.MakeDivider());
+        stats.AddChild(Ui.MakeMonoLabel(Ui.T("result.maxCombo"), Ui.Fs(9), Ui.TextDim));
+        _comboValueLabel = Ui.MakeMonoLabel(_dMaxCombo.ToString(), Ui.Fs(36),
+            _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim);
+        stats.AddChild(_comboValueLabel);
+
+        _cmpHost = new VBoxContainer();
+        _cmpHost.AddThemeConstantOverride("separation", Ui.Px(2));
+        box.AddChild(_cmpHost);
+        RebuildCompare();
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+
+        var retry = Ui.MakePrimaryButton(Ui.T("result.retry"), () => Game.Instance?.StartPlay(_chart), Ui.Fs(15));
+        retry.CustomMinimumSize = new Vector2(0, Ui.Px(50));
+        box.AddChild(retry);
+
+        var hint = Ui.MakeMonoLabel(Ui.T("result.kbHint"), Ui.Fs(9), Ui.TextDim);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(hint);
+        return card;
+    }
+
+    private Control BuildTrackCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.78f;
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("02 / TRACK", Ui.Pink));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(head);
+
+        var trackRow = new HBoxContainer();
+        trackRow.AddThemeConstantOverride("separation", Ui.Px(12));
+        box.AddChild(trackRow);
+
+        var cover = new CoverArt
+        {
+            Artwork = ChartLibrary.LoadTexture(_chart.BackgroundPath),
+            CustomMinimumSize = new Vector2(Ui.Px(110), Ui.Px(110)),
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
+            Tint = Ui.Accent,
+            ShowLabel = false,
+        };
+        trackRow.AddChild(cover);
+
+        var meta = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        meta.AddThemeConstantOverride("separation", Ui.Px(3));
+        trackRow.AddChild(meta);
+
+        var title = Ui.MakeDisplayLabel(_chart.Title, Ui.Fs(20), Colors.White);
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        root.AddChild(title);
+        meta.AddChild(title);
+        meta.AddChild(Ui.MakeLabel(_chart.Artist, Ui.Fs(12), Ui.Accent));
+        meta.AddChild(Ui.MakeMonoLabel(_chart.DiffTag, Ui.Fs(9), Ui.TextDim));
 
-        var sub = Ui.MakeLabel($"{_chart.Artist}   {_chart.DiffTag}", 15, Ui.Accent);
-        sub.HorizontalAlignment = HorizontalAlignment.Center;
-        root.AddChild(sub);
-
-        // 判定集 + 谱面评级 + PP + Mod 标签
-        var infoRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        infoRow.AddThemeConstantOverride("separation", 12);
-        root.AddChild(infoRow);
-
-        _judgeNameLabel = Ui.MakeLabel(_viewSet.Name, 14, Ui.TextDim);
-        _judgeNameLabel.VerticalAlignment = VerticalAlignment.Center;
-        infoRow.AddChild(_judgeNameLabel);
-
+        var chipRow = new HBoxContainer();
+        chipRow.AddThemeConstantOverride("separation", Ui.Px(5));
         var resultMods = string.IsNullOrEmpty(_record.ModsStorage) ? new GameMods() : GameMods.FromStorage(_record.ModsStorage);
         var resultStar = ChartDifficulty.For(_chart, resultMods);
-        HelloVSRG.UI.StarChips.AddTo(infoRow, resultStar, 13);
-
-        // PP 图标放在可刷新的小容器里（换算后准确率/命中数变化，PP 也要跟着变）
+        StarChips.AddTo(chipRow, resultStar, 10);
         _ppHost = new HBoxContainer();
-        _ppHost.AddThemeConstantOverride("separation", 8);
-        infoRow.AddChild(_ppHost);
+        _ppHost.AddThemeConstantOverride("separation", Ui.Px(5));
+        chipRow.AddChild(_ppHost);
         RebuildPpChip(resultStar);
-
         if (_record.ModsLabel.Length > 0)
-            infoRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 13));
+            chipRow.AddChild(Ui.MakeChip(_record.ModsLabel, Ui.Pink, 9));
+        box.AddChild(chipRow);
 
-        // 本局 Mod 与参数详情（新版本成绩会记录完整 Mod 状态）：压成一行，节省纵向空间
+        _judgeNameLabel = Ui.MakeMonoLabel($"JUDGE SET · {_viewSet.Name}", Ui.Fs(9), Ui.TextDim);
+        box.AddChild(_judgeNameLabel);
+
         if (!string.IsNullOrEmpty(_record.ModsStorage))
         {
             var used = GameMods.FromStorage(_record.ModsStorage);
             var lines = ModRegistry.DescribeActive(used);
             if (lines.Count > 0)
             {
-                var modLine = Ui.MakeLabel($"{Ui.T("result.modsDetail")}：{string.Join("  ·  ", lines)}", 12, Ui.TextDim);
-                modLine.HorizontalAlignment = HorizontalAlignment.Center;
-                modLine.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                root.AddChild(modLine);
+                var modLine = Ui.MakeLabel($"{Ui.T("result.modsDetail")}：{string.Join("  ·  ", lines)}", Ui.Fs(10), Ui.TextDim, true);
+                box.AddChild(modLine);
             }
         }
+        return card;
+    }
 
-        // ---- 判定集换算条（临时预览本局在其它判定集下会是什么成绩）----
-        root.AddChild(BuildJudgeConvertBar());
+    private Control BuildSessionCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.0f;
 
-        // ---- 核心区：评级徽章 + 三项统计 ----
-        var heroRow = new HBoxContainer();
-        heroRow.AddThemeConstantOverride("separation", 32);
-        heroRow.Alignment = BoxContainer.AlignmentMode.Center;
-        root.AddChild(heroRow);
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(5));
+        card.AddChild(box);
 
-        heroRow.AddChild(BuildGradeBadge());
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("result.sessionData"), 15));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(head);
 
-        var pair = new HBoxContainer();
-        pair.AddThemeConstantOverride("separation", 24);
-        pair.Alignment = BoxContainer.AlignmentMode.Center;
-        heroRow.AddChild(pair);
+        AddSessionRow(box, Ui.T("result.playedAt"), _record.AtUtc == DateTime.MinValue
+            ? "—" : _record.AtUtc.ToString("yyyy-MM-dd HH:mm"));
+        AddSessionRow(box, Ui.T("result.rate"), $"{_record.Rate:0.##}x");
+        AddSessionRow(box, Ui.T("result.noteCount"), _record.NoteCount > 0
+            ? _record.NoteCount.ToString() : "—");
+        AddSessionRow(box, Ui.T("result.chartLevel"), _record.ChartLevel > 0
+            ? _record.ChartLevel.ToString("0.00") : "—");
+        AddSessionRow(box, Ui.T("result.judgeSet"), _viewSet.Name);
+        AddSessionRow(box, Ui.T("result.mode"), _record.Autoplay ? Ui.T("result.modeAuto")
+            : _record.Practice ? Ui.T("result.modePractice") : Ui.T("result.modeNormal"));
 
-        var accStat = Stat(Ui.T("result.accuracy"), $"{_dAcc * 100:0.00}%", 28, Ui.Accent, 190);
-        _accValueLabel = (Label)accStat.GetChild(0);
-        pair.AddChild(accStat);
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeMonoLabel(Ui.T("result.rawHint"), Ui.Fs(9), Ui.TextDim));
+        return card;
+    }
 
-        var comboStat = Stat(Ui.T("result.maxCombo"), _dMaxCombo.ToString(), 28,
-            _dMaxCombo > 0 ? Ui.Pink : Ui.TextDim, 190);
-        _comboValueLabel = (Label)comboStat.GetChild(0);
-        pair.AddChild(comboStat);
+    private static void AddSessionRow(VBoxContainer box, string label, string value)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(28)) };
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+        var left = Ui.MakeMonoLabel(label, Ui.Fs(9), Ui.TextDim);
+        left.VerticalAlignment = VerticalAlignment.Center;
+        left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(left);
+        var right = Ui.MakeMonoLabel(value, Ui.Fs(10), Ui.Text);
+        right.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(right);
+        box.AddChild(row);
+        box.AddChild(Ui.MakeDivider(new Color(1f, 0.95f, 0.86f, 0.045f)));
+    }
 
-        // 与最佳对比（换算后准确率会变，放进可重建容器里随判定集刷新）
-        _cmpHost = new VBoxContainer();
-        _cmpHost.AddThemeConstantOverride("separation", 2);
-        root.AddChild(_cmpHost);
-        RebuildCompare();
+    private Control BuildJudgeDistributionCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.08f;
 
-        // ---- 图表区：打击误差 + 准确率/连击曲线 ----
-        root.AddChild(BuildGraphRow());
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(5));
+        card.AddChild(box);
 
-        // ---- 判定分布（右侧标注判定区间与 acc 权重）----
-        _judgeBarsHost = new VBoxContainer { CustomMinimumSize = new Vector2(960, 0) };
-        _judgeBarsHost.AddThemeConstantOverride("separation", 3);
-        _judgeBarsHost.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        root.AddChild(_judgeBarsHost);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("result.judgeDistribution"), 15));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel(Ui.T("result.judgeWeight"), Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+
+        _judgeBarsHost = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        _judgeBarsHost.AddThemeConstantOverride("separation", Ui.Px(4));
+        box.AddChild(_judgeBarsHost);
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         RebuildJudgeBars();
-
-        // ---- 按钮 ----
-        var buttons = new HBoxContainer();
-        buttons.AddThemeConstantOverride("separation", 12);
-        root.AddChild(buttons);
-
-        var retry = Ui.MakeButton(Ui.T("result.retry"), () => Game.Instance?.StartPlay(_chart));
-        retry.CustomMinimumSize = new Vector2(0, 46);
-        retry.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        buttons.AddChild(retry);
-
-        var back = Ui.MakeButton(Ui.T("result.back"), GoBackToOrigin);
-        back.CustomMinimumSize = new Vector2(0, 46);
-        back.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        buttons.AddChild(back);
-
-        var hint = Ui.MakeLabel(Ui.T("result.kbHint"), 13, Ui.TextDim);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        column.AddChild(hint);
+        return card;
     }
 
     /// <summary>两种图表并排。</summary>
     private Control BuildGraphRow()
     {
-        var row = new HBoxContainer();
+        var row = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.92f,
+        };
         row.AddThemeConstantOverride("separation", 12);
 
         bool hasTiming = _record.HitHistogram is { Length: > 0 } h && h.Sum() > 0;
         bool hasCurve = _record.AccCurve is { Length: > 1 };
 
         // 左：打击误差直方图
-        var left = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
+        var left = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
         left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var leftBox = new VBoxContainer();
+        left.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var leftBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         leftBox.AddThemeConstantOverride("separation", 4);
         left.AddChild(leftBox);
 
-        var leftTitle = Ui.MakeLabel(Ui.T("result.timing"), 14, Ui.Accent);
+        var leftTitle = Ui.MakeMonoLabel(Ui.T("result.timing"), Ui.Fs(10), Ui.Accent);
         leftTitle.HorizontalAlignment = HorizontalAlignment.Center;
         leftBox.AddChild(leftTitle);
 
@@ -331,8 +438,9 @@ public sealed partial class ResultScreen : Screen
             leftBox.AddChild(new TimingHistogram
             {
                 Buckets = _record.HitHistogram,
-                CustomMinimumSize = new Vector2(0, 88),
+                CustomMinimumSize = new Vector2(0, 120),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ExpandFill,
             });
             leftBox.AddChild(Ui.MakeLabel(AvgOffsetText(), 12, Ui.TextDim)
                 .AlsoL(l => l.HorizontalAlignment = HorizontalAlignment.Center));
@@ -349,13 +457,14 @@ public sealed partial class ResultScreen : Screen
         row.AddChild(left);
 
         // 右：准确率 / 连击曲线
-        var right = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
+        var right = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
         right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var rightBox = new VBoxContainer();
+        right.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var rightBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         rightBox.AddThemeConstantOverride("separation", 4);
         right.AddChild(rightBox);
 
-        var rightTitle = Ui.MakeLabel(Ui.T("result.curve"), 14, Ui.Accent);
+        var rightTitle = Ui.MakeMonoLabel(Ui.T("result.curve"), Ui.Fs(10), Ui.Accent);
         rightTitle.HorizontalAlignment = HorizontalAlignment.Center;
         rightBox.AddChild(rightTitle);
 
@@ -365,8 +474,9 @@ public sealed partial class ResultScreen : Screen
             {
                 Acc = _record.AccCurve,
                 Combo = _record.ComboCurve,
-                CustomMinimumSize = new Vector2(0, 88),
+                CustomMinimumSize = new Vector2(0, 120),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ExpandFill,
             });
             var legend = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             legend.AddThemeConstantOverride("separation", 16);
@@ -411,13 +521,6 @@ public sealed partial class ResultScreen : Screen
         return Ui.T("result.avgOffset", sum / total);
     }
 
-    private Control BuildGradeBadge()
-    {
-        _gradeHolder = new CenterContainer { CustomMinimumSize = new Vector2(140, 140) };
-        FillGradeBadge();
-        return _gradeHolder;
-    }
-
     private void RefreshGrade()
     {
         if (_gradeHolder == null) return;
@@ -429,11 +532,11 @@ public sealed partial class ResultScreen : Screen
     {
         if (_gradeHolder == null) return;
         var color = GradeColor();
-        var disc = new GradeDisc { Color = color, CustomMinimumSize = new Vector2(132, 132) };
+        var disc = new GradeDisc { Color = color, CustomMinimumSize = new Vector2(220, 188) };
         _gradeHolder.AddChild(disc);
 
         string text = Grade();
-        var grade = Ui.MakeLabel(text, text.Length > 2 ? 26 : 52, color);
+        var grade = Ui.MakeDisplayLabel(text, text.Length > 2 ? Ui.Fs(30) : Ui.Fs(70), color);
         grade.HorizontalAlignment = HorizontalAlignment.Center;
         grade.VerticalAlignment = VerticalAlignment.Center;
         grade.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -458,11 +561,11 @@ public sealed partial class ResultScreen : Screen
             double ratio = hits / (double)total;
             var w = _viewSet.Windows[i];
 
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 19) };
-            row.AddThemeConstantOverride("separation", 10);
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(23)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(8));
 
-            var name = Ui.MakeLabel(_viewSet.NameOf(i), 13, _viewSet.ColorOf(i));
-            name.CustomMinimumSize = new Vector2(84, 0);
+            var name = Ui.MakeMonoLabel(_viewSet.NameOf(i), Ui.Fs(10), _viewSet.ColorOf(i));
+            name.CustomMinimumSize = new Vector2(Ui.Px(64), 0);
             name.VerticalAlignment = VerticalAlignment.Center;
             name.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(name);
@@ -471,26 +574,25 @@ public sealed partial class ResultScreen : Screen
             {
                 Ratio = ratio,
                 FillColor = _viewSet.ColorOf(i),
-                CustomMinimumSize = new Vector2(480, 11),
+                CustomMinimumSize = new Vector2(0, Ui.Px(9)),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             });
 
-            var num = Ui.MakeLabel(hits.ToString(), 13, TextDim);
-            num.CustomMinimumSize = new Vector2(52, 0);
+            var num = Ui.MakeMonoLabel(hits.ToString(), Ui.Fs(10), TextDim);
+            num.CustomMinimumSize = new Vector2(Ui.Px(42), 0);
             num.VerticalAlignment = VerticalAlignment.Center;
             num.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(num);
 
-            // 判定数量右侧：判定区间与 acc 权重占比拆成两列，分别纵向对齐（Miss 也显示自己的窗口）
-            var range = Ui.MakeLabel($"{w.Early:+0;-0;0}~{w.Late:+0;-0;0}ms", 12, TextDim);
-            range.CustomMinimumSize = new Vector2(118, 0);
+            var range = Ui.MakeMonoLabel($"{w.Early:+0;-0;0}~{w.Late:+0;-0;0}ms", Ui.Fs(8), TextDim);
+            range.CustomMinimumSize = new Vector2(Ui.Px(92), 0);
             range.VerticalAlignment = VerticalAlignment.Center;
             range.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(range);
 
-            var weight = Ui.MakeLabel($"{w.Weight:0.00}", 12, TextDim);
-            weight.CustomMinimumSize = new Vector2(44, 0);
+            var weight = Ui.MakeMonoLabel($"{w.Weight:0.00}", Ui.Fs(8), TextDim);
+            weight.CustomMinimumSize = new Vector2(Ui.Px(34), 0);
             weight.VerticalAlignment = VerticalAlignment.Center;
             weight.HorizontalAlignment = HorizontalAlignment.Right;
             row.AddChild(weight);
@@ -502,36 +604,38 @@ public sealed partial class ResultScreen : Screen
     /// <summary>结算页的判定集换算条：选判定集即临时换算本局成绩。</summary>
     private Control BuildJudgeConvertBar()
     {
-        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color(1, 1, 1, 0.05f), 12, 10);
-        panel.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        panel.CustomMinimumSize = new Vector2(820, 0);
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        panel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        panel.SizeFlagsVertical = SizeFlags.ExpandFill;
+        panel.SizeFlagsStretchRatio = 0.72f;
 
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 12);
-        panel.AddChild(row);
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(6));
+        panel.AddChild(box);
 
-        var cap = Ui.MakeLabel(Ui.T("result.judgeConvert"), 15, Ui.Accent);
-        cap.VerticalAlignment = VerticalAlignment.Center;
-        row.AddChild(cap);
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("result.judgeConvert"), 15));
 
-        _judgePicker = Ui.MakeOption(15);
-        _judgePicker.CustomMinimumSize = new Vector2(320, 36);
-        _judgePicker.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        row.AddChild(_judgePicker);
+        _judgePicker = Ui.MakeOption(13);
+        _judgePicker.CustomMinimumSize = new Vector2(0, Ui.Px(34));
+        _judgePicker.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        box.AddChild(_judgePicker);
         PopulateJudgePicker();
         _judgePicker.Disabled = !_canConvert;
         _judgePicker.ItemSelected += OnJudgePickerSelected;
 
-        _convertHint = Ui.MakeLabel("", 13, TextDim);
-        _convertHint.VerticalAlignment = VerticalAlignment.Center;
+        _convertHint = Ui.MakeLabel("", 11, TextDim);
         _convertHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _convertHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        row.AddChild(_convertHint);
+        box.AddChild(_convertHint);
 
-        var apply = Ui.MakeButton(Ui.T("result.applyJudgeGlobal"), ApplyViewJudgeToGlobal, 14);
-        apply.CustomMinimumSize = new Vector2(0, 36);
+        AddSessionRow(box, Ui.T("result.judgeTiers"), _viewSet.Windows.Count.ToString());
+        AddSessionRow(box, Ui.T("result.maxWindow"), $"{_viewSet.MaxWindow:0.#} ms");
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+
+        var apply = Ui.MakeGhostButton(Ui.T("result.applyJudgeGlobal"), ApplyViewJudgeToGlobal, Ui.Fs(11));
         apply.Disabled = !_canConvert;
-        row.AddChild(apply);
+        box.AddChild(apply);
 
         UpdateConvertHint();
         return panel;
@@ -681,19 +785,6 @@ public sealed partial class ResultScreen : Screen
         Game.Instance?.ShowReplay(_chart, replay);
     }
 
-    private static Control Stat(string label, string value, int size, Color color, float minWidth = 240)
-    {
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(minWidth, 0) };
-        var valueLabel = Ui.MakeLabel(value, size, color);
-        valueLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(valueLabel);
-
-        var nameLabel = Ui.MakeLabel(label, 14, Ui.TextDim);
-        nameLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(nameLabel);
-        return box;
-    }
-
     private static Control DiffChip(string label, string value, Color color)
     {
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(120, 0) };
@@ -733,24 +824,42 @@ public sealed partial class ResultScreen : Screen
     }
 }
 
-/// <summary>评级徽章圆底。</summary>
+/// <summary>评级徽章：切角八边形，与全局 SIGNAL 面板共享几何语言。</summary>
 internal sealed partial class GradeDisc : Control
 {
     public Color Color = Ui.Accent;
 
     public override void _Draw()
     {
-        var center = Size / 2;
-        float radius = Math.Min(Size.X, Size.Y) / 2 - 2;
+        float w = Size.X;
+        float h = Size.Y;
+        if (w < 8 || h < 8) return;
 
-        for (int i = 5; i >= 1; i--)
+        float cut = Mathf.Min(w, h) * 0.18f;
+        var pts = new[]
         {
-            float r = radius * (1f + i * 0.06f);
-            DrawCircle(center, r, Color with { A = 0.06f * (6 - i) / 5f });
+            new Vector2(cut, 0),
+            new Vector2(w - cut, 0),
+            new Vector2(w, cut),
+            new Vector2(w, h - cut),
+            new Vector2(w - cut, h),
+            new Vector2(cut, h),
+            new Vector2(0, h - cut),
+            new Vector2(0, cut),
+        };
+
+        // 外围刻度：不画圆，保持硬边。
+        for (int i = 0; i < 8; i++)
+        {
+            var p = pts[i];
+            var center = Size / 2;
+            var dir = (p - center).Normalized();
+            DrawLine(p + dir * 4, p + dir * 13, Color with { A = 0.45f }, 1.5f, true);
         }
 
-        DrawCircle(center, radius, Color with { A = 0.16f });
-        DrawArc(center, radius - 1.5f, 0, Mathf.Tau, 64, Color with { A = 0.85f }, 3f, true);
+        DrawColoredPolygon(pts, Color with { A = 0.14f });
+        for (int i = 0; i < pts.Length; i++)
+            DrawLine(pts[i], pts[(i + 1) % pts.Length], Color with { A = 0.9f }, 2f, true);
     }
 }
 
@@ -807,7 +916,7 @@ internal sealed partial class TimingHistogram : Control
             // 偏早（左）= 橙红，偏晚（右）= 蓝
             bool early = i < Buckets.Length / 2;
             var color = early
-                ? new Color("ff9f6b") with { A = 0.8f }
+                ? Ui.Success with { A = 0.8f }
                 : Ui.Accent with { A = 0.8f };
             DrawRect(new Rect2(x + 0.5f, h - bh, Math.Max(1f, barW - 1f), bh), color);
         }

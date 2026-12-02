@@ -9,169 +9,191 @@ using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
 
-/// <summary>
-/// 按键统计面板：本次运行 / 累计 / 分键 / 时间范围（今天、3 天、7 天、两周、本月、最高月）
-/// 的按键数与游玩次数。数据来自 <see cref="StatsStore"/>。
-/// </summary>
+/// <summary>按键统计：顶部运行读数，中部按键盘分布，底部时间范围。</summary>
 public sealed partial class KeyStatsScreen : Screen
 {
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 14);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
         margin.AddChild(column);
 
         var header = Ui.MakeNavBar(Ui.T("keystats.title"), () => Game.Instance?.GoBack(),
-            out var actions, Ui.T("menu.title"));
+            out var actions, "HELLOVSRG / KEY ANALYSIS", 30);
         column.AddChild(header);
-        actions.AddChild(Ui.MakeButton(Ui.T("keystats.reset"), OnReset, 16));
+        actions.AddChild(Ui.MakeDangerButton(Ui.T("keystats.reset"), OnReset, Ui.Fs(12)));
 
         StatsStore.Load();
 
-        // ---- 本次运行 / 累计 ----
-        var cards = new HBoxContainer();
-        cards.AddThemeConstantOverride("separation", 14);
-        column.AddChild(cards);
+        var topKey = StatsStore.PressByKey.OrderByDescending(p => p.Value).FirstOrDefault();
+        string topKeyText = topKey.Key == null ? "—" : $"{topKey.Key}  {topKey.Value:000}";
 
-        var top = StatsStore.PressByKey
-            .OrderByDescending(p => p.Value)
-            .FirstOrDefault();
-        string topKey = top.Key == null ? "—" : $"{top.Key} ({top.Value})";
+        var summary = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(90)) };
+        summary.AddThemeConstantOverride("separation", Ui.Px(9));
+        column.AddChild(summary);
+        summary.AddChild(Ui.MakeStatCard(Ui.T("keystats.sessionPresses"), StatsStore.SessionPresses.ToString("000"), Ui.Accent, Ui.T("keystats.session")));
+        summary.AddChild(Ui.MakeStatCard(Ui.T("keystats.sessionPlays"), StatsStore.SessionPlays.ToString("000"), Ui.Pink, Ui.T("keystats.session")));
+        summary.AddChild(Ui.MakeStatCard(Ui.T("keystats.totalPresses"), StatsStore.TotalPresses.ToString("000"), Ui.Gold, Ui.T("keystats.allTime")));
+        summary.AddChild(Ui.MakeStatCard(Ui.T("keystats.totalPlays"), StatsStore.TotalPlays.ToString("000"), Ui.Text, Ui.T("keystats.allTime")));
+        summary.AddChild(Ui.MakeStatCard(Ui.T("keystats.topKey"), topKeyText, Ui.Success, Ui.T("keystats.allTime")));
 
-        cards.AddChild(StatCard(Ui.T("keystats.sessionPresses"),
-            StatsStore.SessionPresses.ToString(), Ui.Accent));
-        cards.AddChild(StatCard(Ui.T("keystats.sessionPlays"),
-            StatsStore.SessionPlays.ToString(), Ui.Pink));
-        cards.AddChild(StatCard(Ui.T("keystats.totalPresses"),
-            StatsStore.TotalPresses.ToString(), new Color("ffe066")));
-        cards.AddChild(StatCard(Ui.T("keystats.totalPlays"),
-            StatsStore.TotalPlays.ToString(), Ui.Text));
-        cards.AddChild(StatCard(Ui.T("keystats.topKey"), topKey, Ui.AccentDim));
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(body);
 
-        // ---- 分键统计 ----
-        var keyCard = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.22f }, 18, 12);
-        keyCard.CustomMinimumSize = new Vector2(0, 250);
-        column.AddChild(keyCard);
+        body.AddChild(BuildKeyDistribution());
+        body.AddChild(BuildRangeCard());
+    }
 
-        var keyBox = new VBoxContainer();
-        keyBox.AddThemeConstantOverride("separation", 6);
-        keyCard.AddChild(keyBox);
-        keyBox.AddChild(Ui.MakeSectionTitle(Ui.T("keystats.perKey"), 18));
+    private Control BuildKeyDistribution()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.3f;
 
-        var pressByKey = StatsStore.PressByKey
-            .OrderByDescending(p => p.Value)
-            .Take(20)
-            .ToList();
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(6));
+        card.AddChild(box);
 
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("keystats.perKey"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel("TOP 20 / COUNT", Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        var pressByKey = StatsStore.PressByKey.OrderByDescending(p => p.Value).Take(20).ToList();
         if (pressByKey.Count == 0)
         {
-            keyBox.AddChild(Ui.MakeLabel(Ui.T("keystats.empty"), 15, TextDim));
+            box.AddChild(EmptyState());
+            return card;
         }
-        else
+
+        var scroll = new ScrollContainer
         {
-            int max = Math.Max(1, pressByKey[0].Value);
-            var scroll = new ScrollContainer
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rows.AddThemeConstantOverride("separation", Ui.Px(2));
+        scroll.AddChild(rows);
+
+        int max = Math.Max(1, pressByKey[0].Value);
+        foreach (var pair in pressByKey)
+        {
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(28)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(9));
+
+            var key = Ui.MakeMonoLabel(pair.Key, Ui.Fs(12), Ui.Text);
+            key.CustomMinimumSize = new Vector2(Ui.Px(74), 0);
+            key.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(key);
+
+            var bar = new KeyUsageBar
             {
-                SizeFlagsVertical = SizeFlags.ExpandFill,
-                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                Ratio = (float)pair.Value / max,
+                Tint = Ui.Accent,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
-            keyBox.AddChild(scroll);
+            row.AddChild(bar);
 
-            var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            rows.AddThemeConstantOverride("separation", 4);
-            scroll.AddChild(rows);
-
-            foreach (var pair in pressByKey)
-            {
-                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
-                row.AddThemeConstantOverride("separation", 10);
-
-                var key = Ui.MakeLabel(pair.Key, 15, Ui.Text);
-                key.CustomMinimumSize = new Vector2(90, 0);
-                key.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(key);
-
-                var barWrap = new Control { CustomMinimumSize = new Vector2(520, 12), SizeFlagsVertical = SizeFlags.ShrinkCenter };
-                var bar = new ColorRect
-                {
-                    Color = Ui.Accent with { A = 0.75f },
-                    Size = new Vector2(520f * pair.Value / max, 12),
-                    Position = Vector2.Zero,
-                };
-                barWrap.AddChild(bar);
-                row.AddChild(barWrap);
-
-                var count = Ui.MakeLabel(pair.Value.ToString(), 15, Ui.Accent);
-                count.CustomMinimumSize = new Vector2(110, 0);
-                count.HorizontalAlignment = HorizontalAlignment.Right;
-                count.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(count);
-
-                rows.AddChild(row);
-            }
+            var count = Ui.MakeMonoLabel(pair.Value.ToString("000000"), Ui.Fs(11), Ui.Accent);
+            count.CustomMinimumSize = new Vector2(Ui.Px(72), 0);
+            count.HorizontalAlignment = HorizontalAlignment.Right;
+            count.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(count);
+            rows.AddChild(row);
         }
 
-        // ---- 时间范围 ----
-        var rangeCard = Ui.MakeCard(Ui.Presets.CardBg, null, 18, 12);
-        rangeCard.SizeFlagsVertical = SizeFlags.ExpandFill;
-        column.AddChild(rangeCard);
+        return card;
+    }
 
-        var rangeBox = new VBoxContainer();
-        rangeBox.AddThemeConstantOverride("separation", 6);
-        rangeCard.AddChild(rangeBox);
-        rangeBox.AddChild(Ui.MakeSectionTitle(Ui.T("keystats.range"), 18));
+    private Control BuildRangeCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.72f;
 
-        AddRangeRow(rangeBox, Ui.T("keystats.today"), StatsStore.ForDays(1));
-        AddRangeRow(rangeBox, Ui.T("keystats.d3"), StatsStore.ForDays(3));
-        AddRangeRow(rangeBox, Ui.T("keystats.d7"), StatsStore.ForDays(7));
-        AddRangeRow(rangeBox, Ui.T("keystats.d14"), StatsStore.ForDays(14));
-        AddRangeRow(rangeBox, Ui.T("keystats.thisMonth"), StatsStore.ThisMonth());
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(4));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("keystats.range"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel("PLAYS / PRESSES", Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        AddRangeRow(box, Ui.T("keystats.today"), StatsStore.ForDays(1));
+        AddRangeRow(box, Ui.T("keystats.d3"), StatsStore.ForDays(3));
+        AddRangeRow(box, Ui.T("keystats.d7"), StatsStore.ForDays(7));
+        AddRangeRow(box, Ui.T("keystats.d14"), StatsStore.ForDays(14));
+        AddRangeRow(box, Ui.T("keystats.thisMonth"), StatsStore.ThisMonth());
 
         var (monthLabel, monthStat) = StatsStore.BestMonth();
         string bestLabel = monthLabel.Length > 0
             ? Ui.T("keystats.bestMonthWith", monthLabel)
             : Ui.T("keystats.bestMonth");
-        AddRangeRow(rangeBox, bestLabel, monthStat);
+        AddRangeRow(box, bestLabel, monthStat, true);
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var note = Ui.MakeMonoLabel(Ui.T("keystats.note"), Ui.Fs(9), Ui.TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+        return card;
     }
 
-    private static void AddRangeRow(VBoxContainer parent, string label, RangeStat stat)
+    private static void AddRangeRow(VBoxContainer parent, string label, RangeStat stat, bool highlight = false)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
-        row.AddThemeConstantOverride("separation", 14);
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(34)) };
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
 
-        var name = Ui.MakeLabel(label, 16, Ui.Text);
-        name.CustomMinimumSize = new Vector2(260, 0);
+        var name = Ui.MakeLabel(label, Ui.Fs(12), Ui.Text);
+        name.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         name.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(name);
 
-        var value = Ui.MakeLabel(Ui.T("keystats.playsAndPresses", stat.Plays, stat.Presses), 16, Ui.Accent);
+        var rule = new ColorRect
+        {
+            Color = new Color(1f, 0.95f, 0.86f, 0.06f),
+            CustomMinimumSize = new Vector2(0, 1),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        row.AddChild(rule);
+
+        var value = Ui.MakeMonoLabel(Ui.T("keystats.playsAndPresses", stat.Plays, stat.Presses),
+            Ui.Fs(10), highlight ? Ui.Gold : Ui.Accent);
         value.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(value);
-
         parent.AddChild(row);
+        parent.AddChild(Ui.MakeDivider(new Color(1f, 0.95f, 0.86f, 0.045f)));
     }
 
-    private static Control StatCard(string label, string value, Color color)
+    private static Control EmptyState()
     {
-        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color(1, 1, 1, 0.06f), 20, 12);
-        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 2);
-        card.AddChild(box);
-
-        var v = Ui.MakeLabel(value, 28, color);
-        v.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(v);
-
-        var l = Ui.MakeLabel(label, 14, TextDim);
-        l.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(l);
-
-        return card;
+        var center = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        center.AddChild(box);
+        var title = Ui.MakeDisplayLabel(Ui.T("keystats.empty"), Ui.Fs(19), Colors.White);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(title);
+        var desc = Ui.MakeLabel(Ui.T("keystats.emptyDesc"), Ui.Fs(12), Ui.TextDim, true);
+        desc.HorizontalAlignment = HorizontalAlignment.Center;
+        desc.CustomMinimumSize = new Vector2(Ui.Px(280), 0);
+        box.AddChild(desc);
+        return center;
     }
 
     private void OnReset()

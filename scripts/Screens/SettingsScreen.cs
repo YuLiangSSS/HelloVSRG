@@ -55,53 +55,67 @@ public sealed partial class SettingsScreen : Screen
 
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 20);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
         margin.AddChild(column);
 
-        // 顶栏（← 返回上页 › 设置）
-        var header = Ui.MakeNavBar(Ui.T("settings.title"), OnBackPressed, out var trailing);
+        var header = Ui.MakeNavBar(Ui.T("settings.title"), OnBackPressed, out var trailing,
+            "HELLOVSRG / CONFIGURATION", 30);
         column.AddChild(header);
 
-        _statusLabel = Ui.MakeLabel("", 16, Accent);
+        _statusLabel = Ui.MakeMonoLabel("", Ui.Fs(11), Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
         trailing.AddChild(_statusLabel);
 
-        // 主体：左导航 + 右内容
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", 28);
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
         column.AddChild(body);
 
-        var nav = new VBoxContainer { CustomMinimumSize = new Vector2(220, 0) };
-        nav.AddThemeConstantOverride("separation", 10);
-        body.AddChild(nav);
+        var navCard = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
+        navCard.CustomMinimumSize = new Vector2(Ui.Px(238), 0);
+        navCard.SizeFlagsVertical = SizeFlags.ExpandFill;
+        body.AddChild(navCard);
 
-        AddNav(nav, Section.Display, "settings.display");
-        AddNav(nav, Section.Audio, "settings.audio");
-        AddNav(nav, Section.Gameplay, "settings.gameplay");
-        AddNav(nav, Section.Difficulty, "settings.difficulty");
-        AddNav(nav, Section.Interface, "settings.interface");
-        AddNav(nav, Section.Keys, "settings.keys");
-        AddNav(nav, Section.Lanes, "settings.lanes");
-        AddNav(nav, Section.Library, "settings.library");
+        var nav = new VBoxContainer();
+        nav.AddThemeConstantOverride("separation", Ui.Px(4));
+        navCard.AddChild(nav);
+        nav.AddChild(Ui.MakeKicker("SECTIONS / CONFIG"));
+        nav.AddChild(Ui.MakeDisplayLabel(Ui.T("settings.navTitle"), Ui.Fs(20), Colors.White));
+        nav.AddChild(Ui.MakeDivider());
+        nav.AddChild(Ui.Spacer(Ui.Px(2)));
+
+        AddNav(nav, Section.Display, "settings.display", "01");
+        AddNav(nav, Section.Audio, "settings.audio", "02");
+        AddNav(nav, Section.Gameplay, "settings.gameplay", "03");
+        AddNav(nav, Section.Difficulty, "settings.difficulty", "04");
+        AddNav(nav, Section.Interface, "settings.interface", "05");
+        AddNav(nav, Section.Keys, "settings.keys", "06");
+        AddNav(nav, Section.Lanes, "settings.lanes", "07");
+        AddNav(nav, Section.Library, "settings.library", "08");
+
+        nav.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var navHint = Ui.MakeMonoLabel(Ui.T("settings.navHint"), Ui.Fs(9), TextDim);
+        navHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        nav.AddChild(navHint);
 
         var rightSide = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        rightSide.AddThemeConstantOverride("separation", 10);
+        rightSide.AddThemeConstantOverride("separation", Ui.Px(8));
         body.AddChild(rightSide);
 
-        // 搜索框（任意语言 / 关键词搜索设置）
-        var searchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
-        searchRow.AddThemeConstantOverride("separation", 10);
-        rightSide.AddChild(searchRow);
+        var searchCard = Ui.MakePanel(new Color("0d0b08"), 10);
+        rightSide.AddChild(searchCard);
+        var searchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(38)) };
+        searchRow.AddThemeConstantOverride("separation", Ui.Px(9));
+        searchCard.AddChild(searchRow);
 
-        var searchLabel = Ui.MakeLabel(Ui.T("settings.searchLabel"), 16, TextDim);
+        var searchLabel = Ui.MakeMonoLabel(Ui.T("settings.searchLabel"), Ui.Fs(10), TextDim);
         searchLabel.VerticalAlignment = VerticalAlignment.Center;
         searchRow.AddChild(searchLabel);
 
@@ -110,7 +124,7 @@ public sealed partial class SettingsScreen : Screen
             PlaceholderText = Ui.T("settings.searchPlaceholder"),
             ClearButtonEnabled = true,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 40),
+            CustomMinimumSize = new Vector2(0, Ui.Px(34)),
         };
         _searchEdit.TextChanged += OnSettingsSearchChanged;
         searchRow.AddChild(_searchEdit);
@@ -135,12 +149,13 @@ public sealed partial class SettingsScreen : Screen
         ShowSection(_section);
     }
 
-    private void AddNav(VBoxContainer nav, Section section, string labelKey)
+    private void AddNav(VBoxContainer nav, Section section, string labelKey, string index)
     {
-        var button = Ui.MakeButton(Ui.T(labelKey), () => ShowSection(section), 18);
+        var button = Ui.MakeGhostButton($"{index}   {Ui.T(labelKey)}", () => ShowSection(section), Ui.Fs(13));
         button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         button.Alignment = HorizontalAlignment.Left;
-        button.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
+        button.CustomMinimumSize = new Vector2(0, Ui.Px(36));
+        button.AddThemeColorOverride("font_color", Ui.TextDim);
         nav.AddChild(button);
         _navButtons[section] = button;
     }
@@ -166,7 +181,8 @@ public sealed partial class SettingsScreen : Screen
             b.Disabled = active;
             if (active)
             {
-                b.AddThemeStyleboxOverride("disabled", Ui.Style(0, Ui.Presets.AccentCardBg, Ui.Accent, 2, 10, 28, 13));
+                b.AddThemeStyleboxOverride("disabled",
+                    Ui.Style(0, Ui.Accent with { A = 0.14f }, Ui.Accent, 1, 0, Ui.Px(12), Ui.Px(9)));
                 b.AddThemeColorOverride("font_disabled_color", Ui.Accent);
             }
         }
@@ -1129,6 +1145,7 @@ public sealed partial class SettingsScreen : Screen
         {
             int i = Mathf.Clamp((int)index, 0, Settings.UiScales.Length - 1);
             Settings.SetUiScale(Settings.UiScales[i]);
+            Game.Instance?.ApplyTheme();
             // 缩放影响全界面，重开设置页让所有控件重新按新比例排布
             Game.Instance?.ShowSettings(OnBack);
         };
@@ -1167,6 +1184,7 @@ public sealed partial class SettingsScreen : Screen
         {
             int i = Mathf.Clamp((int)index, 0, Settings.AccentPresets.Length - 1);
             Settings.SetThemeAccent(Settings.AccentPresets[i].Hex);
+            Game.Instance?.ApplyTheme();
             Game.Instance?.ShowSettings(OnBack);
         };
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.themeColor"), themeOption));

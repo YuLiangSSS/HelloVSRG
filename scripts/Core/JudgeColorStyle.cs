@@ -12,7 +12,7 @@ namespace HelloVSRG.Core;
 public sealed class JudgeColorStyle
 {
     /// <summary>主颜色（纯色时就是唯一颜色）。</summary>
-    public string PrimaryHex { get; set; } = "#7fe7ff";
+    public string PrimaryHex { get; set; } = "#f2ede3";
 
     /// <summary>渐变末端颜色；空串表示纯色。暂时未在编辑器中暴露。</summary>
     public string SecondaryHex { get; set; } = "";
@@ -27,7 +27,7 @@ public sealed class JudgeColorStyle
     public bool IsGradient => Gradient && SecondaryHex.Length > 0;
 
     [JsonIgnore]
-    public Color Primary => ParseHex(PrimaryHex, new Color("#7fe7ff"));
+    public Color Primary => ParseHex(PrimaryHex, new Color("#f2ede3"));
 
     [JsonIgnore]
     public Color Secondary => ParseHex(SecondaryHex, Primary);

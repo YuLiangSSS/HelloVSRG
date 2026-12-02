@@ -10,18 +10,12 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 延迟校准向导（参考 osu! 的 offset wizard / Interlude 的 calibration）。
-///
-/// 玩法：开始后节拍器按固定间隔「哒哒」响，玩家跟着点击按钮或按空格。
-/// 每次点击记录与最近节拍点的时间差，最后给出平均值与中位数，
-/// 一键写入全局偏移。对「总觉得音符偏早/偏晚」的新手是最有用的工具之一。
+/// 延迟校准向导：左侧是节拍测试台，右侧是操作步骤与当前偏移。
+/// 玩法不变：跟着节拍点击按钮 / 空格，取中位数写入全局偏移。
 /// </summary>
 public sealed partial class CalibrationScreen : Screen
 {
-    /// <summary>节拍间隔（毫秒）。120 BPM。</summary>
     private const double IntervalMs = 500.0;
-
-    /// <summary>开始后多久出现第一拍（给玩家准备时间）。</summary>
     private const double WarmupMs = 1200.0;
 
     private AudioStreamPlayer _player = null!;
@@ -30,7 +24,6 @@ public sealed partial class CalibrationScreen : Screen
     private bool _running;
     private double _elapsedMs;
     private int _nextTick;
-
     private readonly List<double> _deltas = new();
 
     private Label _statusLabel = null!;
@@ -38,75 +31,144 @@ public sealed partial class CalibrationScreen : Screen
     private Label _sampleLabel = null!;
     private Button _startButton = null!;
     private Button _applyButton = null!;
-    private Control _beatDot = null!;
+    private BeatDot _beatDot = null!;
+    private Label _offsetLabel = null!;
 
     private double _dotPulse;
 
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 18);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
         margin.AddChild(column);
 
-        var header = Ui.MakeNavBar(Ui.T("calib.title"), () => Game.Instance?.GoBack(), out _, Ui.T("menu.title"));
+        var header = Ui.MakeNavBar(Ui.T("calib.title"), () => Game.Instance?.GoBack(),
+            out var trailing, "HELLOVSRG / LATENCY LAB", 30);
         column.AddChild(header);
 
-        var desc = Ui.MakeLabel(Ui.T("calib.desc"), 17, TextDim);
-        desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        column.AddChild(desc);
+        var current = Ui.MakeChip(Ui.T("calib.currentOffset", Settings.GlobalOffsetMs), Ui.Accent, 10);
+        current.TooltipText = Ui.T("calib.currentOffsetTip");
+        trailing.AddChild(current);
 
-        var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.35f }, 32, 18);
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(body);
+
+        body.AddChild(BuildTapStage());
+        body.AddChild(BuildGuidePanel());
+    }
+
+    private Control BuildTapStage()
+    {
+        var card = Ui.MakeCard(Ui.Presets.AccentCardBg, Ui.Accent with { A = 0.55f }, 22, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.SizeFlagsVertical = SizeFlags.ExpandFill;
-        column.AddChild(card);
+        card.SizeFlagsStretchRatio = 1.15f;
 
-        var inner = new VBoxContainer();
-        inner.AddThemeConstantOverride("separation", 16);
-        inner.Alignment = BoxContainer.AlignmentMode.Center;
-        card.AddChild(inner);
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(6));
+        card.AddChild(box);
 
-        // 节拍指示点
-        _beatDot = new BeatDot { CustomMinimumSize = new Vector2(120, 120), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("01 / TAP TEST"));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel("120 BPM / 500 MS", Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        var stage = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddChild(stage);
+        var inner = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        inner.AddThemeConstantOverride("separation", Ui.Px(10));
+        stage.AddChild(inner);
+
+        _beatDot = new BeatDot
+        {
+            CustomMinimumSize = new Vector2(Ui.Px(190), Ui.Px(190)),
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+        };
         inner.AddChild(_beatDot);
 
-        _statusLabel = Ui.MakeLabel(Ui.T("calib.neutral"), 20, Ui.Text);
+        _statusLabel = Ui.MakeDisplayLabel(Ui.T("calib.neutral"), Ui.Fs(21), Ui.Text);
         _statusLabel.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_statusLabel);
 
-        _sampleLabel = Ui.MakeLabel("", 16, TextDim);
+        _sampleLabel = Ui.MakeMonoLabel("", Ui.Fs(10), TextDim);
         _sampleLabel.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_sampleLabel);
 
-        _resultLabel = Ui.MakeLabel("", 24, Accent);
+        _resultLabel = Ui.MakeMonoLabel("", Ui.Fs(20), Accent);
         _resultLabel.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_resultLabel);
 
-        // 大号点击按钮
-        var tap = Ui.MakeButton(Ui.T("calib.tap"), OnTap, 30);
-        tap.CustomMinimumSize = new Vector2(520, 110);
+        var tap = Ui.MakeButton(Ui.T("calib.tap"), OnTap, Ui.Fs(26));
+        tap.CustomMinimumSize = new Vector2(Ui.Px(500), Ui.Px(92));
         tap.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        tap.AddThemeStyleboxOverride("normal", Ui.Style(0, new Color("1c0d08"), Ui.Accent with { A = 0.65f }, 1, 0, Ui.Px(24), Ui.Px(18)));
+        tap.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("2b120b"), Ui.Accent, 1, 0, Ui.Px(24), Ui.Px(18)));
+        tap.AddThemeStyleboxOverride("pressed", Ui.Style(0, Ui.Accent, Ui.Accent, 1, 0, Ui.Px(24), Ui.Px(18)));
+        tap.AddThemeColorOverride("font_pressed_color", Ui.OnAccent);
         inner.AddChild(tap);
 
-        var buttons = new HBoxContainer();
-        buttons.AddThemeConstantOverride("separation", 14);
-        buttons.Alignment = BoxContainer.AlignmentMode.Center;
-        inner.AddChild(buttons);
+        return card;
+    }
 
-        _startButton = Ui.MakeButton(Ui.T("calib.start"), ToggleRunning, 18);
-        _startButton.CustomMinimumSize = new Vector2(220, 52);
-        buttons.AddChild(_startButton);
+    private Control BuildGuidePanel()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 20, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.82f;
 
-        _applyButton = Ui.MakeButton(Ui.T("calib.apply"), ApplyOffset, 18);
-        _applyButton.CustomMinimumSize = new Vector2(260, 52);
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(8));
+        card.AddChild(box);
+
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("calib.guideTitle"), 16));
+        var desc = Ui.MakeLabel(Ui.T("calib.desc"), Ui.Fs(12), TextDim, true);
+        box.AddChild(desc);
+
+        box.AddChild(Ui.MakeDivider());
+        AddStep(box, "01", Ui.T("calib.step1"));
+        AddStep(box, "02", Ui.T("calib.step2"));
+        AddStep(box, "03", Ui.T("calib.step3"));
+
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeMonoLabel(Ui.T("calib.current"), Ui.Fs(9), TextDim));
+        _offsetLabel = Ui.MakeMonoLabel($"{Settings.GlobalOffsetMs:+0.0;-0.0;0.0} ms", Ui.Fs(22), Accent);
+        box.AddChild(_offsetLabel);
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+
+        _startButton = Ui.MakePrimaryButton(Ui.T("calib.start"), ToggleRunning, Ui.Fs(15));
+        box.AddChild(_startButton);
+
+        _applyButton = Ui.MakeGhostButton(Ui.T("calib.apply"), ApplyOffset, Ui.Fs(13));
         _applyButton.Disabled = true;
-        buttons.AddChild(_applyButton);
+        box.AddChild(_applyButton);
 
-        // 音频：每次节拍播一声合成点击
         _click = HitSfx.BuildClick(1200f, 0.035f, 0.5f);
         _player = new AudioStreamPlayer { Bus = AudioBuses.Sfx, Stream = _click };
         AddChild(_player);
+        return card;
+    }
+
+    private static void AddStep(VBoxContainer parent, string index, string text)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(32)) };
+        row.AddThemeConstantOverride("separation", Ui.Px(9));
+        var no = Ui.MakeMonoLabel(index, Ui.Fs(10), Ui.Accent);
+        no.CustomMinimumSize = new Vector2(Ui.Px(24), 0);
+        no.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(no);
+        var label = Ui.MakeLabel(text, Ui.Fs(12), Ui.Text, true);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(label);
+        parent.AddChild(row);
     }
 
     private void ToggleRunning()
@@ -139,15 +201,12 @@ public sealed partial class CalibrationScreen : Screen
     {
         if (!_running) return;
 
-        // 最近节拍点：把经过时间对间隔取整
         double sinceFirst = _elapsedMs - WarmupMs;
-        if (sinceFirst < -IntervalMs * 0.75) return;   // 还没到第一拍
+        if (sinceFirst < -IntervalMs * 0.75) return;
 
         double tickIndex = Math.Round(sinceFirst / IntervalMs);
         double expected = WarmupMs + tickIndex * IntervalMs;
         double delta = _elapsedMs - expected;
-
-        // 超过半拍说明明显点错，忽略
         if (Math.Abs(delta) > IntervalMs * 0.5) return;
 
         _deltas.Add(delta);
@@ -174,15 +233,13 @@ public sealed partial class CalibrationScreen : Screen
             return;
         }
 
-        double avg = _deltas.Average();
-        var sorted = _deltas.OrderBy(x => x).ToList();
-        double median = sorted[sorted.Count / 2];
-        _resultLabel.Text = Ui.T("calib.result", avg, median);
+        var stats = Stats();
+        _resultLabel.Text = Ui.T("calib.result", stats.Mean, stats.Median);
 
         if (_deltas.Count < 8)
             _statusLabel.Text = Ui.T("calib.needMore");
         else
-            _statusLabel.Text = "";
+            _statusLabel.Text = Ui.T("calib.ready");
     }
 
     private readonly struct TapStats
@@ -207,32 +264,30 @@ public sealed partial class CalibrationScreen : Screen
             return;
         }
 
-        // 用中位数更抗离群点
         var stats = Stats();
         double suggested = Math.Round(stats.Median, 1);
         double next = Math.Clamp(Settings.GlobalOffsetMs + suggested, Settings.MinOffsetMs, Settings.MaxOffsetMs);
         Settings.SetGlobalOffsetMs(next);
+        _offsetLabel.Text = $"{Settings.GlobalOffsetMs:+0.0;-0.0;0.0} ms";
         Game.Instance?.Notify(Ui.T("calib.applied", suggested), "success", 4.0);
     }
 
     public override void _Process(double delta)
     {
         _dotPulse = Math.Max(0, _dotPulse - delta * 4.0);
-        if (_beatDot != null) _beatDot.Modulate = new Color(1, 1, 1, 1).Lerp(new Color(1, 1, 1, 0.55f), (float)_dotPulse * 0.0f);
+        if (_beatDot != null) _beatDot.Pulse = (float)_dotPulse;
 
         if (!_running) return;
 
         _elapsedMs += delta * 1000.0;
-
-        // 播放所有已到点的节拍（一帧可能跨过多个间隔）
         while (WarmupMs + _nextTick * IntervalMs <= _elapsedMs)
         {
             double target = WarmupMs + _nextTick * IntervalMs;
-            // 只在接近时播放，避免卡顿后一次补放很多声
             if (_elapsedMs - target < 120)
             {
                 _player.Stop();
                 _player.Play();
+                if (_beatDot != null) _beatDot.Pulse = 1f;
             }
             _nextTick++;
             if (_nextTick > 100000) break;
@@ -255,16 +310,28 @@ public sealed partial class CalibrationScreen : Screen
         }
     }
 
-    /// <summary>节拍闪烁圆点。</summary>
+    /// <summary>节拍圆盘：同心方环 + 脉冲刻度。</summary>
     private sealed partial class BeatDot : Control
     {
+        public float Pulse { get; set; }
+
         public override void _Draw()
         {
             var center = Size / 2;
-            float r = Math.Min(Size.X, Size.Y) * 0.38f;
-            DrawCircle(center, r + 10, Ui.Accent with { A = 0.08f });
-            DrawCircle(center, r, Ui.Accent with { A = 0.22f });
-            DrawArc(center, r - 1, 0, Mathf.Tau, 48, Ui.Accent with { A = 0.8f }, 3f, true);
+            float r = Mathf.Min(Size.X, Size.Y) * 0.34f;
+            float glow = r + Ui.Px(26) * Pulse;
+            DrawCircle(center, glow, Ui.Accent with { A = 0.035f + 0.08f * Pulse });
+            DrawArc(center, r + 8, 0, Mathf.Tau, 48, Ui.Accent with { A = 0.22f }, 1f, true);
+            DrawArc(center, r, 0, Mathf.Tau, 64, Ui.Accent with { A = 0.85f }, 2f, true);
+            DrawCircle(center, r - 2, new Color("160d09"));
+            for (int i = 0; i < 12; i++)
+            {
+                float a = i * Mathf.Tau / 12f;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                DrawLine(center + d * (r + 16), center + d * (r + (i % 3 == 0 ? 34 : 25)),
+                    Ui.Accent with { A = i % 3 == 0 ? 0.7f : 0.3f }, 1.2f, true);
+            }
+            DrawCircle(center, 4 + 3 * Pulse, Ui.Accent);
         }
     }
 }

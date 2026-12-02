@@ -119,7 +119,7 @@ void fragment() {
         }
         else
         {
-            _mat.SetShaderParameter("u_other", _dummy);
+            if (_dummy != null) _mat.SetShaderParameter("u_other", _dummy);
             _mat.SetShaderParameter("u_has_other", 0f);
         }
 

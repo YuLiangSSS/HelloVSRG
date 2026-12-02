@@ -74,7 +74,7 @@ public sealed partial class ValueSlider : Control
         set => Disabled = !value;
     }
 
-    private const float TrackHeight = 8;
+    private const float TrackHeight = 3;
     private const float GrabberRadius = 9;
     private const float FramePad = 4;
 
@@ -337,21 +337,22 @@ public sealed partial class ValueSlider : Control
             DrawRect(frame, Ui.Accent, false, 2f);
         }
 
-        // 槽
-        DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight), new Color("39465a") with { A = dim });
+        // SIGNAL 滑条：细线轨道 + 竖向切角手柄，而不是圆点 + 粗槽。
+        DrawRect(new Rect2(left, y - TrackHeight / 2, right - left, TrackHeight),
+            new Color("4a4033") with { A = dim });
 
-        // 已填充部分
         if (gx > left)
-            DrawRect(new Rect2(left, y - TrackHeight / 2, gx - left, TrackHeight), Ui.AccentDim);
+            DrawRect(new Rect2(left, y - TrackHeight / 2, gx - left, TrackHeight), Ui.Accent);
 
-        // 手柄（选中或悬停时更亮，可拖动）
-        bool active = IsSelected || _dragging;
-        DrawCircle(new Vector2(gx, y), GrabberRadius, active || _hover ? Colors.White : Ui.Accent);
-        DrawCircle(new Vector2(gx, y), GrabberRadius - 3, Ui.Bg);
+        bool active = IsSelected || _dragging || _hover;
+        var handle = new Rect2(gx - 4, y - 9, 8, 18);
+        DrawRect(handle.Grow(2), Ui.Bg with { A = dim });
+        DrawRect(handle, active ? Colors.White : Ui.Accent);
+        DrawRect(new Rect2(handle.Position.X + 3, handle.Position.Y + 5, 2, 8), Ui.Bg);
 
-        // 两端小刻度，让范围更直观
-        DrawRect(new Rect2(left - 1, y - 4, 2, 8), new Color(1, 1, 1, 0.25f));
-        DrawRect(new Rect2(right - 1, y - 4, 2, 8), new Color(1, 1, 1, 0.25f));
+        // 两端短刻度，让范围更直观。
+        DrawRect(new Rect2(left - 2, y - 5, 1, 10), new Color(1, 0.95f, 0.86f, 0.28f));
+        DrawRect(new Rect2(right + 1, y - 5, 1, 10), new Color(1, 0.95f, 0.86f, 0.28f));
 
         // 右上角「恢复默认」旋转提示：仅当值 ≠ 默认值时显示
         if (HasDefault && !IsAtDefault)

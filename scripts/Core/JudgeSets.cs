@@ -126,12 +126,12 @@ public static class JudgeSets
             set.MaxBpm = 600;
             set.ReferenceBpm = 120;
             // 参考 BPM 120：系数/120 = 窗口(ms)。3600 -> ±30ms；19200 -> ±160ms
-            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Weight = 1.0, EarlyCoef = 3600, LateCoef = 3600 });
+            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#f2ede3", Weight = 1.0, EarlyCoef = 3600, LateCoef = 3600 });
             set.Windows.Add(new JudgeWindow { Id = "miss", Name = "MISS", ColorHex = "#ff6b6b", Weight = 0, BreaksCombo = true, EarlyCoef = 19200, LateCoef = 19200 });
         }
         else
         {
-            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#7fe7ff", Early = -30, Late = 30, Weight = 1.0 });
+            set.Windows.Add(new JudgeWindow { Id = "perfect", Name = "PERFECT", ColorHex = "#f2ede3", Early = -30, Late = 30, Weight = 1.0 });
             set.Windows.Add(JudgeDefaults.MakeMiss());
         }
         set.Normalize();

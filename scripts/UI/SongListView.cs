@@ -52,15 +52,15 @@ public sealed partial class SongListView : Control
 
     public string GetText(int i) => i >= 0 && i < RowCount ? GetRow(i).RawText : "";
 
-    private static readonly Color BgCol = new("10141b");
-    private static readonly Color SelCol = new("1b3442");
-    private static readonly Color HoverCol = new("18222d");
-    private static readonly Color HeaderCol = new("7f8ea6");
-    private static readonly Color TrackCol = new(1, 1, 1, 0.06f);
-    private static readonly Color ThumbCol = new(1, 1, 1, 0.22f);
+    private static readonly Color BgCol = new("0d0b08");
+    private static readonly Color HoverCol = new(1f, 0.95f, 0.86f, 0.035f);
+    private static readonly Color HeaderCol = new("958d7e");
+    private static readonly Color TrackCol = new(1f, 0.95f, 0.86f, 0.05f);
+    private static readonly Color ThumbCol = new(1f, 0.95f, 0.86f, 0.20f);
+    private static readonly Color RowLine = new(1f, 0.95f, 0.86f, 0.055f);
 
-    private const float PadX = 12f;
-    private const float ScrollbarW = 10f;
+    private const float PadX = 14f;
+    private const float ScrollbarW = 8f;
 
     public SongListView()
     {
@@ -302,23 +302,35 @@ public sealed partial class SongListView : Control
             float top = i * RowHeight - _scrollY;
             var rect = new Rect2(0, top, viewW, RowHeight);
 
-            if (i == _selected) DrawRect(rect, SelCol);
-            else if (i == _hover) DrawRect(rect, HoverCol);
+            if (i == _selected)
+            {
+                DrawRect(rect, Ui.Accent with { A = 0.12f });
+                DrawRect(new Rect2(0, top, 2, RowHeight), Ui.Accent);
+            }
+            else if (i == _hover)
+            {
+                DrawRect(rect, HoverCol);
+            }
+
+            if (!GetRow(i).IsHeader)
+                DrawRect(new Rect2(PadX, top + RowHeight - 1, viewW - PadX * 2, 1), RowLine);
 
             var row = GetRow(i);
             float baseline = top + (RowHeight - (ascent + descent)) * 0.5f + ascent;
 
             if (row.IsHeader)
             {
-                DrawString(font, new Vector2(PadX, baseline), row.RawText,
-                    HorizontalAlignment.Left, viewW - PadX * 2, fs, HeaderCol);
+                var headerFont = Ui.MonoFont ?? font;
+                DrawString(headerFont, new Vector2(PadX, baseline), row.RawText,
+                    HorizontalAlignment.Left, viewW - PadX * 2, Mathf.Max(10, fs - 4), HeaderCol);
                 continue;
             }
 
+            float maxRight = viewW - PadX;
             if (row.Segments.Count == 0)
             {
-                DrawString(font, new Vector2(PadX, baseline), row.RawText,
-                    HorizontalAlignment.Left, viewW - PadX * 2, fs, Ui.Text);
+                DrawClipped(font, new Vector2(PadX, baseline), row.RawText,
+                    maxRight - PadX, fs, Ui.Text);
                 continue;
             }
 
@@ -326,13 +338,43 @@ public sealed partial class SongListView : Control
             foreach (var (text, color) in row.Segments)
             {
                 if (text.Length == 0) continue;
-                DrawString(font, new Vector2(x, baseline), text, HorizontalAlignment.Left, -1, fs, color);
-                x += font.GetStringSize(text, HorizontalAlignment.Left, -1, fs).X;
-                if (x > viewW) break;
+                float remaining = maxRight - x;
+                if (remaining <= 2) break;
+                float textWidth = font.GetStringSize(text, HorizontalAlignment.Left, -1, fs).X;
+                DrawClipped(font, new Vector2(x, baseline), text, remaining, fs, color);
+                if (textWidth > remaining) break;
+                x += textWidth;
             }
         }
 
         DrawScrollbar();
+    }
+
+    private void DrawClipped(Font font, Vector2 pos, string text, float maxWidth, int fontSize, Color color)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 2) return;
+        float width = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X;
+        if (width <= maxWidth)
+        {
+            DrawString(font, pos, text, HorizontalAlignment.Left, -1, fontSize, color);
+            return;
+        }
+
+        // 逐字回退到可容纳宽度，末尾补省略号，避免文字冲出卡片。
+        const string ellipsis = "…";
+        float ellipsisWidth = font.GetStringSize(ellipsis, HorizontalAlignment.Left, -1, fontSize).X;
+        int cut = text.Length;
+        while (cut > 0)
+        {
+            string candidate = text[..cut];
+            if (font.GetStringSize(candidate, HorizontalAlignment.Left, -1, fontSize).X + ellipsisWidth <= maxWidth)
+            {
+                DrawString(font, pos, candidate + ellipsis, HorizontalAlignment.Left, -1, fontSize, color);
+                return;
+            }
+            cut--;
+        }
+        DrawString(font, pos, ellipsis, HorizontalAlignment.Left, -1, fontSize, color);
     }
 
     private void DrawScrollbar()

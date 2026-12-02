@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
+using HelloVSRG.App;
 using HelloVSRG.Core;
 using HelloVSRG.Screens;
 using HelloVSRG.UI;
@@ -239,24 +240,7 @@ public sealed partial class Game : Control
         Swap(screen);
     }
 
-    private static Screen? CreateScreen(Type type)
-    {
-        if (type == typeof(MainMenuScreen)) return new MainMenuScreen();
-        if (type == typeof(SongSelectScreen)) return new SongSelectScreen();
-        if (type == typeof(LibraryScreen)) return new LibraryScreen();
-        if (type == typeof(GuideScreen)) return new GuideScreen();
-        if (type == typeof(StatsScreen)) return new StatsScreen();
-        if (type == typeof(KeyStatsScreen)) return new KeyStatsScreen();
-        if (type == typeof(SettingsScreen)) return new SettingsScreen();
-        if (type == typeof(SkinEditorScreen)) return new SkinEditorScreen();
-        if (type == typeof(HudEditorScreen)) return new HudEditorScreen();
-        if (type == typeof(JudgeEditorScreen)) return new JudgeEditorScreen();
-        if (type == typeof(ColorEditorScreen)) return new ColorEditorScreen();
-        if (type == typeof(CalibrationScreen)) return new CalibrationScreen();
-        if (type == typeof(ChartAnalysisScreen)) return new ChartAnalysisScreen();
-        if (type == typeof(ListeningScreen)) return new ListeningScreen();
-        return null;
-    }
+    private static Screen? CreateScreen(Type type) => ScreenCatalog.Create(type);
 
     /// <summary>清空返回栈（回主菜单时用）。</summary>
     private void ResetHistory() => _history.Clear();

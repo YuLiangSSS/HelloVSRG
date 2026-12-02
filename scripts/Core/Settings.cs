@@ -114,17 +114,17 @@ public static class Settings
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
 
-    /// <summary>主题主色（hex）。默认青色。</summary>
-    private static string _themeAccent = "4fd6ff";
+    /// <summary>主题主色（hex）。SIGNAL 默认信号橙。</summary>
+    private static string _themeAccent = "ff5838";
 
     /// <summary>可选主题主色：hex + 显示名 key。</summary>
     public static readonly (string Hex, string Key)[] AccentPresets =
     {
-        ("4fd6ff", "theme.cyan"),
-        ("ff5fa2", "theme.pink"),
-        ("7dffb0", "theme.green"),
-        ("ffb45c", "theme.orange"),
-        ("b58bff", "theme.purple"),
+        ("ff5838", "theme.orange"),
+        ("d8ef5a", "theme.green"),
+        ("ff9f1c", "theme.amber"),
+        ("ff6f91", "theme.pink"),
+        ("b9a7ff", "theme.purple"),
         ("ff6b6b", "theme.red"),
     };
 
@@ -852,8 +852,11 @@ public static class Settings
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
         int uiFont = (int)config.GetValue(Section, "ui_font", 0);
         _uiFont = uiFont is >= 0 and <= 1 ? (UiFontKind)uiFont : UiFontKind.Default;
-        _themeAccent = (string)config.GetValue(Section, "theme_accent", "4fd6ff");
-        if (_themeAccent.Length != 6) _themeAccent = "4fd6ff";
+        _themeAccent = (string)config.GetValue(Section, "theme_accent", "ff5838");
+        // 旧版默认青色迁移到 SIGNAL 默认信号橙；换肤后不再回到“经典蓝”。
+        if (string.Equals(_themeAccent, "4fd6ff", StringComparison.OrdinalIgnoreCase))
+            _themeAccent = "ff5838";
+        if (_themeAccent.Length != 6) _themeAccent = "ff5838";
         _pacemaker = (bool)config.GetValue(Section, "pacemaker", true);
 
         int odSource = (int)config.GetValue(Section, "diff_od_source", (int)DiffOdSource.Chart);
@@ -988,7 +991,7 @@ public static class Settings
         _listRowHeight = SongRowHeight.Medium;
         _uiScale = 1.0f;
         _uiFont = UiFontKind.Default;
-        _themeAccent = "4fd6ff";
+        _themeAccent = "ff5838";
         _pacemaker = true;
         _diffOdSource = DiffOdSource.Chart;
         _diffCustomOd = 8.0;

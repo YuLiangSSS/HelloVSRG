@@ -10,27 +10,52 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 游玩统计页：汇总曲库成绩（总游玩次数、曲目/难度完成度、判定总和）
-/// 与「最近游玩」列表，给玩家一个整体进度感。
+/// 游玩统计：左侧玩家评级主卡，右侧四项关键读数；下方是 Top Plays 与最近游玩。
+/// 空数据时给出明确的下一步，而不是两个巨大的空面板。
 /// </summary>
 public sealed partial class StatsScreen : Screen
 {
+    private readonly Color _hair = new(1f, 0.95f, 0.86f, 0.08f);
+
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 16);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
         margin.AddChild(column);
 
         var header = Ui.MakeNavBar(Ui.T("stats.title"), () => Game.Instance?.GoBack(),
-            out var actions, Ui.T("menu.title"));
+            out var actions, "HELLOVSRG / STATISTICS", 30);
         column.AddChild(header);
-        actions.AddChild(Ui.MakeButton(Ui.T("keystats.title"), () => Game.Instance?.ShowKeyStats(), 16));
-        actions.AddChild(Ui.MakeButton(Ui.T("score.clearAll"), OnClearAll, 16));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("keystats.title"), () => Game.Instance?.ShowKeyStats(), Ui.Fs(12)));
+        actions.AddChild(Ui.MakeDangerButton(Ui.T("score.clearAll"), OnClearAll, Ui.Fs(12)));
 
-        // 汇总卡片行
+        var data = Collect();
+
+        var summary = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(235)) };
+        summary.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(summary);
+
+        summary.AddChild(BuildRatingCard(data.PlayerRating));
+        summary.AddChild(BuildMetricGrid(data));
+
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(body);
+
+        body.AddChild(BuildTopPlays(data));
+        body.AddChild(BuildRecent(data));
+    }
+
+    private readonly record struct StatsData(
+        int TotalCharts, int PlayedCharts, int TotalPlays, int FullCombos, double BestAcc, double PlayerRating,
+        List<(double value, ChartInfo chart, SongSet song, ScoreRecord rec)> Performances,
+        List<(DateTime at, ChartInfo chart, SongSet song, ScoreRecord rec)> Recent);
+
+    private static StatsData Collect()
+    {
         var songs = ChartLibrary.Scan();
         int totalCharts = 0;
         foreach (var s in songs) totalCharts += s.Charts.Count;
@@ -39,7 +64,6 @@ public sealed partial class StatsScreen : Screen
         int totalPlays = 0;
         int fullCombos = 0;
         double bestAcc = 0;
-
         var recent = new List<(DateTime at, ChartInfo chart, SongSet song, ScoreRecord rec)>();
         var performances = new List<(double value, ChartInfo chart, SongSet song, ScoreRecord rec)>();
 
@@ -56,13 +80,10 @@ public sealed partial class StatsScreen : Screen
                 var best = ScoreStore.BestOverall(chart.ChartPath);
                 if (best != null)
                 {
-                    best = ScoreRecalc.ConvertToGlobal(best); // 按全局判定换算
+                    best = ScoreRecalc.ConvertToGlobal(best);
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
-
-                    // 全连：最佳成绩里没有 Miss（最后一档计数为 0）
                     if (best.JudgeCounts is { Length: > 0 } && best.JudgeCounts[^1] == 0) fullCombos++;
 
-                    // 表现值 = 谱面 osu 星级 ×（0.5 + 0.5 × 准确率），兼顾难度与完成度
                     double level = ChartDifficulty.GetPersisted(chart)?.Osu ?? 0;
                     double perf = level * (0.5 + 0.5 * Math.Clamp(best.Accuracy, 0, 1));
                     performances.Add((perf, chart, song, best));
@@ -76,211 +97,271 @@ public sealed partial class StatsScreen : Screen
             }
         }
 
-        // 玩家评级：取最强的前 20 个表现求平均（避免刷简单谱无限抬高）
         double playerRating = 0;
         if (performances.Count > 0)
-        {
-            var top = performances.OrderByDescending(p => p.value).Take(20).ToList();
-            playerRating = top.Average(p => p.value);
-        }
+            playerRating = performances.OrderByDescending(p => p.value).Take(20).Average(p => p.value);
 
-        var cards = new HBoxContainer();
-        cards.AddThemeConstantOverride("separation", 14);
-        column.AddChild(cards);
-
-        cards.AddChild(StatCard(Ui.T("stats.rating"), $"{playerRating:0.0}", new Color("ffe066")));
-        cards.AddChild(StatCard(Ui.T("stats.charts"), $"{playedCharts} / {totalCharts}", Ui.Accent));
-        cards.AddChild(StatCard(Ui.T("stats.plays"), totalPlays.ToString(), Ui.Pink));
-        cards.AddChild(StatCard(Ui.T("stats.bestAcc"), $"{bestAcc * 100:0.00}%", Ui.Text));
-        cards.AddChild(StatCard(Ui.T("stats.fc"), fullCombos.ToString(), Ui.Accent));
-
-        // ---- 最佳表现 ----
-        var topCard = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.25f }, 18, 12);
-        topCard.CustomMinimumSize = new Vector2(0, 240);
-        column.AddChild(topCard);
-
-        var topBox = new VBoxContainer();
-        topBox.AddThemeConstantOverride("separation", 6);
-        topCard.AddChild(topBox);
-        topBox.AddChild(Ui.MakeSectionTitle(Ui.T("stats.topPlays"), 18));
-
-        if (performances.Count == 0)
-        {
-            topBox.AddChild(Ui.MakeLabel(Ui.T("stats.empty"), 15, TextDim));
-        }
-        else
-        {
-            var scroll = new ScrollContainer
-            {
-                SizeFlagsVertical = SizeFlags.ExpandFill,
-                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            };
-            topBox.AddChild(scroll);
-
-            var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            rows.AddThemeConstantOverride("separation", 2);
-            scroll.AddChild(rows);
-
-            int rank = 0;
-            foreach (var (value, chart, song, rec) in performances
-                         .OrderByDescending(p => p.value).Take(12))
-            {
-                rank++;
-                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 32) };
-                row.AddThemeConstantOverride("separation", 14);
-
-                var idx = Ui.MakeLabel($"#{rank}", 14, rank <= 3 ? new Color("ffe066") : TextDim);
-                idx.CustomMinimumSize = new Vector2(46, 0);
-                idx.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(idx);
-
-                var name = Ui.MakeLabel(song.DisplayName, 15, Ui.Text);
-                name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-                name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                name.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(name);
-
-                row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 12));
-
-                var cachedStar = ChartDifficulty.GetPersisted(chart);
-                if (cachedStar != null)
-                    row.AddChild(HelloVSRG.UI.StarChips.Build(cachedStar, 12));
-
-                var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 13, TextDim);
-                acc.CustomMinimumSize = new Vector2(76, 0);
-                acc.HorizontalAlignment = HorizontalAlignment.Right;
-                acc.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(acc);
-
-                rows.AddChild(row);
-            }
-        }
-
-        // 最近游玩列表
-        var listCard = Ui.MakeCard(Ui.Presets.CardBg, null, 20, 12);
-        listCard.SizeFlagsVertical = SizeFlags.ExpandFill;
-        column.AddChild(listCard);
-
-        var listBox = new VBoxContainer();
-        listBox.AddThemeConstantOverride("separation", 8);
-        listCard.AddChild(listBox);
-
-        listBox.AddChild(Ui.MakeSectionTitle(Ui.T("stats.recent"), 19));
-
-        if (recent.Count == 0)
-        {
-            var empty = Ui.MakeLabel(Ui.T("stats.empty"), 17, TextDim);
-            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            listBox.AddChild(empty);
-        }
-        else
-        {
-            var scroll = new ScrollContainer
-            {
-                SizeFlagsVertical = SizeFlags.ExpandFill,
-                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            };
-            listBox.AddChild(scroll);
-
-            var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            rows.AddThemeConstantOverride("separation", 4);
-            scroll.AddChild(rows);
-
-            foreach (var (at, chart, song, rec) in recent
-                         .OrderByDescending(t => t.at).Take(60))
-            {
-                var chartRef = chart;
-                var recRef = rec;
-
-                // 整行可点击：点最近成绩 -> 打开该局结算（结算页里可看回放），返回回到统计页
-                var rowBtn = new Button
-                {
-                    Flat = true,
-                    CustomMinimumSize = new Vector2(0, 44),
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                    MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-                    TooltipText = Ui.T("scores.openResult"),
-                };
-                rowBtn.Pressed += () => Game.Instance?.ShowResult(chartRef, recRef, null, false,
-                    () => Game.Instance?.ShowStats());
-
-                var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-                Ui.Fill(row);
-                row.AddThemeConstantOverride("separation", 16);
-                rowBtn.AddChild(row);
-
-                var when = Ui.MakeLabel(at.ToString("MM-dd HH:mm"), 14, TextDim);
-                when.CustomMinimumSize = new Vector2(110, 0);
-                when.VerticalAlignment = VerticalAlignment.Center;
-                when.MouseFilter = Control.MouseFilterEnum.Ignore;
-                row.AddChild(when);
-
-                var name = Ui.MakeLabel($"{song.DisplayName}", 16, Ui.Text);
-                name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-                name.CustomMinimumSize = new Vector2(0, 0);
-                name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                name.VerticalAlignment = VerticalAlignment.Center;
-                name.MouseFilter = Control.MouseFilterEnum.Ignore;
-                row.AddChild(name);
-
-                var diffChip = Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 13);
-                IgnoreMouseDeep(diffChip);
-                row.AddChild(diffChip);
-
-                var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 14, TextDim);
-                acc.CustomMinimumSize = new Vector2(80, 0);
-                acc.HorizontalAlignment = HorizontalAlignment.Right;
-                acc.VerticalAlignment = VerticalAlignment.Center;
-                acc.MouseFilter = Control.MouseFilterEnum.Ignore;
-                row.AddChild(acc);
-
-                // 有回放时给一个观看按钮
-                if (rec.HasReplay)
-                {
-                    var watch = Ui.MakeButton(Ui.T("result.watchReplay"), () =>
-                    {
-                        var replay = ReplayStore.Load(recRef.ReplayId);
-                        if (replay == null)
-                        {
-                            Game.Instance?.Notify(Ui.T("result.replayMissing"), "error");
-                            return;
-                        }
-                        Game.Instance?.ShowReplay(chartRef, replay);
-                    }, 13);
-                    watch.CustomMinimumSize = new Vector2(130, 36);
-                    row.AddChild(watch);
-                }
-
-                rows.AddChild(rowBtn);
-            }
-        }
+        return new StatsData(totalCharts, playedCharts, totalPlays, fullCombos, bestAcc, playerRating,
+            performances, recent);
     }
 
-    /// <summary>把控件（含子节点）设为鼠标穿透，便于整行按钮接收点击。</summary>
-    private static void IgnoreMouseDeep(Node node)
+    private Control BuildRatingCard(double rating)
     {
-        if (node is Control c) c.MouseFilter = Control.MouseFilterEnum.Ignore;
-        foreach (var child in node.GetChildren()) IgnoreMouseDeep(child);
-    }
-
-    private static Control StatCard(string label, string value, Color color)
-    {
-        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color(1, 1, 1, 0.06f), 20, 12);
+        var card = Ui.MakeCard(Ui.Presets.AccentCardBg, Ui.Accent with { A = 0.55f }, 24, 0);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.22f;
 
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 2);
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(2));
         card.AddChild(box);
 
-        var v = Ui.MakeLabel(value, 30, color);
-        v.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(v);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("01 / PLAYER RATING"));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeChip(rating > 0 ? Ui.T("stats.rated") : Ui.T("stats.unrated"),
+            rating > 0 ? Ui.Success : Ui.TextDim, 10));
+        box.AddChild(head);
 
-        var l = Ui.MakeLabel(label, 14, TextDim);
-        l.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(l);
+        var valueRow = new HBoxContainer();
+        valueRow.AddThemeConstantOverride("separation", Ui.Px(12));
+        box.AddChild(valueRow);
+
+        var value = Ui.MakeMonoLabel($"{rating:0.00}", Ui.Fs(68), Colors.White);
+        valueRow.AddChild(value);
+        var unit = Ui.MakeMonoLabel(Ui.T("stats.ratingUnit"), Ui.Fs(12), Ui.TextDim);
+        unit.VerticalAlignment = VerticalAlignment.Bottom;
+        valueRow.AddChild(unit);
+
+        box.AddChild(Ui.MakeLabel(Ui.T("stats.ratingDesc"), Ui.Fs(12), Ui.TextDim, true));
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+
+        var ticks = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(18)) };
+        ticks.AddThemeConstantOverride("separation", 2);
+        for (int i = 0; i < 30; i++)
+        {
+            float t = i / 29f;
+            var bar = new ColorRect
+            {
+                Color = t <= Math.Clamp((float)(rating / 15.0), 0, 1) ? Ui.Accent : _hair,
+                CustomMinimumSize = new Vector2(0, i % 3 == 0 ? Ui.Px(14) : Ui.Px(8)),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ShrinkEnd,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            ticks.AddChild(bar);
+        }
+        box.AddChild(ticks);
+        return card;
+    }
+
+    private Control BuildMetricGrid(StatsData data)
+    {
+        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", Ui.Px(10));
+        grid.AddThemeConstantOverride("v_separation", Ui.Px(10));
+        grid.SizeFlagsStretchRatio = 0.88f;
+
+        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.charts"), $"{data.PlayedCharts} / {data.TotalCharts}",
+            Ui.Accent, Ui.T("stats.chartsCaption")));
+        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.plays"), data.TotalPlays.ToString(), Ui.Pink,
+            Ui.T("stats.playsCaption")));
+        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.bestAcc"), $"{data.BestAcc * 100:0.00}%", Ui.Gold,
+            Ui.T("stats.bestAccCaption")));
+        grid.AddChild(Ui.MakeStatCard(Ui.T("stats.fc"), data.FullCombos.ToString(), Ui.Success,
+            Ui.T("stats.fcCaption")));
+        return grid;
+    }
+
+    private Control BuildTopPlays(StatsData data)
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 1.15f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(5));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("stats.topPlays"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel("TOP 12 / ALL-TIME", Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        if (data.Performances.Count == 0)
+        {
+            box.AddChild(EmptyState(Ui.T("stats.emptyTopTitle"), Ui.T("stats.empty"), Ui.T("menu.start"),
+                () => Game.Instance?.ShowSongSelect(), Ui.Accent));
+            return card;
+        }
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rows.AddThemeConstantOverride("separation", 0);
+        scroll.AddChild(rows);
+
+        int rank = 0;
+        foreach (var (value, chart, song, rec) in data.Performances.OrderByDescending(p => p.value).Take(12))
+        {
+            rank++;
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(38)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(10));
+
+            var idx = Ui.MakeMonoLabel($"#{rank:00}", Ui.Fs(11), rank <= 3 ? Ui.Gold : Ui.TextDim);
+            idx.CustomMinimumSize = new Vector2(Ui.Px(36), 0);
+            idx.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(idx);
+
+            var name = Ui.MakeLabel(song.DisplayName, Ui.Fs(13), Ui.Text);
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            name.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(name);
+
+            row.AddChild(Ui.MakeChip(chart.DiffTag, Ui.AccentDim, 10));
+
+            var cachedStar = ChartDifficulty.GetPersisted(chart);
+            if (cachedStar != null)
+                row.AddChild(StarChips.Build(cachedStar, 10));
+
+            var pp = Ui.MakeMonoLabel($"{value:0.00}", Ui.Fs(12), Ui.Pink);
+            pp.CustomMinimumSize = new Vector2(Ui.Px(50), 0);
+            pp.HorizontalAlignment = HorizontalAlignment.Right;
+            pp.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(pp);
+
+            var acc = Ui.MakeMonoLabel($"{rec.Accuracy * 100:0.00}%", Ui.Fs(11), Ui.TextDim);
+            acc.CustomMinimumSize = new Vector2(Ui.Px(68), 0);
+            acc.HorizontalAlignment = HorizontalAlignment.Right;
+            acc.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(acc);
+            rows.AddChild(row);
+            rows.AddChild(Ui.MakeDivider(_hair));
+        }
 
         return card;
+    }
+
+    private Control BuildRecent(StatsData data)
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.SizeFlagsStretchRatio = 0.85f;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(5));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("stats.recent"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel("LATEST / 60", Ui.Fs(9), Ui.TextDim));
+        box.AddChild(head);
+
+        if (data.Recent.Count == 0)
+        {
+            box.AddChild(EmptyState(Ui.T("stats.emptyRecentTitle"), Ui.T("stats.empty"), Ui.T("menu.library"),
+                () => Game.Instance?.ShowLibrary(), Ui.Pink));
+            return card;
+        }
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        box.AddChild(scroll);
+
+        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rows.AddThemeConstantOverride("separation", 0);
+        scroll.AddChild(rows);
+
+        foreach (var (at, chart, song, rec) in data.Recent.OrderByDescending(t => t.at).Take(60))
+        {
+            var chartRef = chart;
+            var recRef = rec;
+
+            var rowBtn = new Button
+            {
+                Flat = true,
+                CustomMinimumSize = new Vector2(0, Ui.Px(38)),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                TooltipText = Ui.T("scores.openResult"),
+            };
+            rowBtn.Pressed += () => Game.Instance?.ShowResult(chartRef, recRef, null, false,
+                () => Game.Instance?.ShowStats());
+
+            var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            Ui.Fill(row);
+            row.AddThemeConstantOverride("separation", Ui.Px(8));
+            rowBtn.AddChild(row);
+
+            var when = Ui.MakeMonoLabel(at.ToString("MM-dd HH:mm"), Ui.Fs(9), Ui.TextDim);
+            when.CustomMinimumSize = new Vector2(Ui.Px(88), 0);
+            when.VerticalAlignment = VerticalAlignment.Center;
+            when.MouseFilter = Control.MouseFilterEnum.Ignore;
+            row.AddChild(when);
+
+            var name = Ui.MakeLabel(song.DisplayName, Ui.Fs(12), Ui.Text);
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            name.VerticalAlignment = VerticalAlignment.Center;
+            name.MouseFilter = Control.MouseFilterEnum.Ignore;
+            row.AddChild(name);
+
+            var acc = Ui.MakeMonoLabel($"{rec.Accuracy * 100:0.00}%", Ui.Fs(10), Ui.TextDim);
+            acc.CustomMinimumSize = new Vector2(Ui.Px(60), 0);
+            acc.HorizontalAlignment = HorizontalAlignment.Right;
+            acc.VerticalAlignment = VerticalAlignment.Center;
+            acc.MouseFilter = Control.MouseFilterEnum.Ignore;
+            row.AddChild(acc);
+
+            rows.AddChild(rowBtn);
+        }
+
+        return card;
+    }
+
+    private static Control EmptyState(string title, string desc, string actionText, Action action, Color color)
+    {
+        var center = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        center.AddChild(box);
+
+        var mark = new ColorRect
+        {
+            Color = color with { A = 0.7f },
+            CustomMinimumSize = new Vector2(Ui.Px(22), 2),
+            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        box.AddChild(mark);
+        var titleLabel = Ui.MakeDisplayLabel(title, Ui.Fs(19), Colors.White);
+        titleLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        box.AddChild(titleLabel);
+        var descLabel = Ui.MakeLabel(desc, Ui.Fs(12), Ui.TextDim, true);
+        descLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        descLabel.CustomMinimumSize = new Vector2(Ui.Px(320), 0);
+        box.AddChild(descLabel);
+        var button = Ui.MakePrimaryButton(actionText, action, Ui.Fs(13), compact: true);
+        button.CustomMinimumSize = new Vector2(Ui.Px(160), Ui.Px(38));
+        button.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        box.AddChild(button);
+        return center;
     }
 
     private void OnClearAll()
@@ -297,7 +378,6 @@ public sealed partial class StatsScreen : Screen
         {
             ScoreStore.Clear();
             Game.Instance?.Notify(Ui.T("score.cleared"), "success");
-            // 重建本页刷新统计
             Game.Instance?.ShowStats();
         };
         AddChild(dialog);

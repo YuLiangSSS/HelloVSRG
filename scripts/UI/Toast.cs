@@ -34,7 +34,7 @@ public sealed partial class Toast : Control
 
         _panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0) };
         _panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color(0.04f, 0.05f, 0.07f, 0.92f), Ui.AccentDim, 1, 12, 34, 20));
+            Ui.Style(0, new Color("0d0b08"), Ui.Accent, 1, 0, 28, 16));
         center.AddChild(_panel);
 
         _label = Ui.MakeLabel("", 30, Colors.White);

@@ -1,7 +1,6 @@
 using Godot;
 
 using System;
-using System.Collections.Generic;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -9,21 +8,21 @@ using HelloVSRG.UI;
 namespace HelloVSRG.Screens;
 
 /// <summary>
-/// 听歌模式：把游戏当音乐播放器。全屏可视化 + 播放控制（上一首/播放暂停/下一首/随机/音量/进度）。
-/// 可视化有 4 种形态：圆环径向柱 / 折线波形 / S 形波浪 / 底部柱状，可随时切换（按钮或 V 键）。
+/// 听歌模式：左侧唱片封面与曲目信息，右侧全幅可视化，底部独立播放控制台。
+/// 仍使用全局 MusicManager，因此切页不会中断音乐。
 /// </summary>
 public sealed partial class ListeningScreen : Screen
 {
     private MusicManager? Music => Game.Instance?.Music ?? MusicManager.Instance;
 
     private MusicVisualizer _visual = null!;
-    private TextureRect _bg = null!;
+    private CoverArt _art = null!;
     private Label _title = null!;
     private Label _artist = null!;
     private Label _timeNow = null!;
     private Label _timeTotal = null!;
     private ValueSlider _progress = null!;
-    private Button _playBtn = null!;
+    private TransportButton _playBtn = null!;
     private Button _styleBtn = null!;
     private Button _modeBtn = null!;
     private bool _dragging;
@@ -31,64 +30,126 @@ public sealed partial class ListeningScreen : Screen
 
     protected override void Build()
     {
-        var margin = Ui.MakeScreenMargin();
+        var margin = Ui.MakeScreenMargin(46, 22);
         AddChild(margin);
 
-        var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 10);
-        margin.AddChild(col);
+        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", Ui.Px(11));
+        margin.AddChild(column);
 
-        // 顶栏
-        var header = Ui.MakeNavBar(Ui.T("listen.title"), () => Game.Instance?.ShowMainMenu(), out var trailing, Ui.T("menu.title"));
-        col.AddChild(header);
-        var hint = Ui.MakeLabel(Ui.T("listen.hint"), 13, TextDim);
+        var header = Ui.MakeNavBar(Ui.T("listen.title"), () => Game.Instance?.ShowMainMenu(),
+            out var trailing, "HELLOVSRG / LISTENING ROOM", 30);
+        column.AddChild(header);
+
+        var hint = Ui.MakeMonoLabel(Ui.T("listen.hint"), Ui.Fs(9), TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
         trailing.AddChild(hint);
 
-        // 舞台：背景图 + 可视化
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        column.AddChild(body);
+
+        body.AddChild(BuildTrackCard());
+        body.AddChild(BuildVisualCard());
+        column.AddChild(BuildControlDeck());
+
+        StartListening();
+        UpdateSongInfo();
+    }
+
+    private Control BuildTrackCard()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.CustomMinimumSize = new Vector2(Ui.Px(400), 0);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("NOW PLAYING", Ui.Pink));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(head);
+
+        _art = new CoverArt
+        {
+            CustomMinimumSize = new Vector2(0, Ui.Px(330)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Tint = Ui.Accent,
+            Label = "HELLO VSRG",
+        };
+        box.AddChild(_art);
+
+        _title = Ui.MakeDisplayLabel("", Ui.Fs(27), Colors.White);
+        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        box.AddChild(_title);
+
+        _artist = Ui.MakeLabel("", Ui.Fs(14), Ui.Accent);
+        box.AddChild(_artist);
+
+        var meta = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
+        meta.AddThemeConstantOverride("separation", Ui.Px(6));
+        box.AddChild(meta);
+        meta.AddChild(Ui.MakeChip("AUDIO / 48K", Ui.TextDim, 9));
+        meta.AddChild(Ui.MakeChip(Ui.T("listen.localLibrary"), Ui.TextDim, 9));
+
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var note = Ui.MakeMonoLabel(Ui.T("listen.footerNote"), Ui.Fs(9), TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+        return card;
+    }
+
+    private Control BuildVisualCard()
+    {
+        var card = Ui.MakeCard(new Color("0a0806"), new Color("3a3329"), 14, 0);
+        card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var wrapper = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        wrapper.AddThemeConstantOverride("separation", Ui.Px(5));
+        card.AddChild(wrapper);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        head.AddChild(Ui.MakeKicker("LIVE VISUAL / 01", Ui.Accent));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel(Ui.T("listen.vKeyHint"), Ui.Fs(9), TextDim));
+        wrapper.AddChild(head);
+
         var stage = new Control
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
             ClipContents = true,
+            CustomMinimumSize = new Vector2(0, Ui.Px(360)),
         };
-        col.AddChild(stage);
-
-        _bg = new TextureRect
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
-            Modulate = new Color(1, 1, 1, 0.30f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        Ui.Fill(_bg);
-        stage.AddChild(_bg);
-
-        var shade = new ColorRect { Color = new Color(0, 0, 0, 0.35f), MouseFilter = MouseFilterEnum.Ignore };
-        Ui.Fill(shade);
-        stage.AddChild(shade);
+        wrapper.AddChild(stage);
 
         _visual = new MusicVisualizer();
         Ui.Fill(_visual);
         stage.AddChild(_visual);
 
-        // 曲名 / 作者
-        _title = Ui.MakeLabel("", 32, Colors.White);
-        _title.HorizontalAlignment = HorizontalAlignment.Center;
-        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        col.AddChild(_title);
+        return card;
+    }
 
-        _artist = Ui.MakeLabel("", 17, Ui.Accent);
-        _artist.HorizontalAlignment = HorizontalAlignment.Center;
-        col.AddChild(_artist);
+    private Control BuildControlDeck()
+    {
+        var deck = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
+        deck.CustomMinimumSize = new Vector2(0, Ui.Px(118));
 
-        // 进度
-        var progRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
-        progRow.AddThemeConstantOverride("separation", 12);
-        col.AddChild(progRow);
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(8));
+        deck.AddChild(box);
 
-        _timeNow = Ui.MakeLabel("0:00", 14, TextDim);
-        _timeNow.CustomMinimumSize = new Vector2(56, 0);
+        var progRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
+        progRow.AddThemeConstantOverride("separation", Ui.Px(9));
+        box.AddChild(progRow);
+
+        _timeNow = Ui.MakeMonoLabel("0:00", Ui.Fs(10), TextDim);
+        _timeNow.CustomMinimumSize = new Vector2(Ui.Px(50), 0);
         _timeNow.VerticalAlignment = VerticalAlignment.Center;
         progRow.AddChild(_timeNow);
 
@@ -97,77 +158,74 @@ public sealed partial class ListeningScreen : Screen
             MinValue = 0,
             MaxValue = 1,
             Step = 0.001,
-            CustomMinimumSize = new Vector2(0, 28),
+            CustomMinimumSize = new Vector2(0, Ui.Px(24)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
-        _progress.DragEnded += d =>
+        _progress.DragEnded += dragging =>
         {
-            _dragging = d;
-            if (!d && Music != null) Music.Seek(_progress.Value * Music.Duration * 1000.0);
+            _dragging = dragging;
+            if (!dragging && Music != null) Music.Seek(_progress.Value * Music.Duration * 1000.0);
         };
         progRow.AddChild(_progress);
 
-        _timeTotal = Ui.MakeLabel("0:00", 14, TextDim);
-        _timeTotal.CustomMinimumSize = new Vector2(56, 0);
+        _timeTotal = Ui.MakeMonoLabel("0:00", Ui.Fs(10), TextDim);
+        _timeTotal.CustomMinimumSize = new Vector2(Ui.Px(50), 0);
         _timeTotal.VerticalAlignment = VerticalAlignment.Center;
         _timeTotal.HorizontalAlignment = HorizontalAlignment.Right;
         progRow.AddChild(_timeTotal);
 
-        // 控制条
-        var ctrl = new HBoxContainer { CustomMinimumSize = new Vector2(0, 54) };
-        ctrl.AddThemeConstantOverride("separation", 12);
-        ctrl.Alignment = BoxContainer.AlignmentMode.Center;
-        col.AddChild(ctrl);
+        var controls = new HBoxContainer();
+        controls.AddThemeConstantOverride("separation", Ui.Px(7));
+        box.AddChild(controls);
 
-        var prev = Ui.MakeButton("⏮", () => { Music?.PlayPrev(fromStart: true); UpdateSongInfo(); }, 22);
-        prev.CustomMinimumSize = new Vector2(64, 50);
-        ctrl.AddChild(prev);
+        var prev = new TransportButton { Kind = TransportKind.Previous, Tint = Ui.Text };
+        prev.Pressed += () => { Music?.PlayPrev(fromStart: true); UpdateSongInfo(); };
+        prev.TooltipText = Ui.T("listen.prev");
+        controls.AddChild(prev);
 
-        _playBtn = Ui.MakeButton("▶", () => { Music?.TogglePause(); }, 22);
-        _playBtn.CustomMinimumSize = new Vector2(84, 50);
-        _playBtn.AddThemeStyleboxOverride("normal", Ui.Style(0, new Color("1b3240"), Ui.Accent with { A = 0.6f }, 2, 10, 20, 12));
-        _playBtn.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("234052"), Ui.Accent, 2, 10, 20, 12));
-        ctrl.AddChild(_playBtn);
+        _playBtn = new TransportButton { Kind = TransportKind.PlayPause, Tint = Ui.Accent };
+        _playBtn.CustomMinimumSize = new Vector2(Ui.Px(48), Ui.Px(38));
+        _playBtn.Pressed += () => Music?.TogglePause();
+        _playBtn.TooltipText = Ui.T("listen.play");
+        controls.AddChild(_playBtn);
 
-        var next = Ui.MakeButton("⏭", () => { Music?.PlayNext(fromStart: true); UpdateSongInfo(); }, 22);
-        next.CustomMinimumSize = new Vector2(64, 50);
-        ctrl.AddChild(next);
+        var next = new TransportButton { Kind = TransportKind.Next, Tint = Ui.Text };
+        next.Pressed += () => { Music?.PlayNext(fromStart: true); UpdateSongInfo(); };
+        next.TooltipText = Ui.T("listen.next");
+        controls.AddChild(next);
 
-        ctrl.AddChild(Ui.HSpacer(16));
+        controls.AddChild(Ui.HSpacer(Ui.Px(8)));
 
-        _modeBtn = Ui.MakeButton("", CyclePlayMode, 15);
-        _modeBtn.CustomMinimumSize = new Vector2(0, 46);
-        ctrl.AddChild(_modeBtn);
+        _modeBtn = Ui.MakeGhostButton("", CyclePlayMode, Ui.Fs(12));
+        controls.AddChild(_modeBtn);
         UpdateModeButton();
 
-        _styleBtn = Ui.MakeButton(Ui.T("listen.style", StyleName(_visual.Style)), CycleStyle, 15);
-        _styleBtn.CustomMinimumSize = new Vector2(0, 46);
-        ctrl.AddChild(_styleBtn);
+        _styleBtn = Ui.MakeGhostButton("", CycleStyle, Ui.Fs(12));
+        controls.AddChild(_styleBtn);
+        _styleBtn.Text = Ui.T("listen.style", StyleName(_visual.Style));
 
-        ctrl.AddChild(Ui.HSpacer(16));
+        controls.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var volLabel = Ui.MakeLabel(Ui.T("listen.volume"), 14, TextDim);
+        var volLabel = Ui.MakeMonoLabel(Ui.T("listen.volume"), Ui.Fs(10), TextDim);
         volLabel.VerticalAlignment = VerticalAlignment.Center;
-        ctrl.AddChild(volLabel);
+        controls.AddChild(volLabel);
 
         var vol = new ValueSlider
         {
             MinValue = 0,
             MaxValue = 1,
             Step = 0.01,
-            CustomMinimumSize = new Vector2(150, 24),
+            CustomMinimumSize = new Vector2(Ui.Px(180), Ui.Px(22)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             NudgeStep = 0.05,
         };
         vol.SetValueSilent(Settings.VolumeMusic);
         vol.WithDefault(0.35);
         vol.ValueChanged += v => Settings.SetVolumeMusic((float)v);
-        ctrl.AddChild(vol);
+        controls.AddChild(vol);
 
-        // 初始化曲库与播放
-        StartListening();
-        UpdateSongInfo();
+        return deck;
     }
 
     private void StartListening()
@@ -188,7 +246,6 @@ public sealed partial class ListeningScreen : Screen
                 foreach (var s in songs)
                     if (string.Equals(s.FolderPath, last, StringComparison.OrdinalIgnoreCase)) { start = s; break; }
             }
-            // 听歌模式：第一首从头播放
             music.PlayFromStart(start);
         }
         else if (!music.IsPlaying && !music.IsPaused)
@@ -196,7 +253,6 @@ public sealed partial class ListeningScreen : Screen
             music.PlayFromStart(music.CurrentSong);
         }
 
-        // 听歌模式属于「全局播放」：播完按全局切歌方式切歌，切歌从头播放
         music.PreviewMode = false;
     }
 
@@ -206,7 +262,6 @@ public sealed partial class ListeningScreen : Screen
         if (_styleBtn != null) _styleBtn.Text = Ui.T("listen.style", StyleName(_visual.Style));
     }
 
-    /// <summary>切歌方式的循环顺序：随机 → 循环 → 单曲循环 → 随机。</summary>
     private static readonly Settings.PlayEndMode[] PlayModes =
     {
         Settings.PlayEndMode.Shuffle,
@@ -214,7 +269,6 @@ public sealed partial class ListeningScreen : Screen
         Settings.PlayEndMode.LoopOne,
     };
 
-    /// <summary>点击切歌方式按钮：按「随机 → 循环 → 单曲循环」轮换，并记忆到设置。</summary>
     private void CyclePlayMode()
     {
         int i = Array.IndexOf(PlayModes, Settings.PlayEnd);
@@ -253,17 +307,19 @@ public sealed partial class ListeningScreen : Screen
         {
             _title.Text = Ui.T("listen.empty");
             _artist.Text = "";
-            _bg.Texture = null;
+            _art.Artwork = null;
+            _art.Label = "HELLO VSRG";
             _lastFolder = "";
             return;
         }
 
         _title.Text = song.Title;
         _artist.Text = song.Artist;
+        _art.Label = "";
         if (!string.Equals(_lastFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
         {
             _lastFolder = song.FolderPath;
-            _bg.Texture = ChartLibrary.LoadTexture(song.BackgroundPath);
+            _art.Artwork = ChartLibrary.LoadTexture(song.BackgroundPath);
         }
     }
 
@@ -286,8 +342,8 @@ public sealed partial class ListeningScreen : Screen
         _timeNow.Text = _dragging ? TimeText(_progress.Value * dur) : TimeText(pos / 1000.0);
 
         bool playing = music.IsPlaying;
-        string want = playing ? "⏸" : "▶";
-        if (_playBtn.Text != want) _playBtn.Text = want;
+        if (_playBtn.Playing != playing) _playBtn.Playing = playing;
+        _playBtn.QueueRedraw();
     }
 
     private static string TimeText(double seconds)

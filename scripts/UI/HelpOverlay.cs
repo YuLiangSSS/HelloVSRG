@@ -41,7 +41,7 @@ public sealed partial class HelpOverlay : Control
         center.MouseFilter = MouseFilterEnum.Ignore;
         AddChild(center);
 
-        _panel = Ui.MakeCard(new Color("171d27"), Ui.Accent with { A = 0.6f }, 32, 18);
+        _panel = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.6f }, 28, 0);
         _panel.CustomMinimumSize = new Vector2(720, 0);
         center.AddChild(_panel);
 

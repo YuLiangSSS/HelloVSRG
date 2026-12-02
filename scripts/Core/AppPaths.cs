@@ -62,6 +62,14 @@ public static class AppPaths
     {
         if (_cachedRoot != null) return _cachedRoot;
 
+        // 自动化截图 / 开发自检：显式指定数据根，避免使用 Godot 可执行文件所在目录。
+        string overrideRoot = OS.GetEnvironment("HELLOVSRG_DATA_ROOT");
+        if (!string.IsNullOrWhiteSpace(overrideRoot))
+        {
+            _cachedRoot = Path.GetFullPath(overrideRoot);
+            return _cachedRoot;
+        }
+
         // 编辑器 / 开发环境：放在项目根，方便直接查看
         if (OS.HasFeature("editor"))
         {

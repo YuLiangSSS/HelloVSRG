@@ -55,19 +55,19 @@ public sealed partial class KpsOverlay : Control
     public override void _Draw()
     {
         if (_mode <= 0 || !_cfg.ShowKps) return;
-        var font = GetThemeDefaultFont();
+        var font = Ui.MonoFont ?? GetThemeDefaultFont();
         if (font == null) return;
 
         float s = KpsLayout.Scale(_cfg, Size);
 
-        // ---- 总 KPS 胶囊 ----
+        // ---- 总 KPS 读数 ----
         var chip = KpsLayout.ChipRect(_cfg, Size);
-        int fontSize = Mathf.Max(8, (int)(17f * s));
+        int fontSize = Mathf.Max(8, (int)(15f * s));
         string totalText = Loc.T("kps.total", _totalKps, _songPresses);
-        DrawRect(chip, new Color(0.06f, 0.08f, 0.11f, 0.72f));
-        DrawRect(new Rect2(chip.Position, new Vector2(3f * s, chip.Size.Y)), new Color(0.35f, 0.78f, 1f, 0.9f));
+        DrawRect(chip, new Color("0d0b08") with { A = 0.78f });
+        DrawRect(new Rect2(chip.Position, new Vector2(3f * s, chip.Size.Y)), Ui.Accent);
         DrawString(font, chip.Position + new Vector2(11f * s, 6f * s), totalText,
-            HorizontalAlignment.Left, -1, fontSize, new Color(0.82f, 0.9f, 1f));
+            HorizontalAlignment.Left, -1, fontSize, Ui.Text);
 
         if (_mode != ModePerKey) return;
 
@@ -78,15 +78,15 @@ public sealed partial class KpsOverlay : Control
             var cell = KpsLayout.CellRect(_cfg, Size, i, _keyCount);
             var accent = ColumnColors.Get(_keyCount, i);
 
-            DrawRect(cell, new Color(0.06f, 0.08f, 0.11f, 0.60f));
-            DrawRect(new Rect2(cell.Position, new Vector2(cell.Size.X, 3f * s)), accent with { A = 0.85f });
+            DrawRect(cell, new Color("0d0b08") with { A = 0.68f });
+            DrawRect(new Rect2(cell.Position, new Vector2(cell.Size.X, 3f * s)), accent with { A = 0.9f });
 
             string label = i < _laneLabels.Length ? _laneLabels[i] : (i + 1).ToString();
             if (label.Length > 4) label = label[..4];
-            int small = Mathf.Max(7, (int)(12f * s));
-            int big = Mathf.Max(8, (int)(16f * s));
+            int small = Mathf.Max(7, (int)(11f * s));
+            int big = Mathf.Max(8, (int)(15f * s));
             DrawString(font, cell.Position + new Vector2(0, 6f * s), label,
-                HorizontalAlignment.Center, cell.Size.X, small, new Color(0.75f, 0.82f, 0.92f));
+                HorizontalAlignment.Center, cell.Size.X, small, Ui.TextDim);
 
             float kps = i < _laneKps.Length ? _laneKps[i] : 0f;
             DrawString(font, cell.Position + new Vector2(0, 22f * s), $"{kps:0.0}",

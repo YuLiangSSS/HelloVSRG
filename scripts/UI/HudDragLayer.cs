@@ -6,8 +6,6 @@ using System.Collections.Generic;
 using HelloVSRG.Core;
 using HelloVSRG.Screens;
 
-using HelloVSRG.Core;
-
 namespace HelloVSRG.UI;
 
 /// <summary>

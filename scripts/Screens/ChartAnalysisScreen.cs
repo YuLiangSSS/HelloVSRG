@@ -53,8 +53,8 @@ public sealed partial class ChartAnalysisScreen : Screen
         body.AddThemeConstantOverride("separation", 18);
         column.AddChild(body);
 
-        body.AddChild(MakeRadarCard("analysis.rc", _result.Rc, ChartSkillset.RcAxisKeys, new Color("ff9f6b")));
-        body.AddChild(MakeRadarCard("analysis.ln", _result.Ln, ChartSkillset.LnAxisKeys, new Color("6fb2ff")));
+        body.AddChild(MakeRadarCard("analysis.rc", _result.Rc, ChartSkillset.RcAxisKeys, Ui.Pink));
+        body.AddChild(MakeRadarCard("analysis.ln", _result.Ln, ChartSkillset.LnAxisKeys, Ui.Success));
 
         // 评分与标签
         column.AddChild(MakeRatingPanel());
@@ -108,8 +108,8 @@ public sealed partial class ChartAnalysisScreen : Screen
         ratingBox.AddChild(Ui.MakeLabel(rating.ToString("0.00"), 40, Accent));
 
         // RC / LN 技巧标签
-        box.AddChild(MakeTagColumn("analysis.rc", _result.Rc, ChartSkillset.RcAxisKeys, new Color("ff9f6b")));
-        box.AddChild(MakeTagColumn("analysis.ln", _result.Ln, ChartSkillset.LnAxisKeys, new Color("6fb2ff")));
+        box.AddChild(MakeTagColumn("analysis.rc", _result.Rc, ChartSkillset.RcAxisKeys, Ui.Pink));
+        box.AddChild(MakeTagColumn("analysis.ln", _result.Ln, ChartSkillset.LnAxisKeys, Ui.Success));
 
         box.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 

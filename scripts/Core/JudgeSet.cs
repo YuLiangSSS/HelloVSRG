@@ -35,7 +35,7 @@ public sealed class JudgeWindow
     public bool BreaksCombo;
 
     /// <summary>该档位的颜色样式（纯色 / 未来渐变）。</summary>
-    public JudgeColorStyle ColorStyle = JudgeColorStyle.Solid("#7fe7ff");
+    public JudgeColorStyle ColorStyle = JudgeColorStyle.Solid("#f2ede3");
 
     /// <summary>兼容旧代码 / 旧存档的单色入口。</summary>
     public string ColorHex
@@ -316,7 +316,7 @@ public static class JudgeDefaults
         // osu! 的 300g 固定 16ms
         set.Windows.Add(new JudgeWindow
         {
-            Id = "p300", Name = "MAX", ColorHex = "#7fe7ff",
+            Id = "p300", Name = "MAX", ColorHex = "#f2ede3",
             Early = -16, Late = 16, Weight = 1.0,
         });
 
@@ -364,7 +364,7 @@ public static class JudgeDefaults
 
         var set = new JudgeSet { Id = $"sc_j{judge}", Name = $"SC J{judge}" };
 
-        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#7fe7ff", Early = -w45 * 0.5, Late = w45 * 0.5, Weight = 1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#f2ede3", Early = -w45 * 0.5, Late = w45 * 0.5, Weight = 1.0 });
         set.Windows.Add(new JudgeWindow { Id = "perf", Name = "PERF", ColorHex = "#9dff9d", Early = -w45, Late = w45, Weight = 0.9 });
         set.Windows.Add(new JudgeWindow { Id = "great", Name = "GREAT", ColorHex = "#ffd166", Early = -w90, Late = w90, Weight = 0.5 });
         set.Windows.Add(new JudgeWindow { Id = "good", Name = "GOOD", ColorHex = "#ff9f6b", Early = -w135, Late = w135, Weight = -0.5 });
@@ -380,7 +380,7 @@ public static class JudgeDefaults
     {
         var set = new JudgeSet { Id = "quaver", Name = "Quaver" };
 
-        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#7fe7ff", Early = -23, Late = 23, Weight = 1.0 });
+        set.Windows.Add(new JudgeWindow { Id = "marv", Name = "MARV", ColorHex = "#f2ede3", Early = -23, Late = 23, Weight = 1.0 });
         set.Windows.Add(new JudgeWindow { Id = "perf", Name = "PERF", ColorHex = "#9dff9d", Early = -43, Late = 43, Weight = 0.9825 });
         set.Windows.Add(new JudgeWindow { Id = "great", Name = "GREAT", ColorHex = "#ffd166", Early = -76, Late = 76, Weight = 0.65 });
         set.Windows.Add(new JudgeWindow { Id = "good", Name = "GOOD", ColorHex = "#ff9f6b", Early = -106, Late = 106, Weight = 0.25 });
@@ -398,7 +398,7 @@ public static class JudgeDefaults
 
         (string id, string name, double w, string color)[] rows =
         {
-            ("j10", "MAX", 14, "#7fe7ff"),
+            ("j10", "MAX", 14, "#f2ede3"),
             ("j9", "9", 22, "#8ee8f5"),
             ("j8", "8", 30, "#9dff9d"),
             ("j7", "7", 40, "#b6ff9d"),

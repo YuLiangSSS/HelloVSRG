@@ -1,217 +1,489 @@
 using Godot;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
 
+/// <summary>
+/// 主菜单：SIGNAL 视觉语言。左侧是带编号的功能目录，右侧是 Now Playing 与快速设置；
+/// 整体按两条纵向基线对齐，重心落在屏幕中部，不再是一列系统按钮。
+/// </summary>
 public sealed partial class MainMenuScreen : Screen
 {
-    /// <summary>背景轻微飘动的光斑相位。</summary>
-    private double _t;
-
-    private Control _backdrop = null!;
+    private readonly Color _hair = new(1f, 0.95f, 0.86f, 0.09f);
+    private bool _compact;
 
     protected override void Build()
     {
-        // 背景装饰层（自绘渐变 + 光斑）
-        _backdrop = new Control { MouseFilter = MouseFilterEnum.Ignore };
-        Ui.Fill(_backdrop);
-        _backdrop.Draw += DrawBackdrop;
-        AddChild(_backdrop);
+        _compact = GetViewportRect().Size.Y < 980;
+        var margin = Ui.MakeScreenMargin(52, _compact ? 16 : 24);
+        AddChild(margin);
 
-        var root = new VBoxContainer();
-        Ui.Fill(root);
-        root.AddThemeConstantOverride("separation", 0);
-        AddChild(root);
+        var root = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", Ui.Px(_compact ? 9 : 14));
+        margin.AddChild(root);
 
-        // 右上角快捷入口：全屏 / 音量 / 设置（不打断主菜单布局，随手可及）
-        root.AddChild(BuildQuickBar());
+        root.AddChild(BuildTopBar());
 
-        // 顶部标题区
-        var header = new VBoxContainer { CustomMinimumSize = new Vector2(0, 220) };
-        header.AddThemeConstantOverride("separation", 6);
-        root.AddChild(header);
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", Ui.Px(20));
+        root.AddChild(body);
 
-        header.AddChild(Ui.Spacer(28));
-
-        var title = Ui.MakeLabel("HelloVSRG", 92, Colors.White);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        // 轻微字距 + 描边，让大标题更有存在感
-        title.AddThemeConstantOverride("outline_size", 0);
-        header.AddChild(title);
-
-        var accentBar = new ColorRect
+        var primary = new VBoxContainer
         {
-            Color = Ui.Accent,
-            CustomMinimumSize = new Vector2(120, 3),
-            SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.58f,
+        };
+        primary.AddThemeConstantOverride("separation", Ui.Px(9));
+        body.AddChild(primary);
+
+        primary.AddChild(BuildHero());
+        primary.AddChild(BuildReadouts());
+        primary.AddChild(BuildMenuIndex());
+        primary.AddChild(BuildTipStrip());
+
+        var side = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.96f,
+        };
+        side.AddThemeConstantOverride("separation", Ui.Px(9));
+        body.AddChild(side);
+
+        side.AddChild(BuildNowPlaying());
+        side.AddChild(BuildQuickSettings());
+        side.AddChild(BuildShortcutCard());
+
+        root.AddChild(BuildFooter());
+    }
+
+    // ---------------------------------------------------------------------
+    // 顶栏
+    // ---------------------------------------------------------------------
+
+    private Control BuildTopBar()
+    {
+        var bar = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 44 : 50)) };
+        bar.AddThemeConstantOverride("separation", Ui.Px(11));
+
+        bar.AddChild(new BrandMark { CustomMinimumSize = new Vector2(Ui.Px(44), Ui.Px(44)) });
+
+        var brand = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        brand.AddThemeConstantOverride("separation", -1);
+        brand.AddChild(Ui.MakeDisplayLabel("HELLO VSRG", Ui.Fs(17), Colors.White));
+        brand.AddChild(Ui.MakeKicker("RHYTHM / SYSTEM v2.0", Ui.TextDim));
+        bar.AddChild(brand);
+
+        var divider = new ColorRect
+        {
+            Color = _hair,
+            CustomMinimumSize = new Vector2(1, Ui.Px(22)),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        header.AddChild(new CenterContainer { CustomMinimumSize = new Vector2(0, 22) }.Also(c => c.AddChild(accentBar)));
+        bar.AddChild(divider);
 
-        var subtitle = Ui.MakeLabel(Ui.T("menu.subtitle"), 20, TextDim);
-        subtitle.HorizontalAlignment = HorizontalAlignment.Center;
-        header.AddChild(subtitle);
+        int songs = ChartLibrary.Scan().Count;
+        var count = Ui.MakeChip(Ui.T("menu.libCount", songs), Ui.Accent, 11);
+        count.TooltipText = ChartLibrary.MapsetPath;
+        bar.AddChild(count);
 
-        header.AddChild(Ui.Spacer(26));
-
-        // 中间菜单
-        var center = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        root.AddChild(center);
-
-        var menu = new VBoxContainer { CustomMinimumSize = new Vector2(420, 0) };
-        menu.AddThemeConstantOverride("separation", 14);
-        center.AddChild(menu);
-
-        // 「继续」主卡片：有上次播放/最近游玩的歌时出现
-        var hero = MakeContinueCard();
-        if (hero != null) menu.AddChild(hero);
-
-        AddMenuButton(menu, Ui.T("menu.play"), () => Game.Instance?.ShowSongSelect(), isPrimary: true);
-        AddMenuButton(menu, Ui.T("menu.listen"), () => Game.Instance?.ShowListening());
-        AddMenuButton(menu, Ui.T("menu.library"), () => Game.Instance?.ShowLibrary());
-        AddMenuButton(menu, Ui.T("menu.stats"), () => Game.Instance?.ShowStats());
-        AddMenuButton(menu, Ui.T("menu.keystats"), () => Game.Instance?.ShowKeyStats());
-        AddMenuButton(menu, Ui.T("menu.guide"), () => Game.Instance?.ShowGuide());
-        AddMenuButton(menu, Ui.T("common.settings"), () => Game.Instance?.ShowSettings());
-        AddMenuButton(menu, Ui.T("menu.quit"), () => GetTree().Quit());
-
-        // 底部状态
-        var footer = new CenterContainer { CustomMinimumSize = new Vector2(0, 100) };
-        root.AddChild(footer);
-
-        var info = Ui.MakeLabel(StatusText(), 16, TextDim);
-        info.HorizontalAlignment = HorizontalAlignment.Center;
-        footer.AddChild(info);
-    }
-
-    /// <summary>右上角快捷条：全屏切换、音量调节、设置，无需进设置页即可随手操作。</summary>
-    private Control BuildQuickBar()
-    {
-        var wrap = new MarginContainer { CustomMinimumSize = new Vector2(0, 56) };
-        wrap.AddThemeConstantOverride("margin_left", Ui.Px(Ui.ScreenMarginX));
-        wrap.AddThemeConstantOverride("margin_right", Ui.Px(Ui.ScreenMarginX));
-        wrap.AddThemeConstantOverride("margin_top", Ui.Px(18));
-
-        var bar = new HBoxContainer();
-        wrap.AddChild(bar);
         bar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        // 全屏切换
-        var full = Ui.MakeButton(Settings.Fullscreen ? Ui.T("common.windowed") : Ui.T("common.fullscreen"),
-            () =>
-            {
-                Settings.SetFullscreen(!Settings.Fullscreen);
-                Game.Instance?.ShowMainMenu();
-            }, 15);
-        full.CustomMinimumSize = new Vector2(0, 40);
-        bar.AddChild(full);
+        var hint = Ui.MakeMonoLabel(Ui.T("menu.volumeShort", Settings.VolumeMaster * 100), 11, Ui.TextDim);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        bar.AddChild(hint);
 
-        // 音量 -/+ 快捷键
-        var volDown = Ui.MakeButton(Ui.T("menu.volDown"), () => NudgeVolume(-0.1f), 15);
-        volDown.CustomMinimumSize = new Vector2(0, 40);
-        bar.AddChild(volDown);
-
-        var volUp = Ui.MakeButton(Ui.T("menu.volUp"), () => NudgeVolume(0.1f), 15);
-        volUp.CustomMinimumSize = new Vector2(0, 40);
-        bar.AddChild(volUp);
-
-        var settings = Ui.MakeButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), 15);
-        settings.CustomMinimumSize = new Vector2(0, 40);
-        bar.AddChild(settings);
-
-        var help = Ui.MakeButton(Ui.T("menu.help"), () => Game.Instance?.ShowHelp(), 15);
-        help.CustomMinimumSize = new Vector2(0, 40);
-        help.TooltipText = "F1";
-        bar.AddChild(help);
-
-        return wrap;
+        bar.AddChild(Ui.MakeGhostButton("F1", () => Game.Instance?.ShowHelp(), Ui.Fs(11)));
+        bar.AddChild(Ui.MakeGhostButton(Settings.Fullscreen ? Ui.T("common.windowed") : Ui.T("common.fullscreen"),
+            ToggleFullscreen, Ui.Fs(11)));
+        bar.AddChild(Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(11)));
+        return bar;
     }
 
-    private static void NudgeVolume(float delta)
-    {
-        float next = Mathf.Clamp(Settings.VolumeMaster + delta, 0f, 1f);
-        Settings.SetVolumeMaster(next);
-        Game.Instance?.Notify(Ui.T("menu.volume", $"{next * 100:0}"), "info", 1.5);
-    }
+    // ---------------------------------------------------------------------
+    // 主视觉 / 数据读数 / 目录
+    // ---------------------------------------------------------------------
 
-    /// <summary>主操作按钮：略高、字体更大、主色描边；其余是普通大按钮。</summary>
-    private static void AddMenuButton(VBoxContainer menu, string text, Action onPressed, bool isPrimary = false)
+    private Control BuildHero()
     {
-        var button = new Button
-        {
-            Text = text,
-            CustomMinimumSize = new Vector2(0, isPrimary ? 62 : 54),
-            Alignment = HorizontalAlignment.Left,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        button.AddThemeFontSizeOverride("font_size", isPrimary ? 22 : 20);
-        button.Pressed += onPressed;
-        if (isPrimary)
-        {
-            button.AddThemeStyleboxOverride("normal", Ui.Style(0, new Color("1b3240"), Ui.Accent with { A = 0.6f }, 2, 10, 28, 16));
-            button.AddThemeStyleboxOverride("hover", Ui.Style(0, new Color("234052"), Ui.Accent, 2, 10, 28, 16));
-        }
-        button.AddThemeConstantOverride("alignment", (int)HorizontalAlignment.Left);
-        menu.AddChild(button);
-    }
-
-    /// <summary>
-    /// 「继续上次」卡片：有最近播放/游玩的歌就显示一首，点击直达选歌并选中它。
-    /// </summary>
-    private static Control? MakeContinueCard()
-    {
-        var song = LatestSong();
-        if (song == null) return null;
-
-        var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.35f }, 20, 14);
-        card.CustomMinimumSize = new Vector2(0, 84);
+        var card = Ui.MakeCard(Ui.Presets.AccentCardBg, Ui.Accent with { A = 0.55f }, 24, 0);
+        card.CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 196 : 224));
 
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 16);
+        row.AddThemeConstantOverride("separation", Ui.Px(18));
         card.AddChild(row);
 
-        // 曲绘缩略
-        var thumb = new TextureRect
+        var copy = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(64, 64),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
-            ClipContents = true,
-            Texture = ChartLibrary.LoadTexture(song.BackgroundPath),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
-        row.AddChild(thumb);
+        copy.AddThemeConstantOverride("separation", Ui.Px(6));
+        row.AddChild(copy);
 
-        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        info.AddThemeConstantOverride("separation", 2);
-        info.AddChild(Ui.MakeLabel(Ui.T("menu.continueLabel"), 13, Ui.Accent));
-        var name = Ui.MakeLabel(song.DisplayName, 19, Colors.White);
-        name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        info.AddChild(name);
-        row.AddChild(info);
+        copy.AddChild(Ui.MakeKicker(Ui.T("menu.heroKicker")));
+        var title = Ui.MakeDisplayLabel(Ui.T("menu.heroTitle"), Ui.Fs(_compact ? 32 : 37), Colors.White);
+        title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        copy.AddChild(title);
+        var desc = Ui.MakeLabel(Ui.T("menu.heroDesc"), Ui.Fs(13), Ui.TextDim, true);
+        desc.CustomMinimumSize = new Vector2(0, Ui.Px(34));
+        copy.AddChild(desc);
 
-        var play = Ui.MakeButton(Ui.T("menu.continuePlay"), () =>
+        var actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", Ui.Px(9));
+        copy.AddChild(actions);
+
+        var play = Ui.MakePrimaryButton(Ui.T("menu.start"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(16));
+        play.CustomMinimumSize = new Vector2(Ui.Px(214), Ui.Px(48));
+        actions.AddChild(play);
+
+        var listen = Ui.MakeGhostButton(Ui.T("menu.listen"), () => Game.Instance?.ShowListening(), Ui.Fs(13));
+        listen.CustomMinimumSize = new Vector2(Ui.Px(132), Ui.Px(48));
+        actions.AddChild(listen);
+
+        // 右侧的巨型编号是纯排版装饰，不抢主按钮的点击面积。
+        var marker = new VBoxContainer
         {
-            Game.Instance?.ShowSongSelect();
-        }, 17);
-        play.CustomMinimumSize = new Vector2(140, 52);
-        play.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        row.AddChild(play);
-
-        // 整卡可点
-        card.GuiInput += e =>
-        {
-            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
-                Game.Instance?.ShowSongSelect();
+            CustomMinimumSize = new Vector2(Ui.Px(118), 0),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            Alignment = BoxContainer.AlignmentMode.Center,
         };
-        card.MouseFilter = MouseFilterEnum.Stop;
+        marker.AddThemeConstantOverride("separation", 0);
+        var number = Ui.MakeMonoLabel("01", Ui.Fs(70), Ui.Accent with { A = 0.9f });
+        number.HorizontalAlignment = HorizontalAlignment.Right;
+        marker.AddChild(number);
+        var mode = Ui.MakeKicker(Ui.T("menu.modePlay"), Ui.TextDim);
+        mode.HorizontalAlignment = HorizontalAlignment.Right;
+        marker.AddChild(mode);
+        row.AddChild(marker);
+
         return card;
     }
 
-    /// <summary>挑一首「继续」的候选：优先最近游玩，其次音乐管理器当前/上次的歌。</summary>
+    private Control BuildReadouts()
+    {
+        var songs = ChartLibrary.Scan();
+        int charts = 0;
+        foreach (var song in songs) charts += song.Charts.Count;
+
+        var wrap = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 58 : 70)) };
+        wrap.AddThemeConstantOverride("separation", Ui.Px(14));
+        wrap.AddChild(Readout(Ui.T("menu.statSongs"), songs.Count.ToString("000"), Ui.Accent));
+        wrap.AddChild(Readout(Ui.T("menu.statCharts"), charts.ToString("000"), Ui.Pink));
+        wrap.AddChild(Readout(Ui.T("menu.statPlays"), StatsStore.TotalPlays.ToString("000"), Ui.Success));
+        return wrap;
+    }
+
+    private Control Readout(string label, string value, Color color)
+    {
+        var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", 0);
+        var top = Ui.MakeMonoLabel(label.ToUpperInvariant(), Ui.Fs(10), Ui.TextDim);
+        box.AddChild(top);
+        var number = Ui.MakeMonoLabel(value, Ui.Fs(29), color);
+        box.AddChild(number);
+        var underline = new ColorRect
+        {
+            Color = color with { A = 0.5f },
+            CustomMinimumSize = new Vector2(Ui.Px(22), 2),
+            SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        box.AddChild(underline);
+        return box;
+    }
+
+    private Control BuildMenuIndex()
+    {
+        var wrap = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        wrap.AddThemeConstantOverride("separation", Ui.Px(4));
+
+        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
+        head.AddThemeConstantOverride("separation", Ui.Px(10));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("menu.explore"), 16));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeMonoLabel(Ui.T("menu.exploreHint"), Ui.Fs(10), Ui.TextDim));
+        wrap.AddChild(head);
+
+        var list = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        list.AddThemeConstantOverride("separation", 0);
+        wrap.AddChild(list);
+
+        int i = 2;
+        list.AddChild(IndexRow(i++, Ui.T("menu.listen"), Ui.T("menu.listenDesc"), Ui.Pink, () => Game.Instance?.ShowListening(), false));
+        list.AddChild(IndexRow(i++, Ui.T("menu.library"), Ui.T("menu.libraryDesc"), Ui.Accent, () => Game.Instance?.ShowLibrary(), false));
+        list.AddChild(IndexRow(i++, Ui.T("menu.stats"), Ui.T("menu.statsDesc"), Ui.Gold, () => Game.Instance?.ShowStats(), false));
+        list.AddChild(IndexRow(i++, Ui.T("menu.keystats"), Ui.T("menu.keystatsDesc"), Ui.Success, () => Game.Instance?.ShowKeyStats(), false));
+        list.AddChild(IndexRow(i++, Ui.T("menu.guide"), Ui.T("menu.guideDesc"), Ui.TextDim, () => Game.Instance?.ShowGuide(), false));
+        list.AddChild(IndexRow(i, Ui.T("common.settings"), Ui.T("menu.settingsDesc"), Ui.Accent, () => Game.Instance?.ShowSettings(), false));
+        return wrap;
+    }
+
+    private MenuTileButton IndexRow(int index, string title, string caption,
+        Color tint, Action action, bool featured)
+    {
+        var row = new MenuTileButton
+        {
+            Index = index.ToString("00"),
+            Title = title,
+            Caption = caption,
+            Tint = tint,
+            Featured = featured,
+            CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 49 : 56)),
+        };
+        row.Pressed += action;
+        return row;
+    }
+
+    // ---------------------------------------------------------------------
+    // Now Playing / 快速设置
+    // ---------------------------------------------------------------------
+
+    private Control BuildNowPlaying()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        card.SizeFlagsVertical = SizeFlags.ExpandFill;
+        card.CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 274 : 380));
+
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.AddThemeConstantOverride("separation", Ui.Px(10));
+        card.AddChild(box);
+
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", Ui.Px(8));
+        header.AddChild(Ui.MakeKicker(Ui.T("menu.nowPlaying"), Ui.Pink));
+        header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        var playing = Game.Instance?.Music?.IsPlaying == true;
+        header.AddChild(Ui.MakeChip(playing ? Ui.T("menu.playing") : Ui.T("menu.idle"),
+            playing ? Ui.Success : Ui.TextDim, 10));
+        box.AddChild(header);
+
+        var song = Game.Instance?.Music?.CurrentSong ?? LatestSong();
+        if (song == null)
+        {
+            var empty = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+            empty.AddThemeConstantOverride("separation", Ui.Px(8));
+            empty.Alignment = BoxContainer.AlignmentMode.Center;
+
+            var art = new CoverArt
+            {
+                CustomMinimumSize = new Vector2(Ui.Px(148), Ui.Px(118)),
+                SizeFlagsHorizontal = SizeFlags.ShrinkCenter,
+                Tint = Ui.Accent,
+                Label = "HELLO VSRG",
+            };
+            empty.AddChild(art);
+            var title = Ui.MakeDisplayLabel(Ui.T("menu.libraryEmptyTitle"), Ui.Fs(19), Colors.White);
+            title.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.AddChild(title);
+            var desc = Ui.MakeLabel(Ui.T("menu.libraryEmptyDesc"), Ui.Fs(12), Ui.TextDim, true);
+            desc.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.AddChild(desc);
+            var import = Ui.MakePrimaryButton(Ui.T("menu.import"), () => Game.Instance?.ShowLibrary(), Ui.Fs(13), compact: true);
+            import.CustomMinimumSize = new Vector2(Ui.Px(174), Ui.Px(40));
+            import.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            empty.AddChild(import);
+            box.AddChild(empty);
+            return card;
+        }
+
+        var cover = new CoverArt
+        {
+            Artwork = ChartLibrary.LoadTexture(song.BackgroundPath),
+            CustomMinimumSize = new Vector2(0, Ui.Px(190)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Tint = Ui.Pink,
+            ShowLabel = false,
+        };
+        box.AddChild(cover);
+
+        var meta = new VBoxContainer();
+        meta.AddThemeConstantOverride("separation", Ui.Px(2));
+        box.AddChild(meta);
+        var titleLabel = Ui.MakeDisplayLabel(song.Title, Ui.Fs(24), Colors.White);
+        titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        meta.AddChild(titleLabel);
+        meta.AddChild(Ui.MakeLabel(song.Artist, Ui.Fs(13), Ui.Accent));
+
+        var chips = new HBoxContainer();
+        chips.AddThemeConstantOverride("separation", Ui.Px(6));
+        if (song.Charts.Count > 0)
+            chips.AddChild(Ui.MakeChip(song.Charts[0].DiffTag, Ui.Accent, 10));
+        chips.AddChild(Ui.MakeChip(Ui.T("menu.chartCount", song.Charts.Count), Ui.TextDim, 10));
+        meta.AddChild(chips);
+
+        box.AddChild(Ui.MakeDivider());
+        var bottom = new HBoxContainer();
+        bottom.AddThemeConstantOverride("separation", Ui.Px(9));
+        bottom.AddChild(new AudioPulseBars
+        {
+            Active = playing,
+            Tint = Ui.Accent,
+            CustomMinimumSize = new Vector2(Ui.Px(58), Ui.Px(20)),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        });
+        var hint = Ui.MakeMonoLabel(playing ? Ui.T("menu.playingHint") : Ui.T("menu.playbackHint"), Ui.Fs(9), Ui.TextDim);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        bottom.AddChild(hint);
+        var open = Ui.MakeGhostButton(Ui.T("menu.openSelect"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(11));
+        bottom.AddChild(open);
+        box.AddChild(bottom);
+
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeMonoLabel(Ui.T("menu.upNext"), Ui.Fs(9), Ui.TextDim));
+        foreach (var row in UpNext(song, _compact ? 2 : 4))
+            box.AddChild(row);
+        return card;
+    }
+
+    private static IEnumerable<Control> UpNext(SongSet current, int count)
+    {
+        var songs = ChartLibrary.Scan()
+            .Where(s => !string.Equals(s.FolderPath, current.FolderPath, StringComparison.OrdinalIgnoreCase))
+            .Take(count)
+            .ToList();
+        if (songs.Count == 0)
+        {
+            yield return Ui.MakeMonoLabel(Ui.T("menu.queueEmpty"), Ui.Fs(9), Ui.TextDim);
+            yield break;
+        }
+
+        int i = 1;
+        foreach (var song in songs)
+        {
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(26)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(8));
+            var index = Ui.MakeMonoLabel((++i).ToString("00"), Ui.Fs(9), Ui.Accent);
+            index.CustomMinimumSize = new Vector2(Ui.Px(18), 0);
+            row.AddChild(index);
+            var title = Ui.MakeLabel(song.DisplayName, Ui.Fs(11), Ui.Text);
+            title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            title.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(title);
+            var charts = Ui.MakeMonoLabel(Ui.T("menu.chartCount", song.Charts.Count), Ui.Fs(8), Ui.TextDim);
+            charts.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(charts);
+            yield return row;
+        }
+    }
+
+    private Control BuildTipStrip()
+    {
+        var panel = Ui.MakePanel(new Color("0d0b08"), 10);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+        panel.AddChild(row);
+        row.AddChild(Ui.MakeMonoLabel("TIP", Ui.Fs(9), Ui.Accent));
+        var text = Ui.MakeMonoLabel(Ui.T("menu.dropTip"), Ui.Fs(9), Ui.TextDim);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(text);
+        row.AddChild(Ui.MakeMonoLabel("F1 / HELP", Ui.Fs(9), Ui.TextDim));
+        return panel;
+    }
+
+    private Control BuildQuickSettings()
+    {
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("332c23"), 18, 0);
+        card.CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 150 : 178));
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
+        card.AddChild(box);
+
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(6));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("menu.quickSettings"), 15));
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(11)));
+        box.AddChild(head);
+
+        box.AddChild(VolumeRow(Ui.T("menu.masterVolume"), Settings.VolumeMaster,
+            value => Settings.SetVolumeMaster((float)value)));
+        box.AddChild(VolumeRow(Ui.T("menu.musicVolume"), Settings.VolumeMusic,
+            value => Settings.SetVolumeMusic((float)value)));
+        return card;
+    }
+
+    private static Control VolumeRow(string label, double value, Action<double> changed)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(32)) };
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+
+        var name = Ui.MakeMonoLabel(label, Ui.Fs(10), Ui.TextDim);
+        name.CustomMinimumSize = new Vector2(Ui.Px(58), 0);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(name);
+
+        var slider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 1,
+            Step = 0.01,
+            NudgeStep = 0.05,
+            CustomMinimumSize = new Vector2(0, Ui.Px(22)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        slider.SetValueSilent(value);
+        row.AddChild(slider);
+
+        var number = Ui.MakeMonoLabel($"{value * 100:000}", Ui.Fs(11), Ui.Accent);
+        number.CustomMinimumSize = new Vector2(Ui.Px(36), 0);
+        number.HorizontalAlignment = HorizontalAlignment.Right;
+        number.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(number);
+
+        slider.ValueChanged += v =>
+        {
+            number.Text = $"{v * 100:000}";
+            changed(v);
+        };
+        return row;
+    }
+
+    private Control BuildShortcutCard()
+    {
+        var card = Ui.MakePanel(new Color("0d0b08"), 12);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+        card.AddChild(row);
+
+        row.AddChild(Ui.MakeMonoLabel("F1", Ui.Fs(10), Ui.Accent));
+        var hint = Ui.MakeMonoLabel(Ui.T("menu.shortcutHint"), Ui.Fs(9), Ui.TextDim);
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(hint);
+
+        var quit = Ui.MakeGhostButton(Ui.T("menu.quit"), () => GetTree().Quit(), Ui.Fs(11));
+        row.AddChild(quit);
+        return card;
+    }
+
+    private Control BuildFooter()
+    {
+        var footer = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 17 : 20)) };
+        footer.AddThemeConstantOverride("separation", Ui.Px(8));
+        footer.AddChild(Ui.MakeMonoLabel("HELLOVSRG / CODE-DRAWN VSRG / GODOT 4 + C#", Ui.Fs(9), Ui.TextDim));
+        footer.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        footer.AddChild(Ui.MakeMonoLabel(Ui.T("menu.escHint"), Ui.Fs(9), Ui.TextDim));
+        return footer;
+    }
+
+    // ---------------------------------------------------------------------
+    // 行为
+    // ---------------------------------------------------------------------
+
     private static SongSet? LatestSong()
     {
         var songs = ChartLibrary.Scan();
@@ -219,83 +491,32 @@ public sealed partial class MainMenuScreen : Screen
 
         SongSet? best = null;
         DateTime bestTime = DateTime.MinValue;
-
-        // 音乐管理器记得的上次播放
-        var lastFolder = Settings.LastSongFolder;
-        foreach (var s in songs)
+        foreach (var song in songs)
         {
-            if (s.LastPlayedUtc > bestTime)
+            if (song.LastPlayedUtc > bestTime)
             {
-                bestTime = s.LastPlayedUtc;
-                best = s;
+                bestTime = song.LastPlayedUtc;
+                best = song;
             }
         }
         if (best != null) return best;
 
+        string lastFolder = Settings.LastSongFolder;
         if (lastFolder.Length > 0)
         {
-            foreach (var s in songs)
-                if (string.Equals(s.FolderPath, lastFolder, StringComparison.OrdinalIgnoreCase))
-                    return s;
+            foreach (var song in songs)
+                if (string.Equals(song.FolderPath, lastFolder, StringComparison.OrdinalIgnoreCase))
+                    return song;
         }
-        return songs.Count > 0 ? songs[0] : null;
+        return songs[0];
     }
 
-    private void DrawBackdrop()
+    private void ToggleFullscreen()
     {
-        var size = _backdrop.Size;
-        if (size.X < 2 || size.Y < 2) return;
-
-        // 竖向渐变：顶部偏蓝、底部更深（用若干条渐变色带拼，避免 shader）
-        const int bands = 24;
-        var top = new Color("0d1320");
-        var bottom = Ui.Bg;
-        float h = size.Y / bands;
-        for (int i = 0; i < bands; i++)
-        {
-            float t = i / (float)(bands - 1);
-            _backdrop.DrawRect(new Rect2(0, i * h, size.X, h + 1), top.Lerp(bottom, t));
-        }
-
-        // 飘动光斑
-        float phase = (float)Math.Sin(_t * 0.4);
-        var c1 = new Vector2(size.X * (0.22f + 0.03f * phase), size.Y * 0.30f);
-        var c2 = new Vector2(size.X * (0.80f - 0.03f * phase), size.Y * 0.70f);
-        DrawGlow(c1, 420, Ui.Accent, 0.075f);
-        DrawGlow(c2, 520, Ui.Pink, 0.05f);
+        Settings.SetFullscreen(!Settings.Fullscreen);
+        Game.Instance?.ShowMainMenu();
     }
 
-    private void DrawGlow(Vector2 center, float radius, Color color, float alpha)
-    {
-        const int rings = 10;
-        for (int i = rings; i >= 1; i--)
-        {
-            float r = radius * i / rings;
-            float a = alpha * (1f - i / (float)rings) * 0.35f;
-            _backdrop.DrawCircle(center, r, color with { A = a });
-        }
-    }
-
-    public override void _Process(double delta)
-    {
-        _t += delta;
-        _backdrop?.QueueRedraw();
-    }
-
-    private static string StatusText()
-    {
-        var songs = ChartLibrary.Scan();
-        int charts = 0;
-        foreach (var s in songs) charts += s.Charts.Count;
-        return songs.Count == 0
-            ? Ui.T("menu.empty", ChartLibrary.MapsetPath)
-            : Ui.T("menu.status", songs.Count, charts);
-    }
-
-    /// <summary>
-    /// Esc 直接退出游戏。是否启用由设置决定（默认开启），
-    /// 关掉后主菜单对 Esc 不做任何响应。
-    /// </summary>
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (!Settings.EscQuitsOnMainMenu) return;
@@ -306,15 +527,5 @@ public sealed partial class MainMenuScreen : Screen
             GetTree().Quit();
             AcceptEvent();
         }
-    }
-}
-
-/// <summary>链式配置的小工具（CenterContainer 里塞一个子节点并返回自身）。</summary>
-internal static class ControlChainExtensions
-{
-    public static T Also<T>(this T control, Action<T> configure) where T : Control
-    {
-        configure(control);
-        return control;
     }
 }

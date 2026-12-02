@@ -186,7 +186,7 @@ public sealed partial class NotificationCenter : Control
 
     private static Color AccentOf(string kind) => kind switch
     {
-        "success" => new Color("5ce68a"),
+        "success" => Ui.Success,
         "error" => Ui.Danger,
         _ => Ui.Accent,
     };
@@ -331,12 +331,12 @@ public sealed partial class NotificationCenter : Control
         if (entry.ToastCancel != null && GodotObject.IsInstanceValid(entry.ToastCancel))
             entry.ToastCancel.Visible = false;
         entry.Panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color(0.05f, 0.07f, 0.1f, 0.96f), AccentOf(kind), 2, 10, 20, 14));
+            Ui.Style(0, new Color("0d0b08"), AccentOf(kind), 1, 0, 18, 12));
 
         if (entry.ToastPanel != null && GodotObject.IsInstanceValid(entry.ToastPanel))
         {
             entry.ToastPanel.AddThemeStyleboxOverride("panel",
-                Ui.Style(0, new Color(0.05f, 0.07f, 0.1f, 0.96f), AccentOf(kind), 2, 10, 20, 14));
+                Ui.Style(0, new Color("0d0b08"), AccentOf(kind), 1, 0, 18, 12));
             if (entry.ToastLabel != null) entry.ToastLabel.Text = message;
             if (entry.ToastPercent != null) entry.ToastPercent.Visible = false;
             if (entry.ToastDetail != null) entry.ToastDetail.Visible = false;
@@ -357,7 +357,7 @@ public sealed partial class NotificationCenter : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color(0.05f, 0.07f, 0.1f, 0.96f), accent, 2, 10, 20, 14));
+            Ui.Style(0, new Color("0d0b08"), accent, 1, 0, 18, 12));
 
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 6);
@@ -453,7 +453,7 @@ public sealed partial class NotificationCenter : Control
             MouseFilter = MouseFilterEnum.Stop,
         };
         panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color(0.05f, 0.07f, 0.1f, 0.96f), accent, 2, 10, 20, 14));
+            Ui.Style(0, new Color("0d0b08"), accent, 1, 0, 18, 12));
 
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 4);

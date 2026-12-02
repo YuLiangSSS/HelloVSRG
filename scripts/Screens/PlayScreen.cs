@@ -15,6 +15,8 @@ namespace HelloVSRG.Screens;
 /// </summary>
 public sealed partial class PlayScreen : Screen
 {
+    protected override bool UseAmbientBackdrop => false;
+
     private const double JudgeLineRatio = 0.84;
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
@@ -328,7 +330,7 @@ public sealed partial class PlayScreen : Screen
     private bool _cfxRainbow;
     private bool _cfxScreen;              // true = 整屏；false = 只 note / 长条
     private Color _cfxColorA = new("ff5fa2");
-    private Color _cfxColorB = new("4fd6ff");
+    private Color _cfxColorB = new("ff9f1c");
     private double _cfxFade = 0.9;
     private double _cfxHold = 1.1;
     private double _cfxSpeed = 0.25;
@@ -417,9 +419,6 @@ public sealed partial class PlayScreen : Screen
 
         /// <summary>头命中时的预判档位，尾巴结算后用合成结果替换。</summary>
         public int PendingJudge;
-
-        /// <summary>预判是否已计入统计（替换时用它回退）。</summary>
-        public bool PendingCounted;
 
         /// <summary>V2：尾巴是否已判定。</summary>
         public bool ReleaseJudged;
@@ -852,7 +851,7 @@ public sealed partial class PlayScreen : Screen
             _cfxScreen = _mods.GetText("colorfx", "scope", "notes")
                 .Equals("screen", StringComparison.OrdinalIgnoreCase);
             _cfxColorA = ParseModColor(_mods.GetText("colorfx", "colorA", "#ff5fa2"));
-            _cfxColorB = ParseModColor(_mods.GetText("colorfx", "colorB", "#4fd6ff"));
+            _cfxColorB = ParseModColor(_mods.GetText("colorfx", "colorB", "#ff9f1c"));
             _cfxFade = Math.Max(0, _mods.GetFloat("colorfx", "fade", 0.9));
             _cfxHold = Math.Max(0, _mods.GetFloat("colorfx", "hold", 1.1));
             _cfxSpeed = _mods.GetFloat("colorfx", "speed", 0.25);
@@ -1087,9 +1086,12 @@ public sealed partial class PlayScreen : Screen
         topLeft.Position = new Vector2(40, 24);
         hud.AddChild(topLeft);
 
-        var title = Ui.MakeLabel($"{_chart.DisplayLine}   {_chart.DiffTag}", 16, TextDim);
+        var live = Ui.MakeKicker(_autoplay != null ? "AUTOPLAY / LIVE" : "PLAY / LIVE", Ui.Accent);
+        topLeft.AddChild(live);
+        var title = Ui.MakeDisplayLabel(_chart.DisplayLine, Ui.Fs(17), Ui.Text);
         title.AutowrapMode = TextServer.AutowrapMode.Off;
         topLeft.AddChild(title);
+        topLeft.AddChild(Ui.MakeMonoLabel(_chart.DiffTag, Ui.Fs(10), TextDim));
 
         // Mod / 练习 / SV 标签：让玩家随时确认当前处于什么模式
         var tags = new List<string>(3);
@@ -1117,11 +1119,14 @@ public sealed partial class PlayScreen : Screen
         topRight.CustomMinimumSize = new Vector2(320, 0);
         hud.AddChild(topRight);
 
-        _accuracyLabel = Ui.MakeLabel("100.00%", 30, Accent);
+        var accCap = Ui.MakeMonoLabel("ACCURACY", Ui.Fs(9), TextDim);
+        accCap.HorizontalAlignment = HorizontalAlignment.Right;
+        topRight.AddChild(accCap);
+        _accuracyLabel = Ui.MakeMonoLabel("100.00%", Ui.Fs(30), Accent);
         _accuracyLabel.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(_accuracyLabel);
 
-        var od = Ui.MakeLabel(Ui.T("play.od", $"{_chart.OverallDifficulty:0.#}", _keyCount), 16, TextDim);
+        var od = Ui.MakeMonoLabel(Ui.T("play.od", $"{_chart.OverallDifficulty:0.#}", _keyCount), Ui.Fs(11), TextDim);
         od.HorizontalAlignment = HorizontalAlignment.Right;
         topRight.AddChild(od);
 
