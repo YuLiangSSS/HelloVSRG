@@ -21,9 +21,8 @@ public sealed class NotificationRecord
 /// 全局通知中心。
 ///
 /// 过去通知卡片一直挂在窗口右上角，会遮挡界面、也不方便回看。现在：
-/// - 平时只显示一个小「通知」按钮，带未读数角标；
-/// - 点击按钮或按全局快捷键（默认 F2）才弹出通知卡片覆盖层；
-/// - 所有通知保留在历史里，选歌界面另有「消息记录」小标签可悬停查看。
+/// - 每个页面导航栏里有带未读角标的小铃铛，全局快捷键（默认 F2）同样可开；
+/// - 新通知以右上角 toast 即时提醒，全部保留在历史覆盖层里随时回看。
 /// </summary>
 public sealed partial class NotificationCenter : Control
 {
@@ -40,13 +39,15 @@ public sealed partial class NotificationCenter : Control
     private int _mainThread;
 
     private VBoxContainer _box = null!;
-    private Button _button = null!;
     private Control _overlay = null!;
     private Control _toastLayer = null!;
     private Vector2 _lastViewportSize;
 
-    /// <summary>通知历史变化（新增 / 完成）时触发，选歌消息记录用它刷新。</summary>
+    /// <summary>通知历史变化（新增 / 完成）时触发。</summary>
     public event Action? Changed;
+
+    /// <summary>未读数变化（新通知 +1，打开面板清零）时触发，导航栏铃铛用它刷新角标。</summary>
+    public event Action? UnreadChanged;
 
     private sealed class Entry
     {
@@ -102,32 +103,7 @@ public sealed partial class NotificationCenter : Control
 
     private void Build()
     {
-        // 常驻右上角的小按钮（不显示通知卡片本体）
-        var buttonMargin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
-        buttonMargin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        buttonMargin.AddThemeConstantOverride("margin_top", 18);
-        buttonMargin.AddThemeConstantOverride("margin_right", 20);
-        AddChild(buttonMargin);
-
-        var buttonRow = new HBoxContainer
-        {
-            MouseFilter = MouseFilterEnum.Ignore,
-            Alignment = BoxContainer.AlignmentMode.End,
-        };
-        buttonMargin.AddChild(buttonRow);
-
-        _button = new Button
-        {
-            Text = Ui.T("notify.button"),
-            CustomMinimumSize = new Vector2(92, 34),
-            SizeFlagsVertical = SizeFlags.ShrinkBegin,
-            MouseFilter = MouseFilterEnum.Stop,
-        };
-        _button.AddThemeFontSizeOverride("font_size", 14);
-        _button.Pressed += Toggle;
-        buttonRow.AddChild(_button);
-
-        // 右上角临时通知堆叠（位于按钮下方；自动淡出，鼠标悬停暂停）
+        // 右上角临时通知堆叠（自动淡出，鼠标悬停暂停）
         _toastLayer = new Control { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(_toastLayer);
         AddChild(_toastLayer);
@@ -202,7 +178,7 @@ public sealed partial class NotificationCenter : Control
         return list;
     }
 
-    /// <summary>按 id 删除一条历史通知（选歌页「消息」抽屉的 X 也会调用）。</summary>
+    /// <summary>按 id 删除一条历史通知（历史覆盖层条目上的 X 调用）。</summary>
     public void Dismiss(int id)
     {
         Entry? found = null;
@@ -226,7 +202,7 @@ public sealed partial class NotificationCenter : Control
         _open = true;
         _unread = 0;
         _overlay.Visible = true;
-        UpdateButtonText();
+        UnreadChanged?.Invoke();
         _overlay.Modulate = new Color(1, 1, 1, 0);
         var tween = CreateTween();
         tween.TweenProperty(_overlay, "modulate:a", 1.0f, 0.12f);
@@ -247,7 +223,7 @@ public sealed partial class NotificationCenter : Control
         TrimToasts();
         LayoutToastStack(true);
         if (!_open) _unread++;
-        UpdateButtonText();
+        UnreadChanged?.Invoke();
         TrimOverflow();
         Changed?.Invoke();
     }
@@ -265,7 +241,7 @@ public sealed partial class NotificationCenter : Control
         LayoutToastStack(true);
         _progress[id] = entry;
         if (!_open) _unread++;
-        UpdateButtonText();
+        UnreadChanged?.Invoke();
         TrimOverflow();
         Changed?.Invoke();
         return id;
@@ -344,7 +320,7 @@ public sealed partial class NotificationCenter : Control
         }
 
         if (!_open) _unread++;
-        UpdateButtonText();
+        UnreadChanged?.Invoke();
         Changed?.Invoke();
     }
 
@@ -583,7 +559,7 @@ public sealed partial class NotificationCenter : Control
         }
 
         _unread = Math.Min(_unread, _entries.Count);
-        UpdateButtonText();
+        UnreadChanged?.Invoke();
         Changed?.Invoke();
     }
 
@@ -649,13 +625,6 @@ public sealed partial class NotificationCenter : Control
         entry.ToastPanel = null;
         entry.ToastRemoving = false;
         LayoutToastStack(true);
-    }
-
-    private void UpdateButtonText()
-    {
-        string text = Ui.T("notify.button");
-        if (_unread > 0) text += $" {_unread}";
-        _button.Text = text;
     }
 
     private void TrimOverflow()

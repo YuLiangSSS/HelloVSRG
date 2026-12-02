@@ -184,19 +184,11 @@ public sealed partial class SongSelectScreen : Screen
 
     // ---------- 右侧「历史成绩」滑出抽屉 ----------
     private Control? _historyRoot;
-    private PanelContainer? _historyTab;
     private PanelContainer? _historyPanel;
     private VBoxContainer? _historyRows;
     private Label? _historyTitle;
     private float _historyOpenT; // 0 = 收起，1 = 展开
-
-    // 右侧「消息记录」抽屉：在历史成绩标签下方
-    private Control? _messageRoot;
-    private PanelContainer? _messageTab;
-    private PanelContainer? _messagePanel;
-    private VBoxContainer? _messageRows;
-    private float _messageOpenT;
-    private int _messageHistoryVersion = -1;
+    private bool _historyOpenTarget;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -247,12 +239,8 @@ public sealed partial class SongSelectScreen : Screen
         _lastDiffRevision = ChartDifficulty.Revision;
         _lastDataRevision = ChartDifficulty.DataRevision;
 
-        // 右侧「历史成绩」滑出抽屉（悬停卡片边缘滑出）
+        // 右侧「历史成绩」滑出抽屉（难度区的「历史」按钮开合）
         BuildHistoryDrawer();
-        BuildMessageDrawer();
-
-        if (Game.Instance?.Notifications is { } notifications)
-            notifications.Changed += OnNotificationsChanged;
     }
 
     private void OnCollectionsChanged()
@@ -268,12 +256,6 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (!IsInstanceValid(this)) return;
         LoadLibraryAsync();
-    }
-
-    private void OnNotificationsChanged()
-    {
-        if (!IsInstanceValid(this)) return;
-        if (_messagePanel != null && _messageOpenT > 0.01f) RebuildMessageRows();
     }
 
     /// <summary>重建「全部 / 收藏 / 各歌单」下拉。</summary>
@@ -564,6 +546,11 @@ public sealed partial class SongSelectScreen : Screen
         chartHead.AddThemeConstantOverride("separation", Ui.Px(8));
         chartHead.AddChild(Ui.MakeSectionTitle(Ui.T("select.difficulties"), 15));
         chartHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var historyBtn = Ui.MakeGhostButton(Ui.T("scores.tab"), ToggleHistoryDrawer, Ui.Fs(11));
+        historyBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        historyBtn.TooltipText = Ui.T("scores.openResult");
+        chartHead.AddChild(historyBtn);
 
         var chartSortOption = Ui.MakeOption(12);
         chartSortOption.CustomMinimumSize = new Vector2(Ui.Px(176), Ui.Px(30));
@@ -2844,19 +2831,6 @@ public sealed partial class SongSelectScreen : Screen
         Ui.Fill(_historyRoot);
         AddChild(_historyRoot);
 
-        // 小标签：贴在卡片左边缘靠上，是卡片本体的一部分（先加，后加的面板盖住它的右接缝）
-        _historyTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Accent with { A = 0.75f }, 2, 10, 8, 8);
-        tabStyle.CornerRadiusTopRight = 0;
-        tabStyle.CornerRadiusBottomRight = 0;
-        tabStyle.BorderWidthRight = 0;
-        _historyTab.AddThemeStyleboxOverride("panel", tabStyle);
-        var tabLabel = Ui.MakeLabel(Ui.T("scores.tab"), 15, Ui.Accent);
-        tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        tabLabel.VerticalAlignment = VerticalAlignment.Center;
-        _historyTab.AddChild(tabLabel);
-        _historyRoot.AddChild(_historyTab);
-
         // 滑出卡片本体（后加，绘制在标签之上，盖住标签右接缝）
         _historyPanel = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 12, 12);
         _historyPanel.MouseFilter = MouseFilterEnum.Stop;
@@ -2867,8 +2841,16 @@ public sealed partial class SongSelectScreen : Screen
         box.AddThemeConstantOverride("separation", 8);
         _historyPanel.AddChild(box);
 
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", Ui.Px(8));
+        box.AddChild(head);
         _historyTitle = Ui.MakeLabel(Ui.T("scores.title"), 17, Ui.Accent);
-        box.AddChild(_historyTitle);
+        _historyTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _historyTitle.VerticalAlignment = VerticalAlignment.Center;
+        head.AddChild(_historyTitle);
+        var drawerClose = Ui.MakeGhostButton("×", ToggleHistoryDrawer, 14);
+        drawerClose.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(30));
+        head.AddChild(drawerClose);
 
         var scroll = new ScrollContainer
         {
@@ -2883,214 +2865,48 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>在历史成绩标签下方建「消息记录」标签；鼠标悬停弹出通知卡片列表。</summary>
-    private void BuildMessageDrawer()
-    {
-        _messageRoot = new Control { MouseFilter = MouseFilterEnum.Ignore };
-        Ui.Fill(_messageRoot);
-        AddChild(_messageRoot);
-
-        _messageTab = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var tabStyle = Ui.Style(0, Ui.Panel, Ui.Pink with { A = 0.75f }, 2, 10, 8, 8);
-        tabStyle.CornerRadiusTopRight = 0;
-        tabStyle.CornerRadiusBottomRight = 0;
-        tabStyle.BorderWidthRight = 0;
-        _messageTab.AddThemeStyleboxOverride("panel", tabStyle);
-        var tabLabel = Ui.MakeLabel(Ui.T("notify.tab"), 15, Ui.Pink);
-        tabLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        tabLabel.VerticalAlignment = VerticalAlignment.Center;
-        _messageTab.AddChild(tabLabel);
-        _messageRoot.AddChild(_messageTab);
-
-        _messagePanel = Ui.MakeCard(Ui.Panel, Ui.Pink with { A = 0.35f }, 12, 12);
-        _messagePanel.MouseFilter = MouseFilterEnum.Stop;
-        _messagePanel.Visible = false;
-        _messageRoot.AddChild(_messagePanel);
-
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 8);
-        _messagePanel.AddChild(box);
-
-        box.AddChild(Ui.MakeLabel(Ui.T("notify.historyTitle"), 17, Ui.Pink));
-
-        var scroll = new ScrollContainer
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        box.AddChild(scroll);
-
-        _messageRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _messageRows.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_messageRows);
-    }
-
-    /// <summary>按窗口尺寸摆放「小标签 + 滑出卡片」：标签卡在卡片左上角、是卡片的一部分。</summary>
+    /// <summary>按窗口尺寸摆放滑出卡片：收起时几乎全在屏幕外，展开时整张滑进来。</summary>
     private void LayoutHistoryDrawer()
     {
-        if (_historyRoot == null || _historyPanel == null || _historyTab == null) return;
+        if (_historyRoot == null || _historyPanel == null) return;
 
         var size = Size;
         if (size.X < 80) size = GetViewportRect().Size;
 
-        const float tabW = 56f, tabH = 92f, margin = 14f;
+        const float margin = 14f;
         float panelW = Mathf.Min(440f, size.X * 0.34f);
         float panelH = size.Y - 2 * margin;
 
         _historyPanel.Size = new Vector2(panelW, panelH);
 
-        // 收起时面板几乎完全在屏幕外（只留 2px 接缝给标签），展开时整张卡片滑进来
         float openX = size.X - panelW;
         float closedX = size.X - 2f;
         float t = _historyOpenT * _historyOpenT * (3f - 2f * _historyOpenT); // smoothstep
         float px = Mathf.Lerp(closedX, openX, t);
         _historyPanel.Position = new Vector2(px, margin);
         _historyPanel.Visible = _historyOpenT > 0.005f;
-
-        // 标签贴在卡片左边缘靠上，右缘压进卡片 2px，看起来和卡片是一体的
-        _historyTab.Size = new Vector2(tabW, tabH);
-        float tabY = Mathf.Max(margin + 8f, size.Y * 0.09f);
-        _historyTab.Position = new Vector2(px - tabW + 2f, tabY);
     }
 
-    /// <summary>每帧：检测鼠标是否在「边缘标签 / 滑出面板」上，驱动展开/收起动画。</summary>
+    /// <summary>每帧：向「历史」按钮设定的开合目标平滑过渡。</summary>
     private void UpdateHistoryDrawer(double delta)
     {
-        if (_historyRoot == null || _historyTab == null || _historyPanel == null) return;
+        if (_historyRoot == null || _historyPanel == null) return;
 
-        var mp = _historyRoot.GetLocalMousePosition();
-        var tabRect = new Rect2(_historyTab.Position, _historyTab.Size).Grow(6);
-        var panelRect = new Rect2(_historyPanel.Position, _historyPanel.Size).Grow(6);
-        bool hover = tabRect.HasPoint(mp) || (_historyOpenT > 0.01f && panelRect.HasPoint(mp));
-        float target = hover ? 1f : 0f;
-
+        float target = _historyOpenTarget ? 1f : 0f;
         _historyOpenT += (target - _historyOpenT) * (1f - Mathf.Exp(-12f * (float)delta));
         if (Mathf.Abs(target - _historyOpenT) < 0.0015f) _historyOpenT = target;
 
         LayoutHistoryDrawer();
     }
 
-    private void LayoutMessageDrawer()
+    /// <summary>难度区的「历史」按钮 / 抽屉上的 ×：开合历史成绩抽屉。</summary>
+    private void ToggleHistoryDrawer()
     {
-        if (_messageRoot == null || _messagePanel == null || _messageTab == null) return;
-
-        var size = Size;
-        if (size.X < 80) size = GetViewportRect().Size;
-
-        const float tabW = 56f, tabH = 92f, margin = 14f;
-        float panelW = Mathf.Min(440f, size.X * 0.34f);
-        float panelH = size.Y - 2 * margin;
-        _messagePanel.Size = new Vector2(panelW, panelH);
-
-        float openX = size.X - panelW;
-        float closedX = size.X - 2f;
-        float t = _messageOpenT * _messageOpenT * (3f - 2f * _messageOpenT);
-        float px = Mathf.Lerp(closedX, openX, t);
-        _messagePanel.Position = new Vector2(px, margin);
-        _messagePanel.Visible = _messageOpenT > 0.005f;
-
-        _messageTab.Size = new Vector2(tabW, tabH);
-        float tabY = Mathf.Max(margin + 8f, size.Y * 0.09f) + tabH + 10f;
-        _messageTab.Position = new Vector2(px - tabW + 2f, tabY);
-    }
-
-    private void UpdateMessageDrawer(double delta)
-    {
-        if (_messageRoot == null || _messageTab == null || _messagePanel == null) return;
-
-        var mp = _messageRoot.GetLocalMousePosition();
-        var tabRect = new Rect2(_messageTab.Position, _messageTab.Size).Grow(6);
-        var panelRect = new Rect2(_messagePanel.Position, _messagePanel.Size).Grow(6);
-        bool hover = tabRect.HasPoint(mp) || (_messageOpenT > 0.01f && panelRect.HasPoint(mp));
-        float target = hover ? 1f : 0f;
-
-        if (target > 0.01f && _messageOpenT <= 0.01f) RebuildMessageRows();
-
-        _messageOpenT += (target - _messageOpenT) * (1f - Mathf.Exp(-12f * (float)delta));
-        if (Mathf.Abs(target - _messageOpenT) < 0.0015f) _messageOpenT = target;
-        LayoutMessageDrawer();
+        _historyOpenTarget = !_historyOpenTarget;
+        if (_historyOpenTarget) RebuildHistoryRows();
     }
 
     /// <summary>重建消息记录卡片（最新在上）。</summary>
-    private void RebuildMessageRows()
-    {
-        if (_messageRows == null) return;
-        foreach (var child in _messageRows.GetChildren())
-        {
-            _messageRows.RemoveChild(child);
-            child.QueueFree();
-        }
-
-        var records = Game.Instance?.Notifications?.GetHistorySnapshot();
-        if (records == null || records.Count == 0)
-        {
-            var empty = Ui.MakeLabel(Ui.T("notify.empty"), 13, TextDim);
-            empty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            _messageRows.AddChild(empty);
-            return;
-        }
-
-        // 最多展示最近 40 条，最新消息在最上方
-        int start = Math.Max(0, records.Count - 40);
-        for (int i = records.Count - 1; i >= start; i--)
-        {
-            var rec = records[i];
-            Color accent = rec.Kind switch
-            {
-                "success" => new Color("5ce68a"),
-                "error" => Ui.Danger,
-                _ => Ui.Accent,
-            };
-
-            var card = Ui.MakeCard(new Color(0, 0, 0, 0), accent with { A = 0.35f }, 8, 8);
-            var col = new VBoxContainer();
-            col.AddThemeConstantOverride("separation", 3);
-            card.AddChild(col);
-
-            var messageRow = new HBoxContainer();
-            messageRow.AddThemeConstantOverride("separation", 6);
-            col.AddChild(messageRow);
-
-            var message = Ui.MakeLabel(rec.Message, 13, Ui.Text);
-            message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            message.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            messageRow.AddChild(message);
-
-            var dismiss = new Button
-            {
-                Text = "×",
-                Flat = true,
-                CustomMinimumSize = new Vector2(24, 24),
-                SizeFlagsVertical = SizeFlags.ShrinkBegin,
-                TooltipText = Ui.T("notify.dismiss"),
-            };
-            dismiss.AddThemeFontSizeOverride("font_size", 16);
-            dismiss.AddThemeColorOverride("font_color", TextDim);
-            dismiss.AddThemeColorOverride("font_hover_color", Ui.Text);
-            int recordId = rec.Id;
-            dismiss.Pressed += () => Game.Instance?.Notifications?.Dismiss(recordId);
-            messageRow.AddChild(dismiss);
-
-            if (!string.IsNullOrWhiteSpace(rec.Detail))
-            {
-                var detail = Ui.MakeLabel(rec.Detail, 12, TextDim);
-                detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                col.AddChild(detail);
-            }
-
-            if (rec.Persistent && rec.Progress >= 0f)
-            {
-                var bar = new ProgressTrack { CustomMinimumSize = new Vector2(0, 5) };
-                bar.SetRatio(rec.Progress);
-                col.AddChild(bar);
-            }
-
-            var time = Ui.MakeLabel(rec.CreatedUtc.ToLocalTime().ToString("HH:mm:ss"), 11, TextDim);
-            col.AddChild(time);
-
-            _messageRows.AddChild(card);
-        }
-    }
-
     /// <summary>重建右侧历史成绩列表（当前难度的历史）。</summary>
     private void RebuildHistoryRows()
     {
@@ -3580,7 +3396,6 @@ public sealed partial class SongSelectScreen : Screen
     public override void _Process(double delta)
     {
         UpdateHistoryDrawer(delta);
-        UpdateMessageDrawer(delta);
 
         // lazer 导入/预热完成 → 重新读取合并后的曲库
         if (!_libraryLoading && LazerLibrary.Version != _lazerVersionSeen)
@@ -3706,8 +3521,6 @@ public sealed partial class SongSelectScreen : Screen
         ScoreStore.Changed -= OnScoresChanged;
         Collections.Changed -= OnCollectionsChanged;
         ChartLibrary.Imported -= OnLibraryImported;
-        if (Game.Instance?.Notifications is { } notifications)
-            notifications.Changed -= OnNotificationsChanged;
         // 难度预计算是全局后台任务：离开选歌仍继续，进入游玩时由 Game 切到低优先级。
         _filter?.Dispose();
         base._ExitTree();

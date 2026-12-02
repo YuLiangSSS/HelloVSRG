@@ -18,6 +18,8 @@ public sealed partial class MainMenuScreen : Screen
     private readonly Color _hair = new(1f, 0.95f, 0.86f, 0.09f);
     private bool _compact;
     private QuitConfirmOverlay? _quitOverlay;
+    private TransportButton? _npPlay;
+    private AudioPulseBars? _npPulse;
 
     protected override void Build()
     {
@@ -105,6 +107,20 @@ public sealed partial class MainMenuScreen : Screen
         bar.AddChild(Ui.MakeGhostButton(Settings.Fullscreen ? Ui.T("common.windowed") : Ui.T("common.fullscreen"),
             ToggleFullscreen, Ui.Fs(11)));
         bar.AddChild(Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(11)));
+
+        var bell = new NavBellButton();
+        bell.TooltipText = Ui.T("notify.button");
+        var notifications = Game.Instance?.Notifications;
+        if (notifications != null)
+        {
+            bell.Unread = notifications.UnreadCount;
+            bell.Pressed += () => notifications.Toggle();
+            notifications.UnreadChanged += () =>
+            {
+                if (GodotObject.IsInstanceValid(bell)) bell.Unread = notifications.UnreadCount;
+            };
+        }
+        bar.AddChild(bell);
         return bar;
     }
 
@@ -291,7 +307,7 @@ public sealed partial class MainMenuScreen : Screen
         var cover = new CoverArt
         {
             Artwork = ChartLibrary.LoadTexture(song.BackgroundPath),
-            CustomMinimumSize = new Vector2(0, Ui.Px(190)),
+            CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 150 : 190)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             Tint = Ui.Pink,
             ShowLabel = false,
@@ -316,13 +332,15 @@ public sealed partial class MainMenuScreen : Screen
         box.AddChild(Ui.MakeDivider());
         var bottom = new HBoxContainer();
         bottom.AddThemeConstantOverride("separation", Ui.Px(9));
-        bottom.AddChild(new AudioPulseBars
+        var pulse = new AudioPulseBars
         {
             Active = playing,
             Tint = Ui.Accent,
             CustomMinimumSize = new Vector2(Ui.Px(58), Ui.Px(20)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        });
+        };
+        _npPulse = pulse;
+        bottom.AddChild(pulse);
         var hint = Ui.MakeMonoLabel(playing ? Ui.T("menu.playingHint") : Ui.T("menu.playbackHint"), Ui.Fs(9), Ui.TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
         hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -335,6 +353,36 @@ public sealed partial class MainMenuScreen : Screen
         box.AddChild(Ui.MakeMonoLabel(Ui.T("menu.upNext"), Ui.Fs(9), Ui.TextDim));
         foreach (var row in UpNext(song, _compact ? 2 : 4))
             box.AddChild(row);
+
+        // 播放控制：上一首 / 播放暂停 / 下一首，固定在卡片底部。
+        box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        box.AddChild(Ui.MakeDivider());
+        var transport = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(44)) };
+        transport.AddThemeConstantOverride("separation", Ui.Px(7));
+        box.AddChild(transport);
+
+        var prev = new TransportButton { Kind = TransportKind.Previous, Tint = Ui.TextDim };
+        prev.Pressed += () => Game.Instance?.Music?.PlayPrev(fromStart: true);
+        prev.TooltipText = Ui.T("listen.prev");
+        transport.AddChild(prev);
+
+        var play = new TransportButton { Kind = TransportKind.PlayPause, Tint = Ui.Accent };
+        play.Playing = Game.Instance?.Music?.IsPlaying == true;
+        play.Pressed += () => Game.Instance?.Music?.TogglePause();
+        play.TooltipText = Ui.T("listen.play");
+        _npPlay = play;
+        transport.AddChild(play);
+
+        var next = new TransportButton { Kind = TransportKind.Next, Tint = Ui.TextDim };
+        next.Pressed += () => Game.Instance?.Music?.PlayNext(fromStart: true);
+        next.TooltipText = Ui.T("listen.next");
+        transport.AddChild(next);
+
+        transport.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        var openSelect = Ui.MakeGhostButton(Ui.T("menu.openSelect"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(11));
+        openSelect.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        transport.AddChild(openSelect);
         return card;
     }
 
@@ -492,6 +540,18 @@ public sealed partial class MainMenuScreen : Screen
     {
         Settings.SetFullscreen(!Settings.Fullscreen);
         Game.Instance?.ShowMainMenu();
+    }
+
+    public override void _Process(double delta)
+    {
+        var music = Game.Instance?.Music;
+        if (music == null) return;
+        if (_npPlay != null && _npPlay.Playing != music.IsPlaying)
+        {
+            _npPlay.Playing = music.IsPlaying;
+            _npPlay.QueueRedraw();
+        }
+        if (_npPulse != null) _npPulse.Active = music.IsPlaying;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)

@@ -365,6 +365,20 @@ public static partial class Ui
         titleStack.AddChild(titleLabel);
         bar.AddChild(titleStack);
 
+        // 全局通知入口：带未读角标的小铃铛（替代旧的右上角常驻按钮）。
+        var notifications = Game.Instance?.Notifications;
+        if (notifications != null)
+        {
+            var bell = new NavBellButton { Unread = notifications.UnreadCount };
+            bell.TooltipText = T("notify.button");
+            bell.Pressed += () => notifications.Toggle();
+            notifications.UnreadChanged += () =>
+            {
+                if (GodotObject.IsInstanceValid(bell)) bell.Unread = notifications.UnreadCount;
+            };
+            bar.AddChild(bell);
+        }
+
         trailing = new HBoxContainer
         {
             SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd,
