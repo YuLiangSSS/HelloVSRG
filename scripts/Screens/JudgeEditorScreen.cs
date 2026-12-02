@@ -105,19 +105,8 @@ public sealed partial class JudgeEditorScreen : Screen
 
         left.AddChild(Ui.MakeLabel(Ui.T("judge.sets"), 16, TextDim));
 
-        _setList = new ItemList
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            AutoHeight = false,
-        };
-        _setList.ItemSelected += _ => OnSetSelected();
-        left.AddChild(ListFactory.Wrap(_setList, 12));
-
-        var leftButtons = new HBoxContainer();
-        leftButtons.AddThemeConstantOverride("separation", 8);
-        left.AddChild(leftButtons);
-
-        // 新建：先选类型（绝对 / BPM 关联）再创建，避免两种判定混用
+        // 新建：先选类型（绝对 / BPM 关联）再创建，避免两种判定混用。
+        // 放在列表上方，下拉框有足够空间向下展开，不会顶出屏幕。
         var newRow = new HBoxContainer();
         newRow.AddThemeConstantOverride("separation", 8);
         left.AddChild(newRow);
@@ -136,6 +125,20 @@ public sealed partial class JudgeEditorScreen : Screen
         }, 15);
         create.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         newRow.AddChild(create);
+
+        left.AddChild(Ui.Spacer(2));
+
+        _setList = new ItemList
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            AutoHeight = false,
+        };
+        _setList.ItemSelected += _ => OnSetSelected();
+        left.AddChild(ListFactory.Wrap(_setList, 12));
+
+        var leftButtons = new HBoxContainer();
+        leftButtons.AddThemeConstantOverride("separation", 8);
+        left.AddChild(leftButtons);
 
         var dup = Ui.MakeButton(Ui.T("judge.duplicate"), () =>
         {
