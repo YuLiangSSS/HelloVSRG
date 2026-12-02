@@ -93,7 +93,8 @@ public sealed partial class MainMenuScreen : Screen
         bar.AddChild(divider);
 
         int songs = ChartLibrary.Scan().Count;
-        var count = Ui.MakeChip(Ui.T("menu.libCount", songs), Ui.Accent, 11);
+        bool loading = Game.Instance?.LibraryWarmupPending == true;
+        var count = Ui.MakeChip(loading ? Ui.T("menu.libLoading") : Ui.T("menu.libCount", songs), Ui.Accent, 11);
         count.TooltipText = ChartLibrary.MapsetPath;
         bar.AddChild(count);
 
@@ -183,11 +184,12 @@ public sealed partial class MainMenuScreen : Screen
         var songs = ChartLibrary.Scan();
         int charts = 0;
         foreach (var song in songs) charts += song.Charts.Count;
+        bool loading = Game.Instance?.LibraryWarmupPending == true;
 
         var wrap = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 58 : 70)) };
         wrap.AddThemeConstantOverride("separation", Ui.Px(14));
-        wrap.AddChild(Readout(Ui.T("menu.statSongs"), songs.Count.ToString("000"), Ui.Accent));
-        wrap.AddChild(Readout(Ui.T("menu.statCharts"), charts.ToString("000"), Ui.Pink));
+        wrap.AddChild(Readout(Ui.T("menu.statSongs"), loading ? "..." : songs.Count.ToString("000"), Ui.Accent));
+        wrap.AddChild(Readout(Ui.T("menu.statCharts"), loading ? "..." : charts.ToString("000"), Ui.Pink));
         wrap.AddChild(Readout(Ui.T("menu.statPlays"), StatsStore.TotalPlays.ToString("000"), Ui.Success));
         return wrap;
     }
@@ -278,6 +280,7 @@ public sealed partial class MainMenuScreen : Screen
         var song = Game.Instance?.Music?.CurrentSong ?? LatestSong();
         if (song == null)
         {
+            bool loading = Game.Instance?.LibraryWarmupPending == true;
             var empty = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
             empty.AddThemeConstantOverride("separation", Ui.Px(8));
             empty.Alignment = BoxContainer.AlignmentMode.Center;
@@ -290,16 +293,23 @@ public sealed partial class MainMenuScreen : Screen
                 Label = "HELLO VSRG",
             };
             empty.AddChild(art);
-            var title = Ui.MakeDisplayLabel(Ui.T("menu.libraryEmptyTitle"), Ui.Fs(19), Colors.White);
+            var title = Ui.MakeDisplayLabel(
+                loading ? Ui.T("menu.libraryLoading") : Ui.T("menu.libraryEmptyTitle"),
+                Ui.Fs(19), Colors.White);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             empty.AddChild(title);
-            var desc = Ui.MakeLabel(Ui.T("menu.libraryEmptyDesc"), Ui.Fs(12), Ui.TextDim, true);
+            var desc = Ui.MakeLabel(
+                loading ? Ui.T("menu.libraryLoadingDesc") : Ui.T("menu.libraryEmptyDesc"),
+                Ui.Fs(12), Ui.TextDim, true);
             desc.HorizontalAlignment = HorizontalAlignment.Center;
             empty.AddChild(desc);
-            var import = Ui.MakePrimaryButton(Ui.T("menu.import"), () => Game.Instance?.ShowLibrary(), Ui.Fs(13), compact: true);
-            import.CustomMinimumSize = new Vector2(Ui.Px(174), Ui.Px(40));
-            import.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-            empty.AddChild(import);
+            if (!loading)
+            {
+                var import = Ui.MakePrimaryButton(Ui.T("menu.import"), () => Game.Instance?.ShowLibrary(), Ui.Fs(13), compact: true);
+                import.CustomMinimumSize = new Vector2(Ui.Px(174), Ui.Px(40));
+                import.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                empty.AddChild(import);
+            }
             box.AddChild(empty);
             return card;
         }

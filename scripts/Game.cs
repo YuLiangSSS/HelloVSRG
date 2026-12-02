@@ -27,8 +27,14 @@ public sealed partial class Game : Control
 
     private NotificationCenter _notifications = null!;
 
+    /// <summary>启动时 Lazer 曲库预热任务；启动音乐 / 难度续算都依赖它。</summary>
+    private Task _libraryWarmup = Task.CompletedTask;
+
     /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
     public MusicManager Music { get; private set; } = null!;
+
+    /// <summary>启动时是否仍在读取 Lazer 曲库（主菜单用它显示加载中，而不是空曲库）。</summary>
+    public bool LibraryWarmupPending => !_libraryWarmup.IsCompleted;
 
     /// <summary>全局通知中心（右上角通知按钮 / 历史）。</summary>
     public NotificationCenter Notifications => _notifications;
@@ -53,8 +59,9 @@ public sealed partial class Game : Control
         SongFolders.Load();
         // 全库难度/PP 预计算缓存放到游戏目录，启动时直接载入，选歌列表无需等待点击计算
         ChartDifficulty.LoadPersistentCache();
-        // 大曲库（尤其 1GB+ 的 lazer realm）在后台预热，主菜单/选歌页先保持可响应
-        _ = LazerLibrary.WarmupRegisteredAsync();
+        // 大曲库（尤其 1GB+ 的 lazer realm）在后台预热，主菜单/选歌页先保持可响应。
+        // 启动播放与后台难度任务都等这次预热，避免在空 Mapset 上误判“曲库为空”。
+        _libraryWarmup = LazerLibrary.WarmupRegisteredAsync();
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
@@ -107,8 +114,13 @@ public sealed partial class Game : Control
         CallDeferred(nameof(StartDifficultyResume));
     }
 
-    private void StartDifficultyResume()
-        => DifficultyPrefillService.ScheduleStartupResume();
+    private async void StartDifficultyResume()
+    {
+        try { await _libraryWarmup; }
+        catch (Exception e) { GD.PushWarning($"启动曲库预热失败: {e.Message}"); }
+        if (!IsInstanceValid(this)) return;
+        DifficultyPrefillService.ScheduleStartupResume();
+    }
 
     /// <summary>
     /// 启动后主动把游戏窗口拉到前台并同步真实的焦点状态。
@@ -129,10 +141,16 @@ public sealed partial class Game : Control
         Music.SetApplicationFocused(_applicationFocused);
     }
 
-    /// <summary>按设置决定启动时是否/如何播放音乐。</summary>
-    private void StartLaunchMusic()
+    /// <summary>按设置决定启动时是否/如何播放音乐；必须等 Lazer 预热完成再扫描。</summary>
+    private async void StartLaunchMusic()
     {
-        // 扫描一次曲库灌给音乐管理器（随机/顺序播放需要）
+        bool waitedForLibrary = !_libraryWarmup.IsCompleted;
+        try { await _libraryWarmup; }
+        catch (Exception e) { GD.PushWarning($"启动曲库预热失败: {e.Message}"); }
+        if (!IsInstanceValid(this) || Music == null) return;
+
+        // 预热前的 Scan 可能已经缓存了空 Mapset；这里失效后再读合并后的曲库。
+        ChartLibrary.InvalidateCache();
         var library = ChartLibrary.Scan();
         Music.SetLibrary(library);
 
@@ -146,6 +164,10 @@ public sealed partial class Game : Control
             if (!Music.ResumeLast() && library.Count > 0)
                 Music.PlayRandom();
         }
+
+        // 主菜单已在预热前构建，曲库稳定后重建一次，刷新 LIB/谱面数/Now Playing。
+        if (waitedForLibrary && _current is MainMenuScreen)
+            ShowMainMenu();
     }
 
     public override void _ExitTree()
