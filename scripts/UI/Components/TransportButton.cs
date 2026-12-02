@@ -22,6 +22,7 @@ public sealed partial class TransportButton : Button
     {
         Flat = true;
         CustomMinimumSize = new Vector2(Ui.Px(42), Ui.Px(38));
+        SizeFlagsVertical = SizeFlags.ShrinkCenter;
         MouseDefaultCursorShape = CursorShape.PointingHand;
         FocusMode = FocusModeEnum.All;
         foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" })

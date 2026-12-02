@@ -27,6 +27,7 @@ public sealed partial class NavBellButton : Button
     {
         Flat = true;
         CustomMinimumSize = new Vector2(Ui.Px(38), Ui.Px(38));
+        SizeFlagsVertical = SizeFlags.ShrinkCenter;
         MouseDefaultCursorShape = CursorShape.PointingHand;
         FocusMode = FocusModeEnum.All;
         foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" })

@@ -61,6 +61,7 @@ public static partial class Ui
         {
             Text = text,
             CustomMinimumSize = new Vector2(0, Px(44)),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         button.AddThemeFontSizeOverride("font_size", fontSize);
@@ -339,7 +340,7 @@ public static partial class Ui
     {
         var bar = new AppNavBar
         {
-            CustomMinimumSize = new Vector2(0, Px(70)),
+            CustomMinimumSize = new Vector2(0, Px(80)),
         };
         bar.AddThemeConstantOverride("separation", Px(12));
         bar.AddChild(HSpacer(Px(8)));
@@ -363,6 +364,12 @@ public static partial class Ui
         var titleLabel = MakeDisplayLabel(title, Fs(titleSize), Colors.White);
         titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         titleStack.AddChild(titleLabel);
+        // 底部小空垫：让标题块相对「屏顶 → 底线」这段距离略微偏上，别贴着底线。
+        titleStack.AddChild(new Control
+        {
+            CustomMinimumSize = new Vector2(0, Px(6)),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        });
         bar.AddChild(titleStack);
 
         // 全局通知入口：带未读角标的小铃铛（替代旧的右上角常驻按钮）。
