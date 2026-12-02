@@ -163,7 +163,7 @@ public static class Loc
         ["menu.volumeShort"] = ("VOL {0:000}", "VOL {0:000}"),
         ["menu.brandSub"] = ("RHYTHM / VERTICAL", "RHYTHM / VERTICAL"),
         ["menu.heroKicker"] = ("欢迎回到 HELLOVSRG", "WELCOME BACK TO HELLOVSRG"),
-        ["menu.heroTitle"] = ("叼毛，\n玩你的音游去。", "Dipshit,\ngo play your rhythm game."),
+        ["menu.heroTitle"] = ("叼毛，别看了，\n玩你的音游去。", "Stop staring,\ngo play your rhythm game."),
         ["menu.start"] = ("进入选歌  →", "SONG SELECT  →"),
         ["menu.explore"] = ("功能入口", "Explore"),
         ["menu.listenDesc"] = ("沉浸式播放器与可视化", "Player + visualizer"),
