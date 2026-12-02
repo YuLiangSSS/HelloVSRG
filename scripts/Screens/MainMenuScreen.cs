@@ -631,10 +631,12 @@ public sealed partial class QuitConfirmOverlay : Control
         box.AddChild(buttons);
 
         var stay = Ui.MakePrimaryButton(Ui.T("menu.quitStay"), () => StayRequested?.Invoke(), Ui.Fs(15));
+        stay.CustomMinimumSize = new Vector2(Ui.Px(170), Ui.Px(48));
         stay.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(stay);
 
         var quit = Ui.MakeDangerButton(Ui.T("menu.quit"), () => GetTree().Quit(), Ui.Fs(14));
+        quit.CustomMinimumSize = new Vector2(Ui.Px(170), Ui.Px(48));
         quit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         buttons.AddChild(quit);
 
