@@ -1132,20 +1132,29 @@ public sealed partial class SongSelectScreen : Screen
             name.CustomMinimumSize = new Vector2(maxNameWidth, 0);
             grid.AddChild(name);
 
-            var bar = new ColorRect
+            // GridContainer 会把同一列的控件拉成列宽，所以这里用一个固定宽度的槽，
+            // 槽内的色条再按判定窗口比例决定实际长度。
+            var barHost = new Control
             {
-                Color = set.ColorOf(i) with { A = 0.75f },
-                CustomMinimumSize = new Vector2(
-                    Mathf.Max(Ui.Px(18), Ui.Px(120) * (float)(w.Span / maxSpan)), Ui.Px(12)),
+                CustomMinimumSize = new Vector2(Ui.Px(120), Ui.Px(14)),
+                SizeFlagsHorizontal = SizeFlags.ShrinkBegin,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
                 MouseFilter = MouseFilterEnum.Ignore,
             };
-            grid.AddChild(bar);
+            float barWidth = Mathf.Max(Ui.Px(3), Ui.Px(120) * (float)(w.Span / maxSpan));
+            var bar = new ColorRect
+            {
+                Color = set.ColorOf(i) with { A = 0.75f },
+                Position = new Vector2(0, Ui.Px(1)),
+                Size = new Vector2(barWidth, Ui.Px(12)),
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            barHost.AddChild(bar);
+            grid.AddChild(barHost);
 
             var range = Ui.MakeMonoLabel(
-                $"{w.Early:0.#} / {w.Late:0.+#}", Ui.Fs(11), TextDim);
+                $"{w.Early:+0.#;-0.#;0} / {w.Late:+0.#;-0.#;0}", Ui.Fs(11), TextDim);
             range.VerticalAlignment = VerticalAlignment.Center;
-            range.CustomMinimumSize = new Vector2(Ui.Px(74), 0);
             grid.AddChild(range);
         }
 
