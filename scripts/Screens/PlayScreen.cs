@@ -22,6 +22,8 @@ public sealed partial class PlayScreen : Screen
     private ChartNote[] _notes = Array.Empty<ChartNote>();
     private int _keyCount = 4;
     private Key[] _keys = Array.Empty<Key>();
+    private Key[][] _laneKeys = Array.Empty<Key[]>();
+    private readonly HashSet<Key> _downKeys = new();
 
     private readonly List<RuntimeNote> _visual = new();
     private int _nextIndex;
@@ -417,6 +419,12 @@ public sealed partial class PlayScreen : Screen
         /// <summary>是否中途松手（头尾结合机制用）。</summary>
         public bool Dropped;
 
+        /// <summary>命中这个长条头的物理键；长条只能由该键保持。Key.None = 鼠标/回放。</summary>
+        public Key OwnerKey = Key.None;
+
+        /// <summary>头命中的歌曲时刻（秒），用于同时按键的左侧优先接管判断。</summary>
+        public double HeadHitTime;
+
         /// <summary>头命中时的预判档位，尾巴结算后用合成结果替换。</summary>
         public int PendingJudge;
 
@@ -459,7 +467,8 @@ public sealed partial class PlayScreen : Screen
             _keyCount = Mathf.Clamp(moddedKeys, 1, 18);
         }
 
-        // 轨道按键来自设置页，可按键数自行绑定
+        // 轨道按键来自设置页，可按键数自行绑定；每列支持多个键。
+        _laneKeys = KeyBindings.GetLaneSlots(_keyCount);
         _keys = KeyBindings.GetLanes(_keyCount);
 
         // 从设置里取手感参数，进游戏时即生效
@@ -1442,6 +1451,7 @@ public sealed partial class PlayScreen : Screen
         _visual.Clear();
         _nextIndex = 0;
         Array.Clear(_keyHeld, 0, _keyHeld.Length);
+        _downKeys.Clear();
         _replayCursor = 0;
         _verdicts.Clear();
 
@@ -2057,6 +2067,21 @@ public sealed partial class PlayScreen : Screen
     private bool IsColumnHeld(int column)
         => _keyHeld[column] || _mouseColumn == column;
 
+    /// <summary>长条是否仍被“命中它的那个键”按住。其它同列按键不影响该长条。</summary>
+    private bool IsNoteHeld(RuntimeNote note)
+    {
+        if (note.OwnerKey != Key.None) return _downKeys.Contains(note.OwnerKey);
+        return IsColumnHeld(note.Data.Column);
+    }
+
+    private bool IsAnyLaneKeyDown(int column)
+    {
+        var lane = column >= 0 && column < _laneKeys.Length ? _laneKeys[column] : Array.Empty<Key>();
+        foreach (var key in lane)
+            if (key != Key.None && _downKeys.Contains(key)) return true;
+        return false;
+    }
+
     // ---------- 长条判定（参考 YAVSRG 的 osu!mania LN 机制） ----------
 
     /// <summary>
@@ -2240,7 +2265,7 @@ public sealed partial class PlayScreen : Screen
                 continue;
             }
 
-            bool held = IsColumnHeld(note.Data.Column);
+            bool held = note.Data.IsHold ? IsNoteHeld(note) : IsColumnHeld(note.Data.Column);
             var js = ResolveForNote(note.Data.Time); // BPM 关联判定：按该音符红线 BPM 解析窗口
 
             // 已按住的长条
@@ -2381,7 +2406,7 @@ public sealed partial class PlayScreen : Screen
                 && !note.ReleaseJudged && _songTime >= note.Data.EndTime)
             {
                 double releaseDelta = _songTime - note.Data.EndTime;
-                bool stillHeld = IsColumnHeld(note.Data.Column);
+                bool stillHeld = IsNoteHeld(note);
 
                 if (!stillHeld)
                 {
@@ -2501,7 +2526,44 @@ public sealed partial class PlayScreen : Screen
         }
     }
 
-    private void TryHitColumn(int column)
+    /// <summary>同一列多个键时，取配置里最靠左且当前按住的键作为长条所有者；否则用触发键。</summary>
+    private Key ChooseOwnerKey(int column, Key sourceKey = Key.None)
+    {
+        if (column >= 0 && column < _laneKeys.Length)
+        {
+            foreach (var key in _laneKeys[column])
+            {
+                if (key != Key.None && _downKeys.Contains(key)) return key;
+            }
+        }
+        return sourceKey;
+    }
+
+    /// <summary>同时按下同一列的多个键时，让配置里更靠左的键接管刚命中的长条。</summary>
+    private void TryTransferHoldOwner(int column, Key newKey)
+    {
+        int newPriority = KeyPriority(column, newKey);
+        if (newPriority < 0) return;
+
+        foreach (var note in _visual)
+        {
+            if (!note.Data.IsHold || !note.Holding || note.HoldDone) continue;
+            if (note.Data.Column != column || _songTime - note.HeadHitTime > 0.035) continue;
+            int oldPriority = KeyPriority(column, note.OwnerKey);
+            if (oldPriority < 0 || newPriority < oldPriority) note.OwnerKey = newKey;
+        }
+    }
+
+    private int KeyPriority(int column, Key key)
+    {
+        if (column < 0 || column >= _laneKeys.Length || key == Key.None) return -1;
+        var lane = _laneKeys[column];
+        for (int i = 0; i < lane.Length; i++)
+            if (lane[i] == key) return i;
+        return -1;
+    }
+
+    private void TryHitColumn(int column, Key sourceKey = Key.None)
     {
         if (_finished || _autoplay != null) return;
         if (column < 0 || column >= _keyCount) return;
@@ -2521,6 +2583,8 @@ public sealed partial class PlayScreen : Screen
                 note.Rebounded = true;
                 note.Hit = true;
                 note.Missed = false;
+                note.OwnerKey = sourceKey != Key.None ? sourceKey : ChooseOwnerKey(column);
+                note.HeadHitTime = _songTime;
                 _sfx.Play(1f + column * 0.03f);
                 return;
             }
@@ -2550,6 +2614,8 @@ public sealed partial class PlayScreen : Screen
         if (target.Data.IsHold)
         {
             target.Holding = true;
+            target.OwnerKey = ChooseOwnerKey(column, sourceKey);
+            target.HeadHitTime = _songTime;
 
             if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
             {
@@ -3531,9 +3597,11 @@ public sealed partial class PlayScreen : Screen
             int column = ColumnOfKey(key.Keycode);
             if (column >= 0)
             {
+                _downKeys.Add(key.Keycode);
                 _keyHeld[column] = true;
-                RecordInput(column, true);
-                TryHitColumn(column);
+                TryTransferHoldOwner(column, key.Keycode);
+                RecordInput(column, true, key.Keycode);
+                TryHitColumn(column, key.Keycode);
                 AcceptEvent();
             }
         }
@@ -3542,8 +3610,9 @@ public sealed partial class PlayScreen : Screen
             int column = ColumnOfKey(key.Keycode);
             if (column >= 0)
             {
-                _keyHeld[column] = false;
-                RecordInput(column, false);
+                _downKeys.Remove(key.Keycode);
+                _keyHeld[column] = IsAnyLaneKeyDown(column);
+                RecordInput(column, false, key.Keycode);
                 AcceptEvent();
             }
         }
@@ -3555,7 +3624,7 @@ public sealed partial class PlayScreen : Screen
     private readonly List<ReplayInput> _replayInputs = new();
 
     /// <summary>记录一次输入事件（时间取当前歌曲时间）。</summary>
-    private void RecordInput(int column, bool down)
+    private void RecordInput(int column, bool down, Key sourceKey = Key.None)
     {
         // 自动回放 / 变节拍回放都不录（没有真实输入），且只在开始后记录
         if (IsReplayMode || _finished) return;
@@ -3574,7 +3643,9 @@ public sealed partial class PlayScreen : Screen
                 lane.Add(_songTime);
             }
 
-            StatsStore.RecordPress(KeyBindings.LaneName(_keyCount, column));
+            StatsStore.RecordPress(sourceKey != Key.None
+                ? KeyBindings.KeyName(sourceKey)
+                : KeyBindings.LaneName(_keyCount, column));
         }
     }
 
@@ -3656,13 +3727,18 @@ public sealed partial class PlayScreen : Screen
     {
         if (_paused || _finished) return;
         int column = ColumnOfKey(key.Keycode);
-        if (column >= 0) _keyHeld[column] = true;
+        if (column < 0) return;
+        _downKeys.Add(key.Keycode);
+        _keyHeld[column] = true;
     }
 
     private int ColumnOfKey(Key keycode)
     {
-        for (int i = 0; i < _keys.Length; i++)
-            if (_keys[i] == keycode) return i;
+        for (int i = 0; i < _laneKeys.Length; i++)
+        {
+            foreach (var key in _laneKeys[i])
+                if (key == keycode) return i;
+        }
         return -1;
     }
 
@@ -3778,6 +3854,7 @@ public sealed partial class PlayScreen : Screen
         _visual.Clear();
         _nextIndex = 0;
         Array.Clear(_keyHeld, 0, _keyHeld.Length);
+        _downKeys.Clear();
         _accSamples.Clear();
         _comboSamples.Clear();
         _curveSampleTimer = 0;

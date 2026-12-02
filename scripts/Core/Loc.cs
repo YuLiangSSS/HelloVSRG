@@ -821,10 +821,12 @@ public static class Loc
 
         ["settings.lanes"] = ("游玩按键", "Play Keys"),
         ["settings.lanesTitle"] = ("游玩按键", "Play Keys"),
-        ["settings.lanesNote"] = ("选择键数后逐个设置各列按键。同一键数内不能重复，也不会与上方快捷键冲突。",
-            "Pick a key mode, then set each lane. Keys must be unique within a mode and cannot clash with the shortcuts above."),
+        ["settings.lanesNote"] = ("每列可绑定 1~5 个键；录入后自动跳到下一格，Esc 清空当前键位。",
+            "Each lane supports 1~5 keys; capture auto-advances, Esc clears the current slot."),
         ["settings.lanesMode"] = ("键数", "Key Mode"),
         ["settings.laneLabel"] = ("第 {0} 列", "Lane {0}"),
+        ["settings.laneAdd"] = ("给这一列新增一个按键", "Add another key to this lane"),
+        ["settings.laneRemove"] = ("移除这一列最后一个按键", "Remove the last key in this lane"),
 
         // 按键动作
         ["bind.scrollSlower"] = ("落速：变慢", "Scroll: Slower"),
@@ -867,6 +869,7 @@ public static class Loc
         ["bind.conflictLane"] = ("该键已是 {0}K 第 {1} 列的游玩按键", "Already the {0}K lane {1} play key"),
         ["bind.conflictLaneSame"] = ("第 {0} 列已使用该键", "Lane {0} already uses this key"),
         ["bind.none"] = ("无效按键", "Invalid key"),
+        ["bind.empty"] = ("空", "empty"),
 
         // 游戏内提示
         ["toast.scroll"] = ("滚动速度", "Scroll Speed"),
@@ -1673,10 +1676,10 @@ public static class Loc
         ["settings.diffOdChart"] = ("使用谱面 OD", "Use chart OD"),
         ["settings.diffOdJudge"] = ("使用判定 OD", "Use judge OD"),
         ["settings.diffOdCustom"] = ("自定义 OD", "Custom OD"),
-        ["settings.diffOdNote"] = ("Sunny Star 与判定宽容度相关。非 osu 判定时「判定 OD」会回退到谱面 OD；需要完全自定义请选「自定义 OD」。",
+        ["settings.diffOdNote"] = ("Sunny Star 与判定宽容度相关。OD 来源与 Mod 都是实时计算，不会写入难度库；非 osu 判定时「判定 OD」会回退到谱面 OD。",
             "Sunny depends on OD leniency. Non-osu judge sets fall back to chart OD; pick Custom OD to force a value."),
         ["settings.diffCustomOd"] = ("自定义 OD 数值", "Custom OD value"),
-        ["settings.diffCustomOdNote"] = ("仅在「自定义 OD」时生效；会忽略谱面与判定自带的 OD。",
+        ["settings.diffCustomOdNote"] = ("仅在「自定义 OD」时生效；只影响实时显示，不写入难度库。",
             "Only used with Custom OD; ignores chart/judge OD."),
         ["settings.sunnyParamsSection"] = ("Sunny Star 可调参数", "Sunny Star Tuning"),
         ["settings.sunnyParamsNote"] = ("对应算法里的关键常数，默认值即原版论文取值。改动后星级会实时重算。",

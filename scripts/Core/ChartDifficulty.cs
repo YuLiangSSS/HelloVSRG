@@ -42,8 +42,8 @@ public sealed class ChartStar
 /// 双难度算法（Sunny Star + osu!mania Star）的统一入口。
 ///
 /// 持久化规则：
-/// - 无 Mod（Rate=1、无任何 Mod）的结果写入当前歌曲文件夹对应的 SQLite；
-/// - 带 Mod 的结果只放在内存缓存里，作为当前选中谱包的临时显示值，绝不写库。
+/// - 只持久化「谱面自带 OD + 无 Mod」的基准结果；
+/// - 自定义 OD / 判定 OD / 带 Mod 的结果只放内存缓存，绝不写库；
 /// </summary>
 public static class ChartDifficulty
 {
@@ -74,11 +74,18 @@ public static class ChartDifficulty
         public ChartStar Value = new();
     }
 
-    /// <summary>当前难度设置摘要；设置一变，旧数据库行会自动视为过期。</summary>
+    /// <summary>
+    /// 难度算法参数摘要。注意：OD 来源 / 自定义 OD 是临时显示参数，不进入签名，
+    /// 因此切换 OD 不会污染或重写持久化难度库。
+    /// </summary>
     public static string SettingsSignature =>
-        $"{Settings.DifficultyOdSource}|{Settings.DifficultyCustomOd:0.###}|" +
         $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
         $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
+
+    /// <summary>当前是否使用谱面自带 OD（只有这种状态下才允许写难度库）。</summary>
+    public static bool IsBaselineOdActive => Settings.DifficultyOdSource == Settings.DiffOdSource.Chart;
+
+    public static double ChartOd(ChartInfo chart) => chart.OverallDifficulty > 0 ? chart.OverallDifficulty : 8.0;
 
     /// <summary>清空内存缓存（难度设置变化或重新扫描曲库时调用）。数据库保留，由后台增量刷新。</summary>
     public static void Invalidate()
@@ -160,7 +167,7 @@ public static class ChartDifficulty
             return needsSunny;
         }
 
-        if (mods.IsVanilla && GetPersisted(chart) is { } persisted)
+        if (IsBaselineOdActive && mods.IsVanilla && GetPersisted(chart) is { } persisted)
         {
             if (persisted.SunnyApplicable && !persisted.HasSunny) EnsureSunny(chart, mods, persisted);
             lock (Gate)
@@ -221,7 +228,7 @@ public static class ChartDifficulty
                 return entry.Value;
         }
 
-        if (mods.IsVanilla && GetPersisted(chart) is { } persisted)
+        if (IsBaselineOdActive && mods.IsVanilla && GetPersisted(chart) is { } persisted)
         {
             lock (Gate)
             {
@@ -282,7 +289,7 @@ public static class ChartDifficulty
                 return entry.Value;
         }
 
-        if (!mods.IsVanilla) return null;
+        if (!mods.IsVanilla || !IsBaselineOdActive) return null;
         return GetPersisted(chart);
     }
 
@@ -304,12 +311,12 @@ public static class ChartDifficulty
     }
 
     /// <summary>核心计算（只算 osu，并标记是否适用 Sunny）。</summary>
-    private static ChartStar ComputeBase(ChartInfo chart, GameMods mods)
+    private static ChartStar ComputeBase(ChartInfo chart, GameMods mods, double? odOverride = null)
     {
         var result = new ChartStar();
 
         var notes = chart.Notes;
-        result.Od = ResolveOd(chart);
+        result.Od = odOverride ?? ResolveOd(chart);
         if (notes.Length == 0)
         {
             result.Keys = chart.KeyCount;
@@ -350,7 +357,7 @@ public static class ChartDifficulty
 
         if (!force)
         {
-            if (mods.IsVanilla && GetPersisted(chart) is { } persisted) return persisted;
+            if (IsBaselineOdActive && mods.IsVanilla && GetPersisted(chart) is { } persisted) return persisted;
             lock (Gate)
             {
                 if (Cache.TryGetValue(key, out var cached) && cached.Mtime == mtime &&
@@ -365,8 +372,19 @@ public static class ChartDifficulty
         lock (Gate)
             Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = value };
 
-        if (persistIfVanilla && mods.IsVanilla)
+        if (persistIfVanilla && mods.IsVanilla && IsBaselineOdActive)
             Store(chart, value);
+        return value;
+    }
+
+    /// <summary>
+    /// 给持久化难度库用的基准计算：始终使用谱面自带 OD，不受当前临时 OD 来源影响。
+    /// 只返回结果，由调用方批量入库。
+    /// </summary>
+    public static ChartStar ComputeForDatabase(ChartInfo chart)
+    {
+        var value = ComputeBase(chart, new GameMods(), ChartOd(chart));
+        EnsureSunny(chart, new GameMods(), value);
         return value;
     }
 
@@ -399,7 +417,7 @@ public static class ChartDifficulty
     /// <summary>按设置解析用于难度计算的 OD。</summary>
     public static double ResolveOd(ChartInfo chart)
     {
-        double chartOd = chart.OverallDifficulty > 0 ? chart.OverallDifficulty : 8.0;
+        double chartOd = ChartOd(chart);
 
         switch (Settings.DifficultyOdSource)
         {

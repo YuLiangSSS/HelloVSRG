@@ -1392,11 +1392,15 @@ public sealed partial class SettingsScreen : Screen
     /// <summary>当前正在编辑的键数。</summary>
     private static int _laneMode = 4;
 
+    private int _lanePendingLane = -1;
+    private int _lanePendingSlot = -1;
+    private List<(KeyBindButton Button, int Lane, int Slot)> _laneTargets = new();
+
     private PanelContainer MakeLanesPanel()
     {
         var (panel, box) = MakeSection(Ui.T("settings.lanesTitle"));
 
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.lanesNote"), 15, TextDim));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.lanesNote"), 14, TextDim, true));
         box.AddChild(Ui.Spacer(4));
 
         // 键数选择
@@ -1409,6 +1413,8 @@ public sealed partial class SettingsScreen : Screen
         modeOption.ItemSelected += index =>
         {
             _laneMode = KeyBindings.KeyModes[Mathf.Clamp((int)index, 0, KeyBindings.KeyModes.Length - 1)];
+            _lanePendingLane = -1;
+            _lanePendingSlot = -1;
             ShowSection(_section);
         };
 
@@ -1425,85 +1431,134 @@ public sealed partial class SettingsScreen : Screen
         modeRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(modeRow);
 
-        box.AddChild(Ui.Spacer(6));
+        box.AddChild(Ui.Spacer(4));
 
-        // 轨道按键列表（键数多时可滚动）
+        int lanes = _laneMode;
         var scroll = new ScrollContainer
         {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            CustomMinimumSize = new Vector2(0, 240),
+            // 视口高度跟着键数走：4K 短，10K/18K 自动拉长，其余滚动。
+            CustomMinimumSize = new Vector2(0, Mathf.Clamp(lanes * Ui.Px(64) + Ui.Px(20), Ui.Px(220), Ui.Px(760))),
         };
         box.AddChild(scroll);
 
-        var list = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        list.AddThemeConstantOverride("separation", 6);
+        var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        list.AddThemeConstantOverride("separation", Ui.Px(5));
         scroll.AddChild(list);
 
         var buttons = new List<KeyBindButton>();
-        int lanes = _laneMode;
+        var targets = new List<(KeyBindButton Button, int Lane, int Slot)>();
+        _laneTargets = targets;
+        int maxSlots = 1;
+        for (int lane = 0; lane < lanes; lane++)
+            maxSlots = Math.Max(maxSlots, KeyBindings.GetLaneSlotCount(_laneMode, lane));
 
-        // 多列网格：按宽度估算能放几列，避免 18K 排成一条长蛇
-        const int perColumn = 8;
-        int gridColumns = Mathf.Max(1, Mathf.Min(3, Mathf.CeilToInt(lanes / (float)perColumn)));
-        int rows = Mathf.CeilToInt(lanes / (float)gridColumns);
-
-        var grid = new HBoxContainer();
-        grid.AddThemeConstantOverride("separation", 24);
-        list.AddChild(grid);
-
-        for (int col = 0; col < gridColumns; col++)
+        for (int lane = 0; lane < lanes; lane++)
         {
-            var columnBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            columnBox.AddThemeConstantOverride("separation", 6);
-            grid.AddChild(columnBox);
-            for (int col2 = 0; col2 < rows; col2++)
+            int laneIndex = lane;
+            int slotCount = KeyBindings.GetLaneSlotCount(_laneMode, lane);
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(50)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(7));
+
+            var label = Ui.MakeLabel(Ui.T("settings.laneLabel", lane + 1), 16, Ui.Text);
+            label.CustomMinimumSize = new Vector2(Ui.Px(76), 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(label);
+
+            for (int slot = 0; slot < slotCount; slot++)
             {
-                int index = col * rows + col2;
-                if (index >= lanes) break;
-
-                int laneIndex = index;
-                var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 48) };
-                row.AddThemeConstantOverride("separation", 10);
-
-                var label = Ui.MakeLabel(Ui.T("settings.laneLabel", laneIndex + 1), 17, Ui.Text);
-                label.CustomMinimumSize = new Vector2(84, 0);
-                label.VerticalAlignment = VerticalAlignment.Center;
-                row.AddChild(label);
-
+                int slotIndex = slot;
                 var button = new KeyBindButton
                 {
                     KeyMode = _laneMode,
                     Lane = laneIndex,
-                    CustomMinimumSize = new Vector2(120, 44),
+                    LaneSlot = slotIndex,
+                    CustomMinimumSize = new Vector2(Ui.Px(104), Ui.Px(44)),
                 };
-                // 只有多列布局才让按钮撑满，单列时保持紧凑，否则会拉成一整条
-                if (gridColumns > 1) button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
                 row.AddChild(button);
                 buttons.Add(button);
-
-                var resetOne = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
-                {
-                    KeyBindings.ResetLane(_laneMode, laneIndex);
-                    RefreshAll(buttons);
-                }, 14);
-                resetOne.CustomMinimumSize = new Vector2(0, 40);
-                row.AddChild(resetOne);
-
-                columnBox.AddChild(row);
+                targets.Add((button, laneIndex, slotIndex));
             }
+
+            var add = Ui.MakeGhostButton("＋", () =>
+            {
+                if (!KeyBindings.AddLaneKey(_laneMode, laneIndex)) return;
+                _lanePendingLane = laneIndex;
+                _lanePendingSlot = KeyBindings.GetLaneSlotCount(_laneMode, laneIndex) - 1;
+                ShowSection(_section);
+            }, 16);
+            add.CustomMinimumSize = new Vector2(Ui.Px(36), Ui.Px(36));
+            add.TooltipText = Ui.T("settings.laneAdd");
+            add.Disabled = slotCount >= KeyBindings.MaxKeysPerLane;
+            add.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(add);
+
+            var remove = Ui.MakeGhostButton("－", () =>
+            {
+                if (!KeyBindings.RemoveLaneKey(_laneMode, laneIndex)) return;
+                _lanePendingLane = laneIndex;
+                _lanePendingSlot = Math.Max(0, KeyBindings.GetLaneSlotCount(_laneMode, laneIndex) - 1);
+                ShowSection(_section);
+            }, 16);
+            remove.CustomMinimumSize = new Vector2(Ui.Px(36), Ui.Px(36));
+            remove.TooltipText = Ui.T("settings.laneRemove");
+            remove.Disabled = slotCount <= 1;
+            remove.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(remove);
+
+            var resetOne = Ui.MakeButton(Ui.T("settings.keysResetOne"), () =>
+            {
+                KeyBindings.ResetLane(_laneMode, laneIndex);
+                _lanePendingLane = -1;
+                ShowSection(_section);
+            }, 13);
+            resetOne.CustomMinimumSize = new Vector2(0, Ui.Px(38));
+            resetOne.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(resetOne);
+
+            list.AddChild(row);
+            list.AddChild(Ui.MakeDivider());
         }
 
+        // 连续录入顺序：先第一键位所有列，再第二键位所有列，依次往下。
+        targets.Sort((a, b) => a.Slot != b.Slot ? a.Slot.CompareTo(b.Slot) : a.Lane.CompareTo(b.Lane));
         foreach (var button in buttons)
         {
-            button.Bound += () => RefreshAll(buttons);
+            button.Bound += () =>
+            {
+                RefreshAll(buttons);
+                int index = targets.FindIndex(t => t.Button == button);
+                if (index >= 0 && index + 1 < targets.Count)
+                {
+                    var next = targets[index + 1].Button;
+                    CallDeferred(nameof(StartNextLaneBinding), next);
+                }
+            };
             button.Conflict += message => SetStatus(message, isError: true);
+            button.Canceled += () => RefreshAll(buttons);
         }
 
+        if (_lanePendingLane >= 0 && _lanePendingSlot >= 0)
+            CallDeferred(nameof(StartPendingLaneBinding));
+
         return panel;
+    }
+
+    private void StartNextLaneBinding(KeyBindButton button)
+    {
+        if (IsInstanceValid(button)) button.BeginListening();
+    }
+
+    private void StartPendingLaneBinding()
+    {
+        int lane = _lanePendingLane;
+        int slot = _lanePendingSlot;
+        _lanePendingLane = -1;
+        _lanePendingSlot = -1;
+        var target = _laneTargets.Find(t => t.Lane == lane && t.Slot == slot);
+        if (target.Button != null && IsInstanceValid(target.Button)) target.Button.BeginListening();
     }
 
     // ---------- 难度算法 ----------

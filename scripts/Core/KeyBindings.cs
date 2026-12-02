@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace HelloVSRG.Core;
 
@@ -309,8 +310,11 @@ public static class KeyBindings
         },
     };
 
-    /// <summary>当前各键数的轨道按键。</summary>
-    private static readonly Dictionary<int, Key[]> Lanes = new();
+    /// <summary>每列最多 5 个按键映射。</summary>
+    public const int MaxKeysPerLane = 5;
+
+    /// <summary>当前各键数的轨道按键槽：LaneSlots[键数][列] = 该列 1~5 个按键（Key.None 表示空槽）。</summary>
+    private static readonly Dictionary<int, Key[][]> LaneSlots = new();
 
     /// <summary>改动了绑定之后触发，界面上显示按键名的控件靠它刷新。</summary>
     public static event Action? Changed;
@@ -493,20 +497,49 @@ public static class KeyBindings
 
     // ---------- 轨道按键 ----------
 
-    /// <summary>某个键数的轨道按键（返回内部数组副本，调用方不应修改）。</summary>
+    /// <summary>某个键数的各列主按键（每列只取第一个，用于标签等只读展示）。</summary>
     public static Key[] GetLanes(int keyMode)
     {
-        if (Lanes.TryGetValue(keyMode, out var lanes)) return lanes;
+        var slots = GetLaneSlots(keyMode);
+        var result = new Key[slots.Length];
+        for (int i = 0; i < slots.Length; i++)
+            result[i] = slots[i].Length > 0 ? slots[i][0] : Key.None;
+        return result;
+    }
 
-        var generated = BuildDefaultLanes(keyMode);
-        Lanes[keyMode] = generated;
+    /// <summary>取某键数的全部列槽位（返回副本，调用方可以安全读取）。</summary>
+    public static Key[][] GetLaneSlots(int keyMode)
+    {
+        var slots = GetOrCreateSlots(keyMode);
+        var copy = new Key[slots.Length][];
+        for (int i = 0; i < slots.Length; i++) copy[i] = (Key[])slots[i].Clone();
+        return copy;
+    }
+
+    private static Key[][] GetOrCreateSlots(int keyMode)
+    {
+        if (LaneSlots.TryGetValue(keyMode, out var slots)) return slots;
+        var generated = BuildDefaultSlots(keyMode);
+        LaneSlots[keyMode] = generated;
         return generated;
     }
 
+    /// <summary>某列的主按键（槽 0）。</summary>
     public static Key GetLane(int keyMode, int lane)
+        => GetLaneKey(keyMode, lane, 0);
+
+    public static Key GetLaneKey(int keyMode, int lane, int slot)
     {
-        var lanes = GetLanes(keyMode);
-        return lane >= 0 && lane < lanes.Length ? lanes[lane] : Key.None;
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length) return Key.None;
+        var keys = slots[lane];
+        return slot >= 0 && slot < keys.Length ? keys[slot] : Key.None;
+    }
+
+    public static int GetLaneSlotCount(int keyMode, int lane)
+    {
+        var slots = GetOrCreateSlots(keyMode);
+        return lane >= 0 && lane < slots.Length ? slots[lane].Length : 0;
     }
 
     public static Key GetDefaultLane(int keyMode, int lane)
@@ -515,32 +548,57 @@ public static class KeyBindings
         return lane >= 0 && lane < defaults.Length ? defaults[lane] : Key.None;
     }
 
+    /// <summary>某一列全部按键的显示名，例如 "S / W"；空槽显示为占位符。</summary>
+    public static string LaneName(int keyMode, int lane)
+        => LaneKeysName(keyMode, lane);
+
+    public static string LaneKeysName(int keyMode, int lane)
+    {
+        int count = GetLaneSlotCount(keyMode, lane);
+        var names = new List<string>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var key = GetLaneKey(keyMode, lane, i);
+            names.Add(key == Key.None ? Loc.T("bind.empty") : KeyName(key));
+        }
+        return string.Join(" / ", names);
+    }
+
     /// <summary>
-    /// 设置某一列的轨道按键。冲突时返回 true，并通过 out 给出冲突描述。
+    /// 设置某一列某个槽位的按键。冲突时返回 true，并通过 out 给出冲突描述。
+    /// key == Key.None 等价于清空该槽（Esc 取消录入时用）。
     /// </summary>
-    public static bool SetLane(int keyMode, int lane, Key key, out string conflictWith)
+    public static bool SetLaneKey(int keyMode, int lane, int slot, Key key, out string conflictWith)
     {
         conflictWith = "";
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length || slot < 0 || slot >= slots[lane].Length)
+        {
+            conflictWith = Loc.T("bind.none");
+            return true;
+        }
 
         if (key == Key.None)
         {
-            conflictWith = Ui_T("bind.none");
-            return true;
+            slots[lane][slot] = Key.None;
+            Save();
+            Changed?.Invoke();
+            return false;
         }
 
-        var lanes = GetLanes(keyMode);
-
-        // 同一键数内不能重复
-        for (int i = 0; i < lanes.Length; i++)
+        // 同一键数内不能重复（允许同一个键在其它键数里复用）
+        for (int i = 0; i < slots.Length; i++)
         {
-            if (i == lane || lanes[i] != key) continue;
-            conflictWith = Ui_T("bind.conflictLaneSame", i + 1);
-            return true;
+            for (int j = 0; j < slots[i].Length; j++)
+            {
+                if (i == lane && j == slot) continue;
+                if (slots[i][j] != key) continue;
+                conflictWith = Loc.T("bind.conflictLaneSame", i + 1);
+                return true;
+            }
         }
 
         // 与全局动作冲突：只有不带修饰键的动作才会和轨道按键真正撞车。
-        // 例如「重新加载皮肤」是 Ctrl+Alt+Shift+S，按下单键 S 不会触发它，
-        // 不能把这类组合键按主键拆开算冲突。
         foreach (var action in Order)
         {
             if (!IsEnabled(action) || action == BindAction.AutoplayPause) continue;
@@ -549,61 +607,114 @@ public static class KeyBindings
             var combo = GetCombo(action);
             if (combo.HasModifiers) continue;
             if (combo.Key != key) continue;
-            conflictWith = Ui_T(LabelKey(action));
+            conflictWith = Loc.T(LabelKey(action));
             return true;
         }
 
-        lanes[lane] = key;
+        slots[lane][slot] = key;
         Save();
         Changed?.Invoke();
         return false;
     }
 
+    /// <summary>在列尾新增一个空槽（最多 5 个）。</summary>
+    public static bool AddLaneKey(int keyMode, int lane)
+    {
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length) return false;
+        if (slots[lane].Length >= MaxKeysPerLane) return false;
+
+        var keys = new Key[slots[lane].Length + 1];
+        Array.Copy(slots[lane], keys, slots[lane].Length);
+        keys[^1] = Key.None;
+        slots[lane] = keys;
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>删除列尾的最后一个槽（至少保留 1 个）。</summary>
+    public static bool RemoveLaneKey(int keyMode, int lane)
+    {
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length) return false;
+        if (slots[lane].Length <= 1) return false;
+
+        var keys = new Key[slots[lane].Length - 1];
+        Array.Copy(slots[lane], keys, keys.Length);
+        slots[lane] = keys;
+        Save();
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>清空某一列某个槽位（Esc 取消录入）。</summary>
+    public static void ClearLaneKey(int keyMode, int lane, int slot)
+    {
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length || slot < 0 || slot >= slots[lane].Length) return;
+        slots[lane][slot] = Key.None;
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>设置某一列的主按键（兼容旧调用）。</summary>
+    public static bool SetLane(int keyMode, int lane, Key key, out string conflictWith)
+        => SetLaneKey(keyMode, lane, 0, key, out conflictWith);
+
     public static void ResetLane(int keyMode, int lane)
     {
-        var lanes = GetLanes(keyMode);
-        if (lane < 0 || lane >= lanes.Length) return;
-        lanes[lane] = GetDefaultLane(keyMode, lane);
+        var slots = GetOrCreateSlots(keyMode);
+        if (lane < 0 || lane >= slots.Length) return;
+        slots[lane] = new[] { GetDefaultLane(keyMode, lane) };
         Save();
         Changed?.Invoke();
     }
 
     public static void ResetLaneMode(int keyMode)
     {
-        Lanes[keyMode] = BuildDefaultLanes(keyMode);
+        LaneSlots[keyMode] = BuildDefaultSlots(keyMode);
         Save();
         Changed?.Invoke();
     }
 
     public static void ResetAllLanes()
     {
-        Lanes.Clear();
-        foreach (int mode in KeyModes) Lanes[mode] = BuildDefaultLanes(mode);
+        LaneSlots.Clear();
+        foreach (int mode in KeyModes) LaneSlots[mode] = BuildDefaultSlots(mode);
         Save();
         Changed?.Invoke();
     }
-
-    /// <summary>某列在某个键数下的显示名，例如 "D"。</summary>
-    public static string LaneName(int keyMode, int lane) => KeyName(GetLane(keyMode, lane));
 
     /// <summary>这个键是否被某个键数的轨道占用。</summary>
     public static bool FindLaneConflict(Key key, out int keyMode, out int lane)
     {
         foreach (int mode in KeyModes)
         {
-            var lanes = GetLanes(mode);
-            for (int i = 0; i < lanes.Length; i++)
+            var slots = GetOrCreateSlots(mode);
+            for (int i = 0; i < slots.Length; i++)
             {
-                if (lanes[i] != key) continue;
-                keyMode = mode;
-                lane = i;
-                return true;
+                foreach (var slotKey in slots[i])
+                {
+                    if (slotKey != key) continue;
+                    keyMode = mode;
+                    lane = i;
+                    return true;
+                }
             }
         }
 
         keyMode = 0;
         lane = -1;
         return false;
+    }
+
+    private static Key[][] BuildDefaultSlots(int keyMode)
+    {
+        var primary = BuildDefaultLanes(keyMode);
+        var slots = new Key[primary.Length][];
+        for (int i = 0; i < primary.Length; i++) slots[i] = new[] { primary[i] };
+        return slots;
     }
 
     /// <summary>键数超过预设时的兜底：沿用 4K 布局并按需重复/截断。</summary>
@@ -624,8 +735,8 @@ public static class KeyBindings
         foreach (var action in Order) Current[action] = GetDefaultCombo(action);
         Disabled.Clear();
 
-        Lanes.Clear();
-        foreach (int mode in KeyModes) Lanes[mode] = BuildDefaultLanes(mode);
+        LaneSlots.Clear();
+        foreach (int mode in KeyModes) LaneSlots[mode] = BuildDefaultSlots(mode);
 
         var config = new ConfigFile();
         if (config.Load(Path) != Error.Ok) return;
@@ -658,14 +769,41 @@ public static class KeyBindings
             var value = config.GetValue(LaneSection, $"mode_{mode}", "");
             if (value.VariantType != Variant.Type.String) continue;
 
-            var parts = ((string)value).Split(',', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != mode) continue;
+            string raw = (string)value;
+            if (raw.Contains(';'))
+            {
+                // 新格式：mode_4 = "68;70;74;75"，分号分隔列，逗号分隔同列的多个键。
+                var laneTexts = raw.Split(';', StringSplitOptions.None);
+                if (laneTexts.Length != mode) continue;
 
-            var lanes = Lanes[mode];
+                var slots = new Key[mode][];
+                bool valid = true;
+                for (int i = 0; i < mode; i++)
+                {
+                    var keyTexts = laneTexts[i].Split(',', StringSplitOptions.RemoveEmptyEntries);
+                    if (keyTexts.Length is < 1 or > MaxKeysPerLane) { valid = false; break; }
+                    var keys = new Key[keyTexts.Length];
+                    for (int j = 0; j < keyTexts.Length; j++)
+                    {
+                        if (!int.TryParse(keyTexts[j], out int code)) { valid = false; break; }
+                        keys[j] = (Key)code;
+                    }
+                    if (!valid) break;
+                    slots[i] = keys;
+                }
+                if (valid) LaneSlots[mode] = slots;
+                continue;
+            }
+
+            // 旧格式：mode_4 = "68,70,74,75"（每列一个键），自动升级为一列一个槽。
+            var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != mode) continue;
+            var oldSlots = new Key[mode][];
             for (int i = 0; i < mode; i++)
             {
-                if (int.TryParse(parts[i], out int code)) lanes[i] = (Key)code;
+                oldSlots[i] = int.TryParse(parts[i], out int code) ? new[] { (Key)code } : new[] { Key.None };
             }
+            LaneSlots[mode] = oldSlots;
         }
     }
 
@@ -682,10 +820,11 @@ public static class KeyBindings
 
         foreach (int mode in KeyModes)
         {
-            var lanes = GetLanes(mode);
-            var parts = new string[lanes.Length];
-            for (int i = 0; i < lanes.Length; i++) parts[i] = ((int)lanes[i]).ToString();
-            config.SetValue(LaneSection, $"mode_{mode}", string.Join(",", parts));
+            var slots = GetOrCreateSlots(mode);
+            var laneTexts = new string[slots.Length];
+            for (int i = 0; i < slots.Length; i++)
+                laneTexts[i] = string.Join(",", slots[i].Select(k => ((int)k).ToString()));
+            config.SetValue(LaneSection, $"mode_{mode}", string.Join(";", laneTexts));
         }
 
         var err = config.Save(Path);

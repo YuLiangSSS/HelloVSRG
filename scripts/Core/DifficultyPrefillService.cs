@@ -212,7 +212,7 @@ public static class DifficultyPrefillService
 
         var charts = new List<ChartInfo>(song.Charts);
         var modsSnapshot = mods.Clone();
-        bool persist = modsSnapshot.IsVanilla;
+        bool persist = modsSnapshot.IsVanilla && ChartDifficulty.IsBaselineOdActive;
 
         _ = Task.Run(() =>
         {
@@ -379,8 +379,7 @@ public static class DifficultyPrefillService
 
                     try
                     {
-                        var star = ChartDifficulty.Recompute(charts[i], NoMods,
-                            persistIfVanilla: false, force: true);
+                        var star = ChartDifficulty.ComputeForDatabase(charts[i]);
                         pending.Add(ChartDifficulty.MakeStored(charts[i], star));
                         computed++;
                     }

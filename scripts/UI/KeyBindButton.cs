@@ -8,8 +8,9 @@ using HelloVSRG.UI;
 namespace HelloVSRG.UI;
 
 /// <summary>
-/// 用来绑定按键的按钮：点击后进入「等待按键」状态，按下任意键即绑定，Esc 取消。
-/// 支持两种目标：全局动作（BindAction）或某个键数的某一列（KeyMode + Lane）。
+/// 用来绑定按键的按钮：点击后进入「等待按键」状态，按下任意键即绑定。
+/// 支持全局动作，或某个键数某一列的某个槽位（一列可绑定多个键）。
+/// 轨道按键按 Esc 会清空当前槽位；全局动作按 Esc 只是取消录入。
 /// </summary>
 public sealed partial class KeyBindButton : Button
 {
@@ -24,11 +25,17 @@ public sealed partial class KeyBindButton : Button
     /// <summary>绑定轨道按键时使用：列序号（0 起）。</summary>
     public int Lane { get; set; } = -1;
 
-    /// <summary>绑定成功后触发（用来刷新其它按钮的文字）。</summary>
+    /// <summary>绑定轨道按键时使用：该列的槽位（0 起）。</summary>
+    public int LaneSlot { get; set; }
+
+    /// <summary>绑定成功后触发（用来刷新其它按钮的文字、自动跳到下一格）。</summary>
     public event Action? Bound;
 
     /// <summary>发生冲突时给出提示文案。</summary>
     public event Action<string>? Conflict;
+
+    /// <summary>轨道按键按 Esc 清空当前槽位后触发（不自动跳到下一格）。</summary>
+    public event Action? Canceled;
 
     public KeyBindButton()
     {
@@ -40,6 +47,8 @@ public sealed partial class KeyBindButton : Button
 
     public override void _Ready() => Refresh();
 
+    public bool IsWaiting => _waiting;
+
     private bool IsLane => Lane >= 0;
 
     public void Refresh()
@@ -48,7 +57,9 @@ public sealed partial class KeyBindButton : Button
         if (IsLane)
         {
             Disabled = false;
-            Text = KeyBindings.KeyName(KeyBindings.GetLane(KeyMode, Lane));
+            var key = KeyBindings.GetLaneKey(KeyMode, Lane, LaneSlot);
+            Text = key == Key.None ? "" : KeyBindings.KeyName(key);
+            TooltipText = KeyBindings.LaneKeysName(KeyMode, Lane);
             return;
         }
 
@@ -57,13 +68,17 @@ public sealed partial class KeyBindButton : Button
         Text = KeyBindings.GetCombo(action).DisplayName();
     }
 
-    private void OnPressed()
+    /// <summary>进入等待按键状态（设置页自动跳到下一格时复用）。</summary>
+    public void BeginListening()
     {
+        if (_waiting) return;
         _waiting = true;
         Text = Loc.T("bind.waiting");
         GrabFocus();
         SetProcessUnhandledKeyInput(true);
     }
+
+    private void OnPressed() => BeginListening();
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
@@ -74,7 +89,19 @@ public sealed partial class KeyBindButton : Button
 
         if (key.Keycode == Key.Escape)
         {
-            Cancel();
+            if (IsLane)
+            {
+                // 轨道按键：Esc = 清空这个位置，框中留空。
+                KeyBindings.ClearLaneKey(KeyMode, Lane, LaneSlot);
+                _waiting = false;
+                SetProcessUnhandledKeyInput(false);
+                Refresh();
+                Canceled?.Invoke();
+            }
+            else
+            {
+                Cancel();
+            }
             return;
         }
 
@@ -88,16 +115,14 @@ public sealed partial class KeyBindButton : Button
         if (IsLane)
         {
             // 轨道按键不支持组合键（打歌时按组合键不现实）
-            conflict = KeyBindings.SetLane(KeyMode, Lane, key.Keycode, out with);
-            if (conflict)
-                with = Loc.T("bind.conflict", with);
+            conflict = KeyBindings.SetLaneKey(KeyMode, Lane, LaneSlot, key.Keycode, out with);
+            if (conflict) with = Loc.T("bind.conflict", with);
         }
         else
         {
             var combo = KeyCombo.FromEvent(key);
             conflict = KeyBindings.Set(Action ?? BindAction.Pause, combo, out with);
-            if (conflict)
-                with = Loc.T("bind.conflict", with);
+            if (conflict) with = Loc.T("bind.conflict", with);
         }
 
         if (conflict)
