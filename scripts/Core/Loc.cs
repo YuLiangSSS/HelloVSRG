@@ -162,7 +162,7 @@ public static class Loc
         ["menu.libCount"] = ("LIB {0:000}", "LIB {0:000}"),
         ["menu.volumeShort"] = ("VOL {0:000}", "VOL {0:000}"),
         ["menu.brandSub"] = ("RHYTHM / VERTICAL", "RHYTHM / VERTICAL"),
-        ["menu.heroKicker"] = ("欢迎回到 HELLOVSRG", "WELCOME BACK TO HELLOVSRG"),
+        ["menu.heroKicker"] = ("欢迎回到 HELLO VSRG", "WELCOME BACK TO HELLO VSRG"),
         ["menu.heroTitle"] = ("叼毛，别看了，\n玩你的音游去。", "Stop staring,\ngo play your rhythm game."),
         ["menu.start"] = ("进入选歌  →", "SONG SELECT  →"),
         ["menu.explore"] = ("功能入口", "Explore"),
