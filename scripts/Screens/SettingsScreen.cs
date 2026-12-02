@@ -1014,6 +1014,14 @@ public sealed partial class SettingsScreen : Screen
         escNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(escNote);
 
+        var escConfirmToggle = new CheckBox
+        {
+            Text = Ui.T("settings.escConfirm"),
+            ButtonPressed = Settings.MainMenuEscConfirm,
+        };
+        escConfirmToggle.Toggled += on => Settings.SetMainMenuEscConfirm(on);
+        box.AddChild(escConfirmToggle);
+
         box.AddChild(Ui.Spacer(10));
 
         // ---- 跳段（前奏 / 休息段） ----

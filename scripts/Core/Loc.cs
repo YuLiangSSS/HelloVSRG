@@ -151,6 +151,9 @@ public static class Loc
         ["menu.stats"] = ("游玩统计", "Statistics"),
         ["menu.keystats"] = ("按键统计", "Key Stats"),
         ["menu.quit"] = ("退出", "Quit"),
+        ["menu.quitAsk"] = ("这就走了？", "Leaving already?"),
+        ["menu.quitStay"] = ("再搓会", "Stay"),
+        ["menu.quitHint"] = ("Esc 取消。", "Esc cancels."),
         ["menu.continueLabel"] = ("继续游玩 / 上次在听", "Continue / Last played"),
         ["menu.continuePlay"] = ("继续 ▶", "Resume ▶"),
         ["menu.status"] = ("曲库：{0} 首歌 / {1} 个难度", "Library: {0} songs / {1} charts"),
@@ -727,9 +730,9 @@ public static class Loc
 
         // 搜索延迟设置
         ["settings.uiSection"] = ("界面操作", "Interface"),
-        ["settings.escQuit"] = ("在主菜单按 Esc 直接退出游戏", "Esc quits the game from the main menu"),
-        ["settings.escQuitNote"] = ("关掉后主菜单不会再响应 Esc，避免误触退出。", 
-            "When off, the main menu ignores Esc so you can't quit by accident."),
+        ["settings.escQuit"] = ("主菜单按 Esc 退出游戏", "Esc quits the game from the main menu"),
+        ["settings.escConfirm"] = ("按 Esc 先弹退出确认（关掉就直接退）", "Esc shows a quit prompt first (off = quit instantly)"),
+        ["settings.escQuitNote"] = ("关掉后主菜单不再响应 Esc。", "Turn off to ignore Esc on the main menu."),
 
         ["settings.searchDelaySection"] = ("搜索", "Search"),
         ["settings.searchDelayLabel"] = ("搜索延迟刷新", "Search Debounce"),

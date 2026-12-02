@@ -78,6 +78,9 @@ public static class Settings
     /// <summary>主菜单按 Esc 直接退出游戏。</summary>
     private static bool _escQuitsOnMainMenu = true;
 
+    /// <summary>主菜单按 Esc 时是否先弹退出确认（关掉就直接退）。</summary>
+    private static bool _mainMenuEscConfirm = true;
+
     /// <summary>选歌界面搜索的延迟刷新开关。</summary>
     private static bool _searchDelayEnabled = true;
 
@@ -708,6 +711,9 @@ public static class Settings
     /// <summary>主菜单按 Esc 是否直接退出。</summary>
     public static bool EscQuitsOnMainMenu => _escQuitsOnMainMenu;
 
+    /// <summary>主菜单 Esc 是否先弹退出确认。</summary>
+    public static bool MainMenuEscConfirm => _mainMenuEscConfirm;
+
     public static bool SearchDelayEnabled => _searchDelayEnabled;
 
     public static double SearchDelaySeconds => _searchDelaySeconds;
@@ -837,6 +843,7 @@ public static class Settings
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
         _resultJudgeSync = (bool)config.GetValue(Section, "result_judge_sync", false);
         _escQuitsOnMainMenu = (bool)config.GetValue(Section, "esc_quits_main_menu", true);
+        _mainMenuEscConfirm = (bool)config.GetValue(Section, "main_menu_esc_confirm", true);
         _searchDelayEnabled = (bool)config.GetValue(Section, "search_delay_enabled", true);
         _searchDelaySeconds = Math.Clamp((double)config.GetValue(Section, "search_delay_seconds", 0.25), 0, 1);
 
@@ -981,6 +988,7 @@ public static class Settings
         _judgePopup = true;
         _resultJudgeSync = false;
         _escQuitsOnMainMenu = true;
+        _mainMenuEscConfirm = true;
         _searchDelayEnabled = true;
         _searchDelaySeconds = 0.25;
         _modPanelShowAll = false;
@@ -1058,6 +1066,7 @@ public static class Settings
         config.SetValue(Section, "judge_popup", _judgePopup);
         config.SetValue(Section, "result_judge_sync", _resultJudgeSync);
         config.SetValue(Section, "esc_quits_main_menu", _escQuitsOnMainMenu);
+        config.SetValue(Section, "main_menu_esc_confirm", _mainMenuEscConfirm);
         config.SetValue(Section, "search_delay_enabled", _searchDelayEnabled);
         config.SetValue(Section, "search_delay_seconds", _searchDelaySeconds);
         config.SetValue(Section, "mod_panel_show_all", _modPanelShowAll);
@@ -1253,6 +1262,14 @@ public static class Settings
     public static void SetEscQuitsOnMainMenu(bool enabled)
     {
         _escQuitsOnMainMenu = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>开关主菜单 Esc 退出确认。</summary>
+    public static void SetMainMenuEscConfirm(bool enabled)
+    {
+        _mainMenuEscConfirm = enabled;
         MarkModified();
         Save();
     }

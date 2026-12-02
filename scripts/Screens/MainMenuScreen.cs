@@ -17,6 +17,7 @@ public sealed partial class MainMenuScreen : Screen
 {
     private readonly Color _hair = new(1f, 0.95f, 0.86f, 0.09f);
     private bool _compact;
+    private QuitConfirmOverlay? _quitOverlay;
 
     protected override void Build()
     {
@@ -442,7 +443,7 @@ public sealed partial class MainMenuScreen : Screen
         hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(hint);
 
-        var quit = Ui.MakeGhostButton(Ui.T("menu.quit"), () => GetTree().Quit(), Ui.Fs(11));
+        var quit = Ui.MakeGhostButton(Ui.T("menu.quit"), ShowQuitConfirm, Ui.Fs(11));
         row.AddChild(quit);
         return card;
     }
@@ -500,7 +501,109 @@ public sealed partial class MainMenuScreen : Screen
 
         if (key.Keycode == Key.Escape)
         {
-            GetTree().Quit();
+            // 浮层开着时 Esc 只负责关浮层；否则按设置决定弹确认还是直接退。
+            if (_quitOverlay is { IsOpen: true }) CloseQuitConfirm();
+            else if (Settings.MainMenuEscConfirm) ShowQuitConfirm();
+            else GetTree().Quit();
+            AcceptEvent();
+        }
+    }
+
+    /// <summary>退出确认浮层：Esc / 再搓会 / 点暗幕都不退，「退出」才真的退。</summary>
+    public void ShowQuitConfirm()
+    {
+        if (_quitOverlay == null)
+        {
+            _quitOverlay = new QuitConfirmOverlay();
+            Ui.Fill(_quitOverlay);
+            AddChild(_quitOverlay);
+            _quitOverlay.StayRequested += CloseQuitConfirm;
+        }
+        _quitOverlay.Open();
+    }
+
+    private void CloseQuitConfirm() => _quitOverlay?.Close();
+}
+
+/// <summary>
+/// 主菜单的退出确认浮层。不弹系统对话框，直接用 SIGNAL 卡片盖在当前界面上，
+/// 「再搓会」/ Esc / 点暗幕都回到菜单，「退出」才真正退出游戏。
+/// </summary>
+public sealed partial class QuitConfirmOverlay : Control
+{
+    public event Action? StayRequested;
+
+    public bool IsOpen { get; private set; }
+
+    public QuitConfirmOverlay()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        Visible = false;
+        SetProcessUnhandledKeyInput(true);
+
+        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.72f), MouseFilter = MouseFilterEnum.Stop };
+        Ui.Fill(dim);
+        AddChild(dim);
+        dim.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+                StayRequested?.Invoke();
+        };
+
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        Ui.Fill(center);
+        AddChild(center);
+
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.55f }, 26, 0);
+        card.CustomMinimumSize = new Vector2(Ui.Px(420), 0);
+        center.AddChild(card);
+
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", Ui.Px(8));
+        card.AddChild(box);
+
+        box.AddChild(Ui.MakeKicker("QUIT / EXIT"));
+        var ask = Ui.MakeDisplayLabel(Ui.T("menu.quitAsk"), Ui.Fs(32), Colors.White);
+        box.AddChild(ask);
+
+        var buttons = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(48)) };
+        buttons.AddThemeConstantOverride("separation", Ui.Px(9));
+        box.AddChild(buttons);
+
+        var stay = Ui.MakePrimaryButton(Ui.T("menu.quitStay"), () => StayRequested?.Invoke(), Ui.Fs(15));
+        stay.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        buttons.AddChild(stay);
+
+        var quit = Ui.MakeDangerButton(Ui.T("menu.quit"), () => GetTree().Quit(), Ui.Fs(14));
+        quit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        buttons.AddChild(quit);
+
+        box.AddChild(Ui.MakeMonoLabel(Ui.T("menu.quitHint"), Ui.Fs(9), Ui.TextDim));
+    }
+
+    public void Open()
+    {
+        IsOpen = true;
+        Visible = true;
+        Modulate = new Color(1, 1, 1, 0);
+        var tween = CreateTween();
+        tween.TweenProperty(this, "modulate:a", 1.0f, 0.12f)
+            .SetTrans(Tween.TransitionType.Quad)
+            .SetEase(Tween.EaseType.Out);
+    }
+
+    public void Close()
+    {
+        IsOpen = false;
+        Visible = false;
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (!IsOpen) return;
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            StayRequested?.Invoke();
             AcceptEvent();
         }
     }
