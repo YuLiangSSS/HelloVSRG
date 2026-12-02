@@ -131,12 +131,6 @@ public sealed class HoldMechanics
     public double ReboundWindowMs = 200;
 
     /// <summary>
-    /// 断面身机制变色程度（0~1）：长条断手后变暗的比例。
-    /// 0 = 不变色；默认 0.55（明显变灰但不消失）。
-    /// </summary>
-    public double BrokenBodyFade = 0.55;
-
-    /// <summary>
     /// 断面身时是否直接强制判 Miss（当作提前尾判，整根立刻结算完毕）。
     /// 默认 false：断手后可续接，面尾时刻未接上才判 Miss。
     /// </summary>
@@ -170,7 +164,6 @@ public sealed class HoldMechanics
         OverholdJudge = OverholdJudge,
         ReboundMaxTier = ReboundMaxTier,
         ReboundWindowMs = ReboundWindowMs,
-        BrokenBodyFade = BrokenBodyFade,
         BreakForceMiss = BreakForceMiss,
         BodyBreakBreaksCombo = BodyBreakBreaksCombo,
         ReboundCapsTail = ReboundCapsTail,

@@ -201,6 +201,16 @@ public sealed partial class SkinEditorScreen : Screen
             0.5, 2.0, 0.05, _tuning.NoteHeightScale,
             v => { _tuning.NoteHeightScale = (float)v; ApplyAndPreview(); }));
 
+        // 断身变暗程度（视觉设置，放在 note 参数区；所有长条机制共用）
+        _paramBox.AddChild(SliderRow(
+            Ui.T("skin.brokenBodyFade"),
+            0.0, 1.0, 0.05, _tuning.BrokenBodyFade,
+            v => { _tuning.BrokenBodyFade = (float)v; ApplyAndPreview(); }));
+
+        var brokenBodyNote = Ui.MakeLabel(Ui.T("skin.brokenBodyFadeNote"), 13, TextDim);
+        brokenBodyNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(brokenBodyNote);
+
         _paramBox.AddChild(Ui.Spacer(12));
 
         // ---- 上隐 / 下隐（视觉设置，不做成 Mod） ----

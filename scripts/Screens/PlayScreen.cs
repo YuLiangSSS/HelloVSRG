@@ -4492,10 +4492,10 @@ public sealed partial class PlayScreen : Screen
                     float trim = w * _game._tuning.HoldTrim;
                     tailY += up ? -trim : trim;
 
-                    // 断面身状态：整根长条按「断身变色程度」变暗（0 = 不变色）
+                    // 断面身状态：整根长条按皮肤里的「断身变色程度」变暗（0 = 不变色）
                     float baseAlpha = note.Missed ? 0.35f : 1f;
                     if (note.Broken)
-                        baseAlpha *= 1f - Mathf.Clamp((float)_game._mechanics.BrokenBodyFade, 0f, 1f);
+                        baseAlpha *= 1f - Mathf.Clamp(_game._tuning.BrokenBodyFade, 0f, 1f);
                     float headAlpha = baseAlpha;
                     float bodyAlpha = baseAlpha;
 

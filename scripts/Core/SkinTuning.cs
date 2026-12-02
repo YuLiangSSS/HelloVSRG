@@ -34,6 +34,9 @@ public sealed class SkinTuning
     /// <summary>音符高度缩放。</summary>
     public float NoteHeightScale { get; set; } = 1.0f;
 
+    /// <summary>长条断面身后的变暗程度（0 = 不变色，1 = 完全变暗）。</summary>
+    public float BrokenBodyFade { get; set; } = 0.55f;
+
     /// <summary>长条尾巴纹理是否垂直翻转（下滚时用）。</summary>
     public bool FlipHoldTail { get; set; } = true;
 

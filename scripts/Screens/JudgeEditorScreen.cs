@@ -1138,20 +1138,6 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(reboundCapTail);
         }
 
-        // 断面身变色程度（0 = 不变色）
-        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
-            or HoldMechanicKind.BreakBody)
-        {
-            box.AddChild(MakeMechanicSlider(Ui.T("hold.brokenFade"), 0, 1, 0.05,
-                mech.BrokenBodyFade, editable,
-                v =>
-                {
-                    mech.BrokenBodyFade = v;
-                    SaveEdits();
-                    UpdateExplain(set, mech.TailWindowMultiplier, null);
-                }));
-        }
-
         if (mech.Kind == HoldMechanicKind.BreakBody)
         {
             var forceMiss = new CheckBox
@@ -1212,8 +1198,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 OverholdThresholdText(set),
                 OverholdJudgeText(set),
                 $"{bestWindow:0.#}",
-                $"{bestWindow * m.TailWindowMultiplier:0.#}",
-                m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}");
+                $"{bestWindow * m.TailWindowMultiplier:0.#}");
         }
 
         if (m.Kind == HoldMechanicKind.DoubleCombined)
@@ -1242,7 +1227,6 @@ public sealed partial class JudgeEditorScreen : Screen
                 $"{m.TailWindowMultiplier:0.00}",
                 $"{bestWindow:0.#}",
                 $"{bestWindow * m.TailWindowMultiplier:0.#}",
-                m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}",
                 ReboundCapPhrase(set),
                 OverholdThresholdText(set),
                 OverholdJudgeText(set));

@@ -310,7 +310,6 @@ public static class JudgeSets
         public int OverholdCap { get; set; } = -1;
         public int ReboundMaxTier { get; set; } = 1;
         public double ReboundWindowMs { get; set; } = 200;
-        public double BrokenBodyFade { get; set; } = 0.55;
         public bool BreakForceMiss { get; set; }
 
         // ---- 断面身 / 头尾分开的连击相关开关 ----
@@ -389,7 +388,6 @@ public static class JudgeSets
                         OverholdJudge = sm.OverholdJudge ?? sm.OverholdCap,
                         ReboundMaxTier = Math.Clamp(sm.ReboundMaxTier, 0, 20),
                         ReboundWindowMs = Math.Clamp(sm.ReboundWindowMs, 0, 2000),
-                        BrokenBodyFade = Math.Clamp(sm.BrokenBodyFade, 0, 1),
                         BreakForceMiss = sm.BreakForceMiss,
                         BodyBreakBreaksCombo = sm.BodyBreakBreaksCombo,
                         ReboundCapsTail = sm.ReboundCapsTail,
@@ -466,7 +464,6 @@ public static class JudgeSets
                     OverholdCap = set.HoldMechanics.OverholdJudge,
                     ReboundMaxTier = set.HoldMechanics.ReboundMaxTier,
                     ReboundWindowMs = set.HoldMechanics.ReboundWindowMs,
-                    BrokenBodyFade = set.HoldMechanics.BrokenBodyFade,
                     BreakForceMiss = set.HoldMechanics.BreakForceMiss,
                     BodyBreakBreaksCombo = set.HoldMechanics.BodyBreakBreaksCombo,
                     ReboundCapsTail = set.HoldMechanics.ReboundCapsTail,
