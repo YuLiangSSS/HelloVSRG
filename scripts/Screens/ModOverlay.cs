@@ -146,19 +146,19 @@ public sealed partial class ModOverlay : Control
 
         header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var reset = Ui.MakeButton(Ui.T("mods.resetAll"), () =>
+        var reset = Ui.MakeGhostButton(Ui.T("mods.resetAll"), () =>
         {
             _mods = new GameMods();
             _activeOrder.Clear();
             Persist();
             RefreshCards();
             RebuildDetail();
-        }, 15);
-        reset.CustomMinimumSize = new Vector2(0, 40);
+        }, Ui.Fs(13));
+        reset.CustomMinimumSize = new Vector2(0, Ui.Px(40));
         header.AddChild(reset);
 
-        var close = Ui.MakeButton(Ui.T("help.close"), Close, 15);
-        close.CustomMinimumSize = new Vector2(0, 40);
+        var close = Ui.MakeOverlayCloseButton(Ui.T("help.close"), Close, Ui.Fs(13));
+        close.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         header.AddChild(close);
     }
 
@@ -210,12 +210,12 @@ public sealed partial class ModOverlay : Control
         };
         row.AddChild(_presetOption);
 
-        var loadBtn = Ui.MakeButton(Ui.T("mods.preset.load"), LoadSelectedPreset, 14);
-        loadBtn.CustomMinimumSize = new Vector2(0, 38);
+        var loadBtn = Ui.MakeGhostButton(Ui.T("mods.preset.load"), LoadSelectedPreset, Ui.Fs(12));
+        loadBtn.CustomMinimumSize = new Vector2(0, Ui.Px(36));
         row.AddChild(loadBtn);
 
-        var delBtn = Ui.MakeButton(Ui.T("mods.preset.delete"), DeleteSelectedPreset, 14);
-        delBtn.CustomMinimumSize = new Vector2(0, 38);
+        var delBtn = Ui.MakeDangerButton(Ui.T("mods.preset.delete"), DeleteSelectedPreset, Ui.Fs(12));
+        delBtn.CustomMinimumSize = new Vector2(0, Ui.Px(36));
         row.AddChild(delBtn);
 
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -227,8 +227,8 @@ public sealed partial class ModOverlay : Control
         };
         row.AddChild(_presetName);
 
-        var savePresetBtn = Ui.MakeButton(Ui.T("mods.preset.save"), SavePresetFromUi, 14);
-        savePresetBtn.CustomMinimumSize = new Vector2(0, 38);
+        var savePresetBtn = Ui.MakePrimaryButton(Ui.T("mods.preset.save"), SavePresetFromUi, Ui.Fs(12), compact: true);
+        savePresetBtn.CustomMinimumSize = new Vector2(0, Ui.Px(36));
         row.AddChild(savePresetBtn);
     }
 

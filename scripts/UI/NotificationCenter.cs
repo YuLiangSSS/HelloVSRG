@@ -139,12 +139,16 @@ public sealed partial class NotificationCenter : Control
         head.AddThemeConstantOverride("separation", 12);
         column.AddChild(head);
 
-        var title = Ui.MakeLabel(Ui.T("notify.historyTitle"), 22, Colors.White);
-        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        head.AddChild(title);
+        var titleStack = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        titleStack.AddThemeConstantOverride("separation", 0);
+        titleStack.AddChild(Ui.MakeKicker("SYSTEM / NOTIFICATIONS", Ui.Accent));
+        var title = Ui.MakeDisplayLabel(Ui.T("notify.historyTitle"), 23, Colors.White);
+        titleStack.AddChild(title);
+        titleStack.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        head.AddChild(titleStack);
 
-        var close = Ui.MakeButton(Ui.T("help.close"), Close, 14);
-        close.CustomMinimumSize = new Vector2(86, 34);
+        var close = Ui.MakeOverlayCloseButton(Ui.T("help.close"), Close, Ui.Fs(13));
+        close.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         head.AddChild(close);
 
         var scroll = new ScrollContainer
@@ -404,18 +408,8 @@ public sealed partial class NotificationCenter : Control
     /// <summary>通知卡片右上角的小 X。独立按钮，避免点卡片其它区域时误触。</summary>
     private static Button MakeCloseButton(Action onPressed)
     {
-        var button = new Button
-        {
-            Text = "×",
-            Flat = true,
-            CustomMinimumSize = new Vector2(26, 26),
-            SizeFlagsVertical = SizeFlags.ShrinkBegin,
-            TooltipText = Ui.T("notify.dismiss"),
-        };
-        button.AddThemeFontSizeOverride("font_size", 18);
-        button.AddThemeColorOverride("font_color", Ui.TextDim);
-        button.AddThemeColorOverride("font_hover_color", Colors.White);
-        button.Pressed += onPressed;
+        var button = Ui.MakeIconButton("×", onPressed, Ui.T("notify.dismiss"), 26, 16);
+        button.SizeFlagsVertical = SizeFlags.ShrinkBegin;
         return button;
     }
 

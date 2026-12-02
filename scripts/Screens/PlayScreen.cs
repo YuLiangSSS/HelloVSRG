@@ -1249,81 +1249,82 @@ public sealed partial class PlayScreen : Screen
         Ui.Fill(center);
         _pauseRoot.AddChild(center);
 
-        var card = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.35f }, 36, 18);
-        card.CustomMinimumSize = new Vector2(400, 0);
+        var card = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.5f }, 32, 0);
+        card.CustomMinimumSize = new Vector2(440, 0);
         center.AddChild(card);
 
         var inner = new VBoxContainer();
-        inner.AddThemeConstantOverride("separation", 14);
+        inner.AddThemeConstantOverride("separation", 12);
         card.AddChild(inner);
 
-        var label = Ui.MakeLabel(Ui.T("play.pause"), 42, Colors.White);
+        inner.AddChild(Ui.MakeKicker("PAUSED / 游戏暂停", Ui.Accent));
+        var label = Ui.MakeDisplayLabel(Ui.T("play.pause"), Ui.Fs(36), Colors.White);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(label);
 
-        var resume = Ui.MakeButton(
+        var resume = Ui.MakePrimaryButton(
             _autoplay != null ? Ui.T("play.resumeAutoplay", AutoplayPauseKeys()) : Ui.T("play.resume"),
-            Resume);
-        resume.CustomMinimumSize = new Vector2(0, 54);
+            Resume, Ui.Fs(16));
+        resume.CustomMinimumSize = new Vector2(0, Ui.Px(52));
         inner.AddChild(resume);
 
-        var retry = Ui.MakeButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart));
-        retry.CustomMinimumSize = new Vector2(0, 54);
+        var retry = Ui.MakeGhostButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart), Ui.Fs(14));
+        retry.CustomMinimumSize = new Vector2(0, Ui.Px(44));
         inner.AddChild(retry);
 
-        var backBtn = Ui.MakeButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect());
-        backBtn.CustomMinimumSize = new Vector2(0, 54);
+        var backBtn = Ui.MakeGhostButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(14));
+        backBtn.CustomMinimumSize = new Vector2(0, Ui.Px(44));
         inner.AddChild(backBtn);
 
         // 暂停时也能看到当前的落速与偏移，方便校准
-        _pauseInfo = Ui.MakeLabel("", 16, TextDim);
+        _pauseInfo = Ui.MakeMonoLabel("", Ui.Fs(10), TextDim);
         _pauseInfo.HorizontalAlignment = HorizontalAlignment.Center;
         inner.AddChild(_pauseInfo);
 
         // 鼠标微调：落速 / 偏移各配 −/+，不方便记快捷键时也能调
         var tuneRow = new HBoxContainer();
-        tuneRow.AddThemeConstantOverride("separation", 10);
+        tuneRow.AddThemeConstantOverride("separation", 8);
         tuneRow.Alignment = BoxContainer.AlignmentMode.Center;
         inner.AddChild(tuneRow);
 
-        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), 14));
-        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), 14));
-        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), 14));
-        tuneRow.AddChild(Ui.MakeButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), 14));
+        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), Ui.Fs(12)));
+        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), Ui.Fs(12)));
+        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), Ui.Fs(12)));
+        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), Ui.Fs(12)));
 
         // 次要操作：设置 / 打开文件夹
         var minorRow = new HBoxContainer();
-        minorRow.AddThemeConstantOverride("separation", 12);
+        minorRow.AddThemeConstantOverride("separation", 10);
         minorRow.Alignment = BoxContainer.AlignmentMode.Center;
         inner.AddChild(minorRow);
 
-        var settingsBtn = Ui.MakeButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), 15);
-        settingsBtn.CustomMinimumSize = new Vector2(0, 44);
+        var settingsBtn = Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(13));
+        settingsBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
         minorRow.AddChild(settingsBtn);
 
-        var folderBtn = Ui.MakeButton(Ui.T("common.openFolder"), () =>
+        var folderBtn = Ui.MakeGhostButton(Ui.T("common.openFolder"), () =>
         {
             AppPaths.EnsureDataDirectories();
             OS.ShellShowInFileManager(AppPaths.DataRoot);
-        }, 15);
-        folderBtn.CustomMinimumSize = new Vector2(0, 44);
+        }, Ui.Fs(13));
+        folderBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
         minorRow.AddChild(folderBtn);
 
         // 回放专用：调整观看速度（不改成绩，只是播放速率）
         if (IsReplayMode)
         {
             var speedRow = new HBoxContainer();
-            speedRow.AddThemeConstantOverride("separation", 6);
+            speedRow.AddThemeConstantOverride("separation", 5);
             speedRow.Alignment = BoxContainer.AlignmentMode.Center;
             inner.AddChild(speedRow);
 
-            speedRow.AddChild(Ui.MakeLabel(Ui.T("replay.speed"), 13, Ui.TextDim));
+            speedRow.AddChild(Ui.MakeMonoLabel(Ui.T("replay.speed"), Ui.Fs(10), Ui.TextDim));
 
             foreach (double rate in new[] { 0.5, 0.75, 1.0, 1.25, 1.5, 2.0 })
             {
                 double r = rate;
-                var b = Ui.MakeButton($"{rate:0.##}x", () => SetReplayRate(r), 12);
-                b.CustomMinimumSize = new Vector2(0, 30);
+                var b = Ui.MakeGhostButton($"{rate:0.##}x", () => SetReplayRate(r), Ui.Fs(11));
+                b.CustomMinimumSize = new Vector2(0, Ui.Px(28));
                 speedRow.AddChild(b);
             }
         }

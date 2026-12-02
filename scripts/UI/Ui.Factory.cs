@@ -98,6 +98,20 @@ public static partial class Ui
         return new KeyCapButton(KeyCapKind.Danger, text, onPressed, fontSize);
     }
 
+    /// <summary>覆盖层右上角的关闭按钮：有可见的暗色底和细描边，不靠悬停才显形。</summary>
+    public static Button MakeOverlayCloseButton(string text, Action onPressed, int fontSize = 13)
+    {
+        var button = MakeGhostButton(text, onPressed, fontSize);
+        button.CustomMinimumSize = new Vector2(Px(82), Px(36));
+        button.AddThemeStyleboxOverride("normal",
+            Style(0, new Color("17140f"), new Color("3a3329"), 1, 0, Px(12), Px(7)));
+        button.AddThemeStyleboxOverride("hover",
+            Style(0, new Color("211c15"), Accent with { A = 0.7f }, 1, 0, Px(12), Px(7)));
+        button.AddThemeColorOverride("font_color", TextDim);
+        button.AddThemeColorOverride("font_hover_color", Colors.White);
+        return button;
+    }
+
     /// <summary>方形图标按钮，带无障碍提示。</summary>
     public static Button MakeIconButton(string glyph, Action onPressed, string tooltip = "", int size = 44, int fontSize = 18)
     {

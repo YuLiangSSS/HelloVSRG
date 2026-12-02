@@ -87,8 +87,8 @@ public sealed partial class HelpOverlay : Control
         foot.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(foot);
 
-        var close = Ui.MakeButton(Ui.T("help.close"), Hide, 16);
-        close.CustomMinimumSize = new Vector2(0, 46);
+        var close = Ui.MakeOverlayCloseButton(Ui.T("help.close"), Hide, Ui.Fs(13));
+        close.CustomMinimumSize = new Vector2(0, Ui.Px(42));
         box.AddChild(close);
     }
 
