@@ -276,6 +276,7 @@ public sealed class JudgeSet
         }
 
         Range.Normalize(Windows.Count);
+        HoldMechanics.EnsureLayerEnabled();
     }
 
     public JudgeSet Clone()

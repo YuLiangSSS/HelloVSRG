@@ -297,6 +297,11 @@ public static class JudgeSets
         // ---- 每个判定集自带的长条判定机制 ----
         public int HoldMechanic { get; set; }
         public double TailMultiplier { get; set; } = 1.5;
+        public double HeadMultiplier { get; set; } = 1.0;
+        public double CombinedMultiplier { get; set; } = 1.0;
+        public bool LayerHeadEnabled { get; set; }
+        public bool LayerTailEnabled { get; set; }
+        public bool LayerCombinedEnabled { get; set; } = true;
         public double OverholdMissMs { get; set; } = 120;
         public int OverholdThresholdTier { get; set; } = -1;
         /// <summary>新版「按住不松直接判定」；旧存档没有该字段时回退到 OverholdCap。</summary>
@@ -366,10 +371,15 @@ public static class JudgeSets
                     },
                     HoldMechanics = new HoldMechanics
                     {
-                        Kind = sm.HoldMechanic is >= 0 and <= 5
+                        Kind = sm.HoldMechanic is >= 0 and <= 6
                             ? (HoldMechanicKind)sm.HoldMechanic
                             : HoldMechanicKind.Combined,
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
+                        HeadWindowMultiplier = Math.Clamp(sm.HeadMultiplier, 0.5, 4.0),
+                        CombinedWindowMultiplier = Math.Clamp(sm.CombinedMultiplier, 0.5, 4.0),
+                        LayerHeadEnabled = sm.LayerHeadEnabled,
+                        LayerTailEnabled = sm.LayerTailEnabled,
+                        LayerCombinedEnabled = sm.LayerCombinedEnabled,
                         OverholdMissMs = Math.Clamp(sm.OverholdMissMs, 0, 2000),
                         OverholdThresholdTier = sm.OverholdThresholdTier,
                         OverholdJudge = sm.OverholdJudge ?? sm.OverholdCap,
@@ -440,6 +450,11 @@ public static class JudgeSets
                     LateFallbackTier = set.Range.LateFallbackTier,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
+                    HeadMultiplier = set.HoldMechanics.HeadWindowMultiplier,
+                    CombinedMultiplier = set.HoldMechanics.CombinedWindowMultiplier,
+                    LayerHeadEnabled = set.HoldMechanics.LayerHeadEnabled,
+                    LayerTailEnabled = set.HoldMechanics.LayerTailEnabled,
+                    LayerCombinedEnabled = set.HoldMechanics.LayerCombinedEnabled,
                     OverholdMissMs = set.HoldMechanics.OverholdMissMs,
                     OverholdThresholdTier = set.HoldMechanics.OverholdThresholdTier,
                     OverholdJudge = set.HoldMechanics.OverholdJudge,

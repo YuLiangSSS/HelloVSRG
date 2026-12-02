@@ -2336,7 +2336,7 @@ public sealed partial class PlayScreen : Screen
                         continue;
                     }
                 }
-                else if (_mechanics.Kind == HoldMechanicKind.Combined)
+                else if (_mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)
                 {
                     // ---- 可判定范围的偏晚截止也作用于长条面尾 ----
                     double rangeTailAfter = js.Range.LateEdge(js);
@@ -2454,7 +2454,7 @@ public sealed partial class PlayScreen : Screen
             // ---- 断手等待续接：到面尾绝对时刻（0ms 误差）仍未接上 → 立刻判 Miss ----
             // 不拖到最晚时刻才结算，避免长尾 Miss 卡住下一颗音符的头判定造成连崩
             if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
-                    or HoldMechanicKind.Combined
+                    or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
                 && note.AwaitingRebound && _songTime >= note.Data.EndTime)
             {
                 note.AwaitingRebound = false;
@@ -2527,7 +2527,7 @@ public sealed partial class PlayScreen : Screen
                 {
                     // 头尾结合也要等按住不松阈值过后再清理；否则阈值设得比 300ms 长时，
                     // 音符会先被清掉，永远等不到自动结算。
-                    double grace = _mechanics.Kind == HoldMechanicKind.Combined
+                    double grace = _mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
                         ? Math.Max(300.0, OverholdThresholdMs(js) + 100.0)
                         : 300.0;
                     if (_songTime > note.Data.EndTime + grace)
@@ -2535,7 +2535,7 @@ public sealed partial class PlayScreen : Screen
                         // 兜底：只判面头机制补一条面头判定；头尾结合补一条按上限的结算。
                         if (note.Hit && !note.ReleaseJudged)
                         {
-                            if (_mechanics.Kind == HoldMechanicKind.Combined)
+                            if (_mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)
                             {
                                 note.Overheld = true;
                                 note.ReleaseJudged = true;
@@ -2601,7 +2601,7 @@ public sealed partial class PlayScreen : Screen
 
         // ---- 头尾分开 / 断面身 / 头尾结合：先看有没有等待续接的长条 ----
         if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
-            or HoldMechanicKind.Combined)
+            or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)
         {
             foreach (var note in _visual)
             {
@@ -2793,7 +2793,7 @@ public sealed partial class PlayScreen : Screen
         Rebounded = note.Rebounded,
         BodyBroken = note.HadBodyBreak || note.Broken,
         BodyBreakComboHandled = note.BodyBreakComboHandled,
-        CombinedMean = note.Data.IsHold && _mechanics.Kind == HoldMechanicKind.Combined,
+        CombinedMean = note.Data.IsHold && _mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };

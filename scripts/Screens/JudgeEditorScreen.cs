@@ -858,18 +858,112 @@ public sealed partial class JudgeEditorScreen : Screen
             Ui.T("hold.noTailCombo"),
             Ui.T("hold.bodyNoCombo"),
             Ui.T("hold.headOnly"),
-            Ui.T("hold.breakBody"));
+            Ui.T("hold.breakBody"),
+            Ui.T("hold.doubleCombined"));
         kindOption.Selected = (int)mech.Kind;
         kindOption.Disabled = !editable;
         kindOption.ItemSelected += index =>
         {
-            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 5);
+            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 6);
+            mech.EnsureLayerEnabled();
             SaveEdits();
             RebuildDetail();   // 切换机制后说明文字要变
         };
         kindRow.AddChild(kindOption);
         kindRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(kindRow);
+
+        // 头尾双重结合：三条机制分别开关 + 各自乘数
+        if (mech.Kind == HoldMechanicKind.DoubleCombined)
+        {
+            var layerHint = Ui.MakeLabel(Ui.T("hold.layerHint"), 12, TextDim);
+            layerHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(layerHint);
+
+            var layerHead = new CheckBox
+            {
+                Text = Ui.T("hold.layerHead"),
+                ButtonPressed = mech.LayerHeadEnabled,
+                TooltipText = Ui.T("hold.layerHeadNote"),
+                Disabled = !editable,
+            };
+            layerHead.Toggled += on =>
+            {
+                if (!on && !mech.LayerTailEnabled && !mech.LayerCombinedEnabled)
+                {
+                    layerHead.SetPressedNoSignal(true);
+                    return;
+                }
+                mech.LayerHeadEnabled = on;
+                SaveEdits();
+                RebuildDetail();
+            };
+            box.AddChild(layerHead);
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.headMultiplier"), 0.5, 4.0, 0.05,
+                mech.HeadWindowMultiplier, editable,
+                v =>
+                {
+                    mech.HeadWindowMultiplier = v;
+                    SaveEdits();
+                    UpdateExplain(set, mech.TailWindowMultiplier, null);
+                }, mech.LayerHeadEnabled));
+
+            var layerTail = new CheckBox
+            {
+                Text = Ui.T("hold.layerTail"),
+                ButtonPressed = mech.LayerTailEnabled,
+                TooltipText = Ui.T("hold.layerTailNote"),
+                Disabled = !editable,
+            };
+            layerTail.Toggled += on =>
+            {
+                if (!on && !mech.LayerHeadEnabled && !mech.LayerCombinedEnabled)
+                {
+                    layerTail.SetPressedNoSignal(true);
+                    return;
+                }
+                mech.LayerTailEnabled = on;
+                SaveEdits();
+                RebuildDetail();
+            };
+            box.AddChild(layerTail);
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.tailMultiplier"), 0.5, 4.0, 0.05,
+                mech.TailWindowMultiplier, editable,
+                v =>
+                {
+                    mech.TailWindowMultiplier = v;
+                    SaveEdits();
+                    UpdateExplain(set, v, null);
+                }, mech.LayerTailEnabled));
+
+            var layerCombined = new CheckBox
+            {
+                Text = Ui.T("hold.layerCombined"),
+                ButtonPressed = mech.LayerCombinedEnabled,
+                TooltipText = Ui.T("hold.layerCombinedNote"),
+                Disabled = !editable,
+            };
+            layerCombined.Toggled += on =>
+            {
+                if (!on && !mech.LayerHeadEnabled && !mech.LayerTailEnabled)
+                {
+                    layerCombined.SetPressedNoSignal(true);
+                    return;
+                }
+                mech.LayerCombinedEnabled = on;
+                SaveEdits();
+                RebuildDetail();
+            };
+            box.AddChild(layerCombined);
+            box.AddChild(MakeMechanicSlider(Ui.T("hold.combinedMultiplier"), 0.5, 4.0, 0.05,
+                mech.CombinedWindowMultiplier, editable,
+                v =>
+                {
+                    mech.CombinedWindowMultiplier = v;
+                    SaveEdits();
+                    UpdateExplain(set, mech.TailWindowMultiplier, null);
+                }, mech.LayerCombinedEnabled));
+        }
 
         // 面尾乘数（头尾结合 / 头尾分开 / 断面身用得上；只判面头类机制与它无关）
         if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
@@ -885,7 +979,8 @@ public sealed partial class JudgeEditorScreen : Screen
         }
 
         // 按住不松：阈值（选判定窗口或手动 ms）+ 判定上限
-        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+            or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             int worst = set.Windows.Count - 1;
             var thresholdBox = new VBoxContainer();
@@ -976,8 +1071,9 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(overholdRow);
         }
 
-        // 头尾结合 / 头尾分开 / 断面身：面尾续接上限（选择具体判定档位）
-        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        // 头尾结合 / 头尾双重结合 / 头尾分开 / 断面身：面尾续接上限（选择具体判定档位）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+            or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             int worst = set.Windows.Count - 1;
             var reboundRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
@@ -1037,7 +1133,8 @@ public sealed partial class JudgeEditorScreen : Screen
         }
 
         // 断面身变色程度（0 = 不变色）
-        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.BreakBody)
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+            or HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.brokenFade"), 0, 1, 0.05,
                 mech.BrokenBodyFade, editable,
@@ -1113,6 +1210,17 @@ public sealed partial class JudgeEditorScreen : Screen
                 m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}");
         }
 
+        if (m.Kind == HoldMechanicKind.DoubleCombined)
+        {
+            return Ui.T("hold.explainDoubleCombined",
+                m.LayerHeadEnabled ? Ui.T("hold.switchOn") : Ui.T("hold.switchOff"),
+                $"{m.HeadWindowMultiplier:0.00}",
+                m.LayerTailEnabled ? Ui.T("hold.switchOn") : Ui.T("hold.switchOff"),
+                $"{m.TailWindowMultiplier:0.00}",
+                m.LayerCombinedEnabled ? Ui.T("hold.switchOn") : Ui.T("hold.switchOff"),
+                $"{m.CombinedWindowMultiplier:0.00}");
+        }
+
         if (m.Kind == HoldMechanicKind.NoTailCombo)
             return Ui.T("hold.explainNoTailCombo", $"{bestWindow:0.#}");
 
@@ -1175,7 +1283,7 @@ public sealed partial class JudgeEditorScreen : Screen
 
     /// <summary>一行滑条（带数值），用于机制参数。</summary>
     private Control MakeMechanicSlider(string title, double min, double max, double step,
-        double value, bool editable, Action<double> onChange)
+        double value, bool editable, Action<double> onChange, bool enabled = true)
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         row.AddThemeConstantOverride("separation", 12);
@@ -1192,7 +1300,7 @@ public sealed partial class JudgeEditorScreen : Screen
             Step = step,
             CustomMinimumSize = new Vector2(280, 28),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            Disabled = !editable,
+            Disabled = !editable || !enabled,
         };
         slider.SetValueSilent(value);
         row.AddChild(slider);

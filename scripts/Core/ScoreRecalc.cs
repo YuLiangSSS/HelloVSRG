@@ -85,8 +85,8 @@ public static class ScoreRecalc
             return judge;
         }
 
-        // 头尾结合：按住不松直接按目标判定集的「按住不松判定」重算。
-        if (kind == HoldMechanicKind.Combined)
+        // 头尾结合 / 头尾双重结合：按住不松直接按目标判定集的「按住不松判定」重算。
+        if (kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)
         {
             if (v.Overheld && mech != null)
             {
@@ -98,7 +98,9 @@ public static class ScoreRecalc
             // 新版头尾结合一律按合成均值判定；旧存档记录没有 CombinedMean 标记，
             // 继续走旧版的 dropped 规则，保证历史成绩换算不被抬高。
             int judge = v.CombinedMean && mech != null
-                ? mech.JudgeCombined(js, v.Head, v.Tail)
+                ? (kind == HoldMechanicKind.DoubleCombined
+                    ? mech.JudgeDoubleCombined(js, v.Head, v.Tail)
+                    : mech.JudgeCombined(js, v.Head, v.Tail))
                 : JudgeHoldLegacy(js, v.Head, v.Tail, v.Dropped);
             judge = ApplyRangeToHoldJudge(js, v.Head, v.Tail, judge);
             // 断手续接过：受「断面身影响尾判上限」控制，最高只能拿到「面尾续接上限」档位。
@@ -152,7 +154,9 @@ public static class ScoreRecalc
         }
 
         if (mech != null)
-            return mech.JudgeCombined(set, headDelta, releaseDelta);
+            return mech.Kind == HoldMechanicKind.DoubleCombined
+                ? mech.JudgeDoubleCombined(set, headDelta, releaseDelta)
+                : mech.JudgeCombined(set, headDelta, releaseDelta);
 
         double mean = (releaseAbs + headAbs) * 0.5;
         for (int i = 0; i < windows.Count - 1; i++)
@@ -284,7 +288,8 @@ public static class ScoreRecalc
             if (v.ComboReset)
             {
                 var resetKind = set.HoldMechanics?.Kind ?? HoldMechanicKind.Combined;
-                if (resetKind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                if (resetKind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+                        or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
                     && set.HoldMechanics?.BodyBreakBreaksCombo == true)
                     combo = 0;
                 continue;

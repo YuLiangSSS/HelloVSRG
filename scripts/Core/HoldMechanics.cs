@@ -48,6 +48,13 @@ public enum HoldMechanicKind
     /// 到面尾绝对时刻仍未接上 → 直接判 Miss（不拖到最晚时刻，避免连崩）。
     /// </summary>
     BreakBody = 5,
+
+    /// <summary>
+    /// 头尾双重结合：面头机制、面尾机制、综合机制可分别开关。
+    /// 每个开启的机制各算一条判定，最终取其中最差（最低）的一条；
+    /// 全符合才能获得高判。
+    /// </summary>
+    DoubleCombined = 6,
 }
 
 /// <summary>
@@ -78,6 +85,21 @@ public sealed class HoldMechanics
     /// - 头尾结合：面尾误差先除以这个值，再与头误差取均值参与判定
     /// </summary>
     public double TailWindowMultiplier = 1.5;
+
+    /// <summary>头尾双重结合：面头机制的窗口乘数（越大越宽容）。</summary>
+    public double HeadWindowMultiplier = 1.0;
+
+    /// <summary>头尾双重结合：综合机制的窗口乘数（越大越宽容）。</summary>
+    public double CombinedWindowMultiplier = 1.0;
+
+    /// <summary>头尾双重结合：是否启用面头机制（默认关闭，只开综合机制）。</summary>
+    public bool LayerHeadEnabled;
+
+    /// <summary>头尾双重结合：是否启用面尾机制（默认关闭，只开综合机制）。</summary>
+    public bool LayerTailEnabled;
+
+    /// <summary>头尾双重结合：是否启用综合机制（默认开启）。</summary>
+    public bool LayerCombinedEnabled = true;
 
     /// <summary>
     /// 「按住不松」手动阈值（毫秒）：仅当 <see cref="OverholdThresholdTier"/> = -1 时使用。
@@ -138,6 +160,11 @@ public sealed class HoldMechanics
     {
         Kind = Kind,
         TailWindowMultiplier = TailWindowMultiplier,
+        HeadWindowMultiplier = HeadWindowMultiplier,
+        CombinedWindowMultiplier = CombinedWindowMultiplier,
+        LayerHeadEnabled = LayerHeadEnabled,
+        LayerTailEnabled = LayerTailEnabled,
+        LayerCombinedEnabled = LayerCombinedEnabled,
         OverholdMissMs = OverholdMissMs,
         OverholdThresholdTier = OverholdThresholdTier,
         OverholdJudge = OverholdJudge,
@@ -191,6 +218,69 @@ public sealed class HoldMechanics
         return worst;
     }
 
+    /// <summary>按乘数扩窗后的单事件判定（面头机制 / 面尾机制共用）。</summary>
+    private static int JudgeScaled(JudgeSet set, double error, double multiplier)
+    {
+        var windows = set.Windows;
+        int worst = set.WorstIndex;
+        double abs = Math.Abs(error);
+        double m = Math.Clamp(multiplier, 0.5, 4.0);
+
+        for (int i = 0; i < worst; i++)
+        {
+            var w = windows[i];
+            double limit = (error < 0 ? Math.Abs(w.Early) : w.Late) * m;
+            if (abs <= limit) return i;
+        }
+
+        return worst;
+    }
+
+    /// <summary>
+    /// 头尾双重结合：面头、面尾、综合三条机制分别判定，取其中最差的一档。
+    /// 未启用的机制不参与；至少启用一条，全部关闭时按 Miss 处理。
+    /// </summary>
+    public int JudgeDoubleCombined(JudgeSet set, double headError, double tailError)
+    {
+        int worst = set.WorstIndex;
+        int result = -1;
+
+        void Take(int judge)
+        {
+            result = result < 0 ? judge : Math.Max(result, judge);
+        }
+
+        if (LayerHeadEnabled)
+            Take(JudgeScaled(set, headError, HeadWindowMultiplier));
+
+        if (LayerTailEnabled)
+            Take(JudgeScaled(set, tailError, TailWindowMultiplier));
+
+        if (LayerCombinedEnabled)
+        {
+            double mean = (Math.Abs(headError) + Math.Abs(tailError)) * 0.5;
+            mean /= Math.Clamp(CombinedWindowMultiplier, 0.5, 4.0);
+            Take(JudgeMean(set, mean));
+        }
+
+        return result < 0 ? worst : result;
+    }
+
+    /// <summary>综合机制：给定已算好的误差均值，按窗口逐档比较；均值恒为非负。</summary>
+    private static int JudgeMean(JudgeSet set, double mean)
+    {
+        int worst = set.WorstIndex;
+
+        for (int i = 0; i < worst; i++)
+        {
+            var w = set.Windows[i];
+            double meanLimit = Math.Max(Math.Abs(w.Early), w.Late);
+            if (mean <= meanLimit) return i;
+        }
+
+        return worst;
+    }
+
     /// <summary>
     /// 断手续接过后的判定上限：返回不优于「面尾续接上限」的档位。
     /// <see cref="ReboundCapsTail"/> 关闭时不降级。索引从最好档数起，越大越差。
@@ -199,6 +289,14 @@ public sealed class HoldMechanics
     {
         if (!ReboundCapsTail) return judge;
         return Math.Max(judge, Math.Clamp(ReboundMaxTier, 0, worstIndex));
+    }
+
+    /// <summary>头尾双重结合至少保留一条机制；全关时强制打开综合机制。</summary>
+    public void EnsureLayerEnabled()
+    {
+        if (Kind != HoldMechanicKind.DoubleCombined) return;
+        if (!LayerHeadEnabled && !LayerTailEnabled && !LayerCombinedEnabled)
+            LayerCombinedEnabled = true;
     }
 
     /// <summary>解析当前配置下的按住不松阈值；判定集会按音符 BPM 传入实际窗口。</summary>
