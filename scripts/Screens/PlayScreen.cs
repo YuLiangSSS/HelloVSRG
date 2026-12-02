@@ -2793,7 +2793,7 @@ public sealed partial class PlayScreen : Screen
         Rebounded = note.Rebounded,
         BodyBroken = note.HadBodyBreak || note.Broken,
         BodyBreakComboHandled = note.BodyBreakComboHandled,
-        CombinedMean = note.Data.IsHold && _mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined,
+        CombinedMean = note.Data.IsHold && (_mechanics.Kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined),
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };

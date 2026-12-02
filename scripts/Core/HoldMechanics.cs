@@ -76,8 +76,8 @@ public enum HoldMechanicKind
 /// </summary>
 public sealed class HoldMechanics
 {
-    /// <summary>当前机制种类。</summary>
-    public HoldMechanicKind Kind = HoldMechanicKind.Combined;
+    /// <summary>当前机制种类（新的「头尾结合」即头尾双重结合判定）。</summary>
+    public HoldMechanicKind Kind = HoldMechanicKind.DoubleCombined;
 
     /// <summary>
     /// 面尾窗口乘数。

@@ -60,7 +60,7 @@ public static class ScoreRecalc
 
         // 长条：
         var mech = set.HoldMechanics;
-        var kind = mech?.Kind ?? HoldMechanicKind.Combined;
+        var kind = mech?.Kind ?? HoldMechanicKind.DoubleCombined;
 
         // 只判面头的机制：准确率只看面头（面尾/面身不参与准确率）
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
@@ -243,7 +243,7 @@ public static class ScoreRecalc
         if (v.BodyBroken && mech?.BodyBreakBreaksCombo == true && !v.BodyBreakComboHandled)
             return ComboBreak;
 
-        var kind = mech?.Kind ?? HoldMechanicKind.Combined;
+        var kind = mech?.Kind ?? HoldMechanicKind.DoubleCombined;
         switch (kind)
         {
             case HoldMechanicKind.HeadOnly:
@@ -287,7 +287,7 @@ public static class ScoreRecalc
             // 是否真的断连取决于目标判定集的「面身松开断连」开关。
             if (v.ComboReset)
             {
-                var resetKind = set.HoldMechanics?.Kind ?? HoldMechanicKind.Combined;
+                var resetKind = set.HoldMechanics?.Kind ?? HoldMechanicKind.DoubleCombined;
                 if (resetKind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
                         or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
                     && set.HoldMechanics?.BodyBreakBreaksCombo == true)

@@ -852,19 +852,25 @@ public sealed partial class JudgeEditorScreen : Screen
 
         var kindOption = Ui.MakeOption(15);
         kindOption.CustomMinimumSize = new Vector2(340, 36);
+        // 旧的「头尾结合」已并入新的头尾双重结合，统一显示为「头尾结合」。
+        // 0 号项 = 头尾结合（DoubleCombined），其余按 enum 值 1..5 排列。
         Ui.FillOption(kindOption,
-            Ui.T("hold.combined"),
+            Ui.T("hold.doubleCombined"),
             Ui.T("hold.separate"),
             Ui.T("hold.noTailCombo"),
             Ui.T("hold.bodyNoCombo"),
             Ui.T("hold.headOnly"),
-            Ui.T("hold.breakBody"),
-            Ui.T("hold.doubleCombined"));
-        kindOption.Selected = (int)mech.Kind;
+            Ui.T("hold.breakBody"));
+        kindOption.Selected = mech.Kind is HoldMechanicKind.DoubleCombined or HoldMechanicKind.Combined
+            ? 0
+            : (int)mech.Kind;
         kindOption.Disabled = !editable;
         kindOption.ItemSelected += index =>
         {
-            mech.Kind = (HoldMechanicKind)Math.Clamp((int)index, 0, 6);
+            int selected = (int)index;
+            mech.Kind = selected == 0
+                ? HoldMechanicKind.DoubleCombined
+                : (HoldMechanicKind)Math.Clamp(selected, 1, 5);
             mech.EnsureLayerEnabled();
             SaveEdits();
             RebuildDetail();   // 切换机制后说明文字要变

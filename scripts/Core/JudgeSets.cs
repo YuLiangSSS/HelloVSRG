@@ -371,9 +371,13 @@ public static class JudgeSets
                     },
                     HoldMechanics = new HoldMechanics
                     {
-                        Kind = sm.HoldMechanic is >= 0 and <= 6
-                            ? (HoldMechanicKind)sm.HoldMechanic
-                            : HoldMechanicKind.Combined,
+                        // 旧版的 0 = 旧「头尾结合」，现已统一迁移为头尾双重结合。
+                        Kind = sm.HoldMechanic switch
+                        {
+                            0 => HoldMechanicKind.DoubleCombined,
+                            >= 1 and <= 6 => (HoldMechanicKind)sm.HoldMechanic,
+                            _ => HoldMechanicKind.DoubleCombined,
+                        },
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         HeadWindowMultiplier = Math.Clamp(sm.HeadMultiplier, 0.5, 4.0),
                         CombinedWindowMultiplier = Math.Clamp(sm.CombinedMultiplier, 0.5, 4.0),
