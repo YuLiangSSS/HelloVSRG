@@ -12,6 +12,7 @@ public enum HoldMechanicKind
     /// <summary>
     /// 头尾结合：头尾各自记误差，结算时取「|头| 与头尾加权均值」双重约束，
     /// 从好到差扫档。一个面只产生一条判定记录。
+    /// 同时支持断面身续接、面身松开断连与面尾续接上限。
     /// </summary>
     Combined = 0,
 
@@ -56,11 +57,15 @@ public enum HoldMechanicKind
 /// - 面头按普通音符判
 /// - 面尾窗口 = 普通窗口 × TailWindowMultiplier（osu score v2 默认 1.5x），提前/延后松手都在窗口内判定
 /// - 一直按着不松：超过「不松阈值」直接判为 OverholdJudge（默认 = Miss，也可选任意档位）
-/// - 早于整个面尾窗口松手：先算 Miss；「补按窗口」内补按了，最多只能给到「补按档位」
+/// - 早于整个面尾窗口松手 = 断面身：面尾时刻前可续接，不续接判 Miss；
+///   续接后的尾判受 ReboundMaxTier / ReboundCapsTail 限制
 ///
 /// 头尾结合的语义：
 /// - 面尾也参与计算，用 TailMultiplier 放大面尾误差的权重影响
 ///   （乘数 &gt; 1 时面尾更「宽容」，因为它把面尾误差缩小后再参与均值）
+/// - 面尾窗口打开前松手会进入「断面身」状态，可以续接；
+///   续接后的最终判定按 ReboundMaxTier / ReboundCapsTail 限制
+/// - 断面身的瞬间可以按 BodyBreakBreaksCombo 立即断连
 /// </summary>
 public sealed class HoldMechanics
 {
@@ -94,12 +99,13 @@ public sealed class HoldMechanics
     public int OverholdJudge = -1;
 
     /// <summary>
-    /// 「补按档位」：未到尾松手后如果补按了，最高只能判到这一档。
-    /// 用「从最好档数起的索引」，0 = 最好档，1 = 倒第二档。
+    /// 「面尾续接上限」：断面身后在面尾时刻前重新接上，最终判定最高只能拿到这一档。
+    /// 用「从最好档数起的索引」，0 = 最好档，1 = 第二档，依此类推。
+    /// 头尾结合 / 头尾分开 / 断面身三种机制共用。
     /// </summary>
     public int ReboundMaxTier = 1;
 
-    /// <summary>补按窗口（毫秒）：松手后多久之内补按算有效。</summary>
+    /// <summary>补按窗口（毫秒）：旧版「松手后补按」机制的遗留参数，现已不参与判定。</summary>
     public double ReboundWindowMs = 200;
 
     /// <summary>
@@ -115,7 +121,7 @@ public sealed class HoldMechanics
     public bool BreakForceMiss;
 
     /// <summary>
-    /// 面身松开（断面身 / 头尾分开下面尾窗口打开前松手）时是否立即断连。
+    /// 面身松开（头尾结合 / 头尾分开 / 断面身下面尾窗口打开前松手）时是否立即断连。
     /// 与「影响尾判上限」互相独立：开了它，就算断手后续接成功、尾判拿到好档，连击也已经清零。
     /// 默认 false（断面身本身不断连，只有最终判定档位按断连规则结算）。
     /// </summary>
@@ -124,6 +130,7 @@ public sealed class HoldMechanics
     /// <summary>
     /// 面身松开后（断手续接 / 面尾时刻未接上）是否按「面尾续接上限」限制尾判档位。
     /// 关闭后续接不影响尾判，尾判按正常面尾窗口判。与「面身松开断连」互相独立。默认 true。
+    /// 头尾结合 / 头尾分开 / 断面身三种机制共用。
     /// </summary>
     public bool ReboundCapsTail = true;
 
@@ -144,7 +151,7 @@ public sealed class HoldMechanics
 
     /// <summary>
     /// 头尾结合时，面尾误差按乘数折算后的值（乘数 &gt; 1 表示面尾更宽容）。
-    /// 展示用：让玩家看到实际参与计算的数值。
+    /// 判定与界面说明共用同一套折算，保证显示数值就是实际参与计算的数值。
     /// </summary>
     public double ScaleTailErrorForCombined(double tailError)
     {
@@ -157,6 +164,41 @@ public sealed class HoldMechanics
     {
         double scaledTail = ScaleTailErrorForCombined(tailError);
         return (Math.Abs(headError) + Math.Abs(scaledTail)) * 0.5;
+    }
+
+    /// <summary>
+    /// 头尾结合的核心判定：面头误差与「面尾误差 ÷ 乘数」的均值双重约束，
+    /// 从最好档往差档扫。按住不松 / 续接上限由调用方另外处理。
+    /// </summary>
+    public int JudgeCombined(JudgeSet set, double headError, double tailError)
+    {
+        var windows = set.Windows;
+        if (windows.Count == 0) return 0;
+
+        int worst = set.WorstIndex;
+        double headAbs = Math.Abs(headError);
+        double mean = CombinedMean(headError, tailError);
+
+        for (int i = 0; i < worst; i++)
+        {
+            var w = windows[i];
+            // 头误差有正负，按对应方向的窗口比较；均值恒为非负，取该档较宽的一侧。
+            double headLimit = headError < 0 ? Math.Abs(w.Early) : w.Late;
+            double meanLimit = Math.Max(Math.Abs(w.Early), w.Late);
+            if (headAbs <= headLimit && mean <= meanLimit) return i;
+        }
+
+        return worst;
+    }
+
+    /// <summary>
+    /// 断手续接过后的判定上限：返回不优于「面尾续接上限」的档位。
+    /// <see cref="ReboundCapsTail"/> 关闭时不降级。索引从最好档数起，越大越差。
+    /// </summary>
+    public int CapRejoinedJudge(int judge, int worstIndex)
+    {
+        if (!ReboundCapsTail) return judge;
+        return Math.Max(judge, Math.Clamp(ReboundMaxTier, 0, worstIndex));
     }
 
     /// <summary>解析当前配置下的按住不松阈值；判定集会按音符 BPM 传入实际窗口。</summary>

@@ -443,6 +443,12 @@ public sealed partial class PlayScreen : Screen
         /// <summary>当前处于断面身状态（视觉变暗提示，续接后恢复）。</summary>
         public bool Broken;
 
+        /// <summary>这根长条发生过面身松开（用于结算连击 / 判定原料，不随续接清除）。</summary>
+        public bool HadBodyBreak;
+
+        /// <summary>面身松开瞬间已经记录过独立的连击清零事件，最终判定不再重复清零。</summary>
+        public bool BodyBreakComboHandled;
+
         /// <summary>判定已完毕（米命中/漏接，或面尾已结算），按消失方式等待移除。</summary>
         public bool JudgeDone;
     }
@@ -2088,8 +2094,8 @@ public sealed partial class PlayScreen : Screen
     /// <summary>
     /// 长条最终判定：头与尾分开记录误差，再合成一个档位。
     ///
-    /// 机制与 YAVSRG 的 OsuHolds.ln_judgement 一致：
-    /// - 正常按到底：取 |头误差| 与 |尾误差| 的平均值，从最好档往差档扫，
+    /// 与 <see cref="ScoreRecalc.JudgeHold"/> 共用同一套算法，保证游玩与判定换算一致：
+    /// - 正常按到底：取 |头误差| 与「尾误差 ÷ 面尾乘数」的平均值，从最好档往差档扫，
     ///   「头误差」和「均值」**同时**落在某档窗口内才算该档
     /// - 提前松手（断）：按松手时机判，太早直接最差档
     /// - 按过头：不惩罚最重，按中等档位处理（osu 的 overhold 行为）
@@ -2099,58 +2105,12 @@ public sealed partial class PlayScreen : Screen
     /// <param name="dropped">是否中途松手</param>
     /// <param name="overheld">是否按过头</param>
     private int JudgeHold(JudgeSet js, double headDelta, double releaseDelta, bool dropped, bool overheld)
-    {
-        var windows = js.Windows;
-        int worst = js.WorstIndex;
-
-        if (windows.Count == 0) return worst;
-
-        // 窗口需要 2 档以上才有意义；只有 1 档时直接给那一档
-        if (windows.Count < 3) return dropped || overheld ? worst : 0;
-
-        double headAbs = Math.Abs(headDelta);
-        double releaseAbs = Math.Abs(releaseDelta);
-
-        // 按过头：osu 有专门的 overhold 窗口（200/100/50），
-        // 惩罚不重：从头误差找「从最好档起第一个命中的中段档」，
-        // 也就是按得多准就给多好的中档，但不会给最好档
-        if (overheld)
-        {
-            for (int i = 1; i < worst; i++)
-            {
-                if (headAbs <= windows[i].Late) return i;
-            }
-            return worst;
-        }
-
-        // 提前松手：osu 的规则是二选一——
-        // 早于 50 窗口松开 = MISS；否则最多给 50 档（没有更好的档）
-        if (dropped)
-        {
-            // 找 50 档（最差档前面那个非 Miss 档）的窗口
-            int fifty = Math.Max(0, worst - 1);
-            double fiftyWindow = windows[fifty].Late;
-
-            if (releaseDelta < 0 && releaseAbs > fiftyWindow) return worst;
-            return fifty;
-        }
-
-        // 正常按到底：均值 + 头误差双重约束（osu 机制）
-        double mean = (releaseAbs + headAbs) * 0.5;
-
-        // 最后一个非 Miss 档（50 档）只要求均值，不需要头也在里面
-        for (int i = 0; i < windows.Count - 1; i++)
-        {
-            var w = windows[i];
-            if (headAbs <= w.Late && mean <= w.Late) return i;
-        }
-
-        return worst;
-    }
+        => ScoreRecalc.JudgeHold(js, headDelta, releaseDelta, dropped, overheld, _mechanics);
 
     /// <summary>
-    /// V2 面尾的最大有效窗口（最差非 Miss 档 × 乘数）。
-    /// 只要松手点落在该范围内，就应按正常尾判处理，而不是算「中途断手」。
+    /// 面尾的最大有效窗口（最差非 Miss 档 × 乘数）。
+    /// 只要松手点落在该范围内，就按正常尾判处理；超出才算「断面身」。
+    /// 头尾分开 / 断面身 / 头尾结合三种机制共用这个阈值。
     /// </summary>
     private double MaxTailWindow(JudgeSet js)
     {
@@ -2349,10 +2309,13 @@ public sealed partial class PlayScreen : Screen
                         note.Holding = false;
                         note.ReleaseDelta = tailDelta;
                         note.Broken = true;
+                        note.HadBodyBreak = true;
+                        // 新的一次断手：只有这次断手之后又接上，才算「续接过」。
+                        note.Rebounded = false;
 
                         // 面身松开断连（与「断面身影响尾判上限」分开设置）：
-                        // 断手瞬间立即清零连击，即使之后续接成功也不再恢复
-                        if (_mechanics.BodyBreakBreaksCombo) _combo = 0;
+                        // 断手瞬间立即清零连击，即使之后续接成功也不再恢复。
+                        ApplyBodyBreakComboReset(note);
 
                         if (breakBody && _mechanics.BreakForceMiss)
                         {
@@ -2390,11 +2353,40 @@ public sealed partial class PlayScreen : Screen
                     // ---- 中途松手（或在阈值内正常松手）----
                     if (!held)
                     {
+                        double tailDelta = _songTime - note.Data.EndTime;
+
+                        // 面尾窗口打开前松手 = 断面身：
+                        // 不立刻判死，允许在面尾绝对时刻前接上；接上后按续接上限结算。
+                        // 到面尾时刻仍未接上则由下面的「等待续接」分支判 Miss。
+                        if (_songTime < note.Data.EndTime && Math.Abs(tailDelta) > MaxTailWindow(js))
+                        {
+                            note.Holding = false;
+                            note.ReleaseDelta = tailDelta;
+                            note.Broken = true;
+                            note.HadBodyBreak = true;
+                            // 新的一次断手：只有这次断手之后又接上，才算「续接过」。
+                            note.Rebounded = false;
+                            note.AwaitingRebound = true;
+                            note.ReboundAt = _songTime;
+
+                            // 面身松开断连（与「断面身影响尾判上限」分开设置）：
+                            // 断手瞬间立即清零连击，即使之后续接成功也不再恢复。
+                            ApplyBodyBreakComboReset(note);
+                            continue;
+                        }
+
                         bool early = _songTime < note.Data.EndTime;
                         note.HoldDone = true;
-                        note.Dropped = early;
-                        note.ReleaseDelta = _songTime - note.Data.EndTime;
-                        AddJudgement(JudgeHold(js, note.HeadDelta, note.ReleaseDelta, early, false), note);
+                        // 断过身也算中途松过手：换算到「无尾判 / 面身不计连击」时仍能断连。
+                        note.Dropped = early || note.HadBodyBreak;
+                        note.ReleaseDelta = tailDelta;
+                        // 面尾窗口内的提前松手也走「头尾加权均值」，
+                        // 这样面尾偏 40ms（无论偏早还是偏晚）都能落在同一档。
+                        int judge = JudgeHold(js, note.HeadDelta, tailDelta, false, false);
+                        // 断手续接过：按「面尾续接上限」限制最终判定档位。
+                        if (note.Rebounded)
+                            judge = _mechanics.CapRejoinedJudge(judge, js.WorstIndex);
+                        AddJudgement(judge, note);
                         note.JudgeDone = true;
                         continue;
                     }
@@ -2436,9 +2428,11 @@ public sealed partial class PlayScreen : Screen
             // ---- 断手等待续接：到面尾绝对时刻（0ms 误差）仍未接上 → 立刻判 Miss ----
             // 不拖到最晚时刻才结算，避免长尾 Miss 卡住下一颗音符的头判定造成连崩
             if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                    or HoldMechanicKind.Combined
                 && note.AwaitingRebound && _songTime >= note.Data.EndTime)
             {
                 note.AwaitingRebound = false;
+                note.Broken = false;
                 note.HoldDone = true;
                 note.ReleaseJudged = true;
                 note.Dropped = true;
@@ -2465,6 +2459,9 @@ public sealed partial class PlayScreen : Screen
                     //（面尾按续接上限结算），面尾时刻仍未接上 → 面尾 Miss
                     note.AwaitingRebound = true;
                     note.Broken = true;
+                    note.HadBodyBreak = true;
+                    // 面头 Miss 本身已经清过一次连击，后续面尾记录不再重复清。
+                    if (_mechanics.BodyBreakBreaksCombo) note.BodyBreakComboHandled = true;
                 }
                 else
                 {
@@ -2569,18 +2566,22 @@ public sealed partial class PlayScreen : Screen
         if (_finished || _autoplay != null) return;
         if (column < 0 || column >= _keyCount) return;
 
-        // ---- 头尾分开 / 断面身：先看有没有等待续接的长条 ----
-        if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        // ---- 头尾分开 / 断面身 / 头尾结合：先看有没有等待续接的长条 ----
+        if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+            or HoldMechanicKind.Combined)
         {
             foreach (var note in _visual)
             {
                 if (!note.AwaitingRebound || note.Data.Column != column) continue;
+                // 面尾绝对时刻之后不能再续接（否则会凭空绕过后半段）
+                if (_songTime >= note.Data.EndTime) continue;
 
                 // 续接：恢复按住状态，不产生额外判定。
                 // 面尾判定推迟到松手 / 面尾时刻结算，并按「面尾续接上限」降级。
                 // 面头 Miss 后的面身接上同样走这里（Hit/Missed 转为断面身状态）。
                 note.AwaitingRebound = false;
                 note.Holding = true;
+                note.Broken = false;   // 视觉恢复；HadBodyBreak 保留给结算
                 note.Rebounded = true;
                 note.Hit = true;
                 note.Missed = false;
@@ -2656,6 +2657,24 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>按（可能已按 BPM 解析的）判定集把时间偏移折算成档位索引。</summary>
     private int JudgeOf(JudgeSet js, double offset) => js.Judge(offset);
+
+    /// <summary>
+    /// 面身松开瞬间的连击清零：同时写一条只影响连击的事件记录，
+    /// 让结算/换算时的最大连击与实时 HUD 保持一致。
+    /// </summary>
+    private void ApplyBodyBreakComboReset(RuntimeNote note)
+    {
+        if (!_mechanics.BodyBreakBreaksCombo) return;
+
+        _combo = 0;
+        note.BodyBreakComboHandled = true;
+        _verdicts.Add(new NoteVerdict
+        {
+            ComboReset = true,
+            Judge = -1,
+            Bpm = BpmAt(note.Data.Time),
+        });
+    }
 
     private void AddJudgement(int judge) => AddJudgement(judge, null);
 
@@ -2738,7 +2757,9 @@ public sealed partial class PlayScreen : Screen
             && _mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
             && note.ReleaseJudged,
         Rebounded = note.Rebounded,
-        BodyBroken = note.Broken,
+        BodyBroken = note.HadBodyBreak || note.Broken,
+        BodyBreakComboHandled = note.BodyBreakComboHandled,
+        CombinedMean = note.Data.IsHold && _mechanics.Kind == HoldMechanicKind.Combined,
         Judge = judge,
         Bpm = BpmAt(note.Data.Time),
     };

@@ -844,8 +844,8 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(overholdRow);
         }
 
-        // 头尾分开 / 断面身专属：面尾续接上限（同样改成选择具体判定档位）
-        if (mech.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+        // 头尾结合 / 头尾分开 / 断面身：面尾续接上限（选择具体判定档位）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
         {
             int worst = set.Windows.Count - 1;
             var reboundRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
@@ -880,7 +880,12 @@ public sealed partial class JudgeEditorScreen : Screen
                 TooltipText = Ui.T("hold.bodyBreakComboNote"),
                 Disabled = !editable,
             };
-            bodyBreakCombo.Toggled += on => { mech.BodyBreakBreaksCombo = on; SaveEdits(); };
+            bodyBreakCombo.Toggled += on =>
+            {
+                mech.BodyBreakBreaksCombo = on;
+                SaveEdits();
+                UpdateExplain(set, mech.TailWindowMultiplier, null);
+            };
             box.AddChild(bodyBreakCombo);
 
             var reboundCapTail = new CheckBox
@@ -890,17 +895,30 @@ public sealed partial class JudgeEditorScreen : Screen
                 TooltipText = Ui.T("hold.reboundCapTailNote"),
                 Disabled = !editable,
             };
-            reboundCapTail.Toggled += on => { mech.ReboundCapsTail = on; SaveEdits(); };
+            reboundCapTail.Toggled += on =>
+            {
+                mech.ReboundCapsTail = on;
+                SaveEdits();
+                UpdateExplain(set, mech.TailWindowMultiplier, null);
+            };
             box.AddChild(reboundCapTail);
         }
 
-        // 断面身专属：断身变色程度（0 = 不变色）+ 是否断手直接强制 Miss
-        if (mech.Kind == HoldMechanicKind.BreakBody)
+        // 断面身变色程度（0 = 不变色）
+        if (mech.Kind is HoldMechanicKind.Combined or HoldMechanicKind.BreakBody)
         {
             box.AddChild(MakeMechanicSlider(Ui.T("hold.brokenFade"), 0, 1, 0.05,
                 mech.BrokenBodyFade, editable,
-                v => { mech.BrokenBodyFade = v; SaveEdits(); }));
+                v =>
+                {
+                    mech.BrokenBodyFade = v;
+                    SaveEdits();
+                    UpdateExplain(set, mech.TailWindowMultiplier, null);
+                }));
+        }
 
+        if (mech.Kind == HoldMechanicKind.BreakBody)
+        {
             var forceMiss = new CheckBox
             {
                 Text = Ui.T("hold.breakForceMiss"),
@@ -945,6 +963,7 @@ public sealed partial class JudgeEditorScreen : Screen
 
             int tier = set.Judge(mean);
             string tierName = set.NameOf(tier);
+            string capText = ReboundCapPhrase(set);
 
             return Ui.T("hold.explainCombined",
                 $"{m.TailWindowMultiplier:0.00}",
@@ -953,8 +972,13 @@ public sealed partial class JudgeEditorScreen : Screen
                 $"{mean:0.0}",
                 tierName,
                 $"{bestWindow:0.#}",
+                capText,
+                m.BodyBreakBreaksCombo ? Ui.T("hold.switchOn") : Ui.T("hold.switchOff"),
                 OverholdThresholdText(set),
-                OverholdJudgeText(set));
+                OverholdJudgeText(set),
+                $"{bestWindow:0.#}",
+                $"{bestWindow * m.TailWindowMultiplier:0.#}",
+                m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}");
         }
 
         if (m.Kind == HoldMechanicKind.NoTailCombo)
@@ -973,7 +997,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 $"{bestWindow:0.#}",
                 $"{bestWindow * m.TailWindowMultiplier:0.#}",
                 m.BrokenBodyFade <= 0.001 ? Ui.T("hold.brokenFadeOff") : $"{m.BrokenBodyFade:0.00}",
-                ReboundCapText(set),
+                ReboundCapPhrase(set),
                 OverholdThresholdText(set),
                 OverholdJudgeText(set));
         }
@@ -983,7 +1007,7 @@ public sealed partial class JudgeEditorScreen : Screen
             $"{bestWindow:0.#}",
             $"{bestWindow * m.TailWindowMultiplier:0.#}",
             OverholdThresholdText(set),
-            ReboundCapText(set),
+            ReboundCapPhrase(set),
             OverholdJudgeText(set));
     }
 
@@ -1010,6 +1034,12 @@ public sealed partial class JudgeEditorScreen : Screen
         int worst = Math.Max(0, set.Windows.Count - 1);
         return set.NameOf(Math.Clamp(set.HoldMechanics.ReboundMaxTier, 0, worst));
     }
+
+    /// <summary>续接上限的完整说法：开启时是「最高某档」，关闭时是「不限制」。</summary>
+    private static string ReboundCapPhrase(JudgeSet set)
+        => set.HoldMechanics.ReboundCapsTail
+            ? Ui.T("hold.reboundCapPhrase", ReboundCapText(set))
+            : Ui.T("hold.reboundCapNone");
 
     /// <summary>一行滑条（带数值），用于机制参数。</summary>
     private Control MakeMechanicSlider(string title, double min, double max, double step,

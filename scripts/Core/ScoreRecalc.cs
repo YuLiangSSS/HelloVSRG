@@ -65,13 +65,16 @@ public static class ScoreRecalc
         if (kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
             return js.Judge(v.Head);
 
+        // 断面身后没有续接：到面尾时刻已经按 Miss 结算，换算到会判面尾的机制仍是 Miss。
+        if (v.BodyBroken && !v.Rebounded) return worst;
+
         // 头尾分开 / 断面身：按乘数扩窗 +（断手续接过时）按续接上限降级
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
             int judge = JudgeTailV2(js, mech!, v.Tail);
             // 「断面身影响尾判上限」开启（默认）时，续接后的尾判按上限降级
-            if (v.Rebounded && mech is { ReboundCapsTail: true })
-                judge = Math.Max(judge, Math.Clamp(mech.ReboundMaxTier, 0, js.WorstIndex));
+            if (v.Rebounded && mech != null)
+                judge = mech.CapRejoinedJudge(judge, js.WorstIndex);
 
             // 按住不松按目标判定集的「按住不松判定」直接重算（-1 = 最差档，即 Miss）。
             if (v.Overheld && mech != null)
@@ -81,28 +84,45 @@ public static class ScoreRecalc
         }
 
         // 头尾结合：按住不松直接按目标判定集的「按住不松判定」重算。
-        if (v.Overheld && kind == HoldMechanicKind.Combined && mech != null)
-            return mech.OverholdJudge < 0
-                ? js.WorstIndex
-                : Math.Clamp(mech.OverholdJudge, 0, js.WorstIndex);
+        if (kind == HoldMechanicKind.Combined)
+        {
+            if (v.Overheld && mech != null)
+            {
+                return mech.OverholdJudge < 0
+                    ? js.WorstIndex
+                    : Math.Clamp(mech.OverholdJudge, 0, js.WorstIndex);
+            }
 
-        return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld);
+            // 新版头尾结合一律按合成均值判定；旧存档记录没有 CombinedMean 标记，
+            // 继续走旧版的 dropped 规则，保证历史成绩换算不被抬高。
+            int judge = v.CombinedMean && mech != null
+                ? mech.JudgeCombined(js, v.Head, v.Tail)
+                : JudgeHoldLegacy(js, v.Head, v.Tail, v.Dropped);
+            // 断手续接过：受「断面身影响尾判上限」控制，最高只能拿到「面尾续接上限」档位。
+            if (v.Rebounded && mech != null)
+                judge = mech.CapRejoinedJudge(judge, js.WorstIndex);
+            return judge;
+        }
+
+        return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld, mech);
     }
 
     /// <summary>
     /// 头尾结合的长条判定，与 PlayScreen 中的合成逻辑一致：
-    /// 正常按到底取 |头| 与均值双重约束；提前松手二选一；按过头轻惩罚。
+    /// 正常按到底取 |头| 与均值双重约束（面尾误差按乘数折算）。
+    /// dropped / overheld 参数保留给旧记录与兼容路径；新结算的「头尾结合」
+    /// 统一走 <see cref="HoldMechanics.JudgeCombined"/>，提前松手也按合成均值判定。
     /// </summary>
-    public static int JudgeHold(JudgeSet set, double headDelta, double releaseDelta, bool dropped, bool overheld)
+    public static int JudgeHold(JudgeSet set, double headDelta, double releaseDelta, bool dropped,
+        bool overheld, HoldMechanics? mech = null)
     {
         var windows = set.Windows;
         int worst = set.WorstIndex;
 
         if (windows.Count == 0) return worst;
-        if (windows.Count < 3) return dropped || overheld ? worst : 0;
 
         double headAbs = Math.Abs(headDelta);
-        double releaseAbs = Math.Abs(releaseDelta);
+        double releaseAbs = Math.Abs(mech?.ScaleTailErrorForCombined(releaseDelta) ?? releaseDelta);
 
         if (overheld)
         {
@@ -113,9 +133,45 @@ public static class ScoreRecalc
 
         if (dropped)
         {
+            if (windows.Count < 2) return worst;
             int fifty = Math.Max(0, worst - 1);
             double fiftyWindow = windows[fifty].Late;
             if (releaseDelta < 0 && releaseAbs > fiftyWindow) return worst;
+            return fifty;
+        }
+
+        if (mech != null)
+            return mech.JudgeCombined(set, headDelta, releaseDelta);
+
+        double mean = (releaseAbs + headAbs) * 0.5;
+        for (int i = 0; i < windows.Count - 1; i++)
+        {
+            var w = windows[i];
+            if (headAbs <= w.Late && mean <= w.Late) return i;
+        }
+
+        return worst;
+    }
+
+    /// <summary>
+    /// 旧版头尾结合判定（没有 CombinedMean 标记的历史记录专用）：
+    /// 不含面尾乘数，提前松手按「50 档 / Miss」规则处理。
+    /// </summary>
+    private static int JudgeHoldLegacy(JudgeSet set, double headDelta, double releaseDelta, bool dropped)
+    {
+        var windows = set.Windows;
+        int worst = set.WorstIndex;
+
+        if (windows.Count == 0) return worst;
+        if (windows.Count < 3) return dropped ? worst : 0;
+
+        double headAbs = Math.Abs(headDelta);
+        double releaseAbs = Math.Abs(releaseDelta);
+
+        if (dropped)
+        {
+            int fifty = Math.Max(0, worst - 1);
+            if (releaseDelta < 0 && releaseAbs > windows[fifty].Late) return worst;
             return fifty;
         }
 
@@ -167,8 +223,9 @@ public static class ScoreRecalc
 
         var mech = set.HoldMechanics;
 
-        // 面身松开断连（与尾判上限分开设置）：断面身的长条按断连结算
-        if (v.BodyBroken && mech?.BodyBreakBreaksCombo == true)
+        // 面身松开断连（与尾判上限分开设置）：断面身的长条按断连结算。
+        // 如果断手瞬间已经记过 ComboReset 事件，这里就不再重复清零。
+        if (v.BodyBroken && mech?.BodyBreakBreaksCombo == true && !v.BodyBreakComboHandled)
             return ComboBreak;
 
         var kind = mech?.Kind ?? HoldMechanicKind.Combined;
@@ -210,6 +267,18 @@ public static class ScoreRecalc
         for (int k = 0; k < n; k++)
         {
             var v = verdicts[k];
+
+            // 只影响连击的事件（面身松开瞬间的断连）：不占用档位/准确率。
+            // 是否真的断连取决于目标判定集的「面身松开断连」开关。
+            if (v.ComboReset)
+            {
+                var resetKind = set.HoldMechanics?.Kind ?? HoldMechanicKind.Combined;
+                if (resetKind is HoldMechanicKind.Combined or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                    && set.HoldMechanics?.BodyBreakBreaksCombo == true)
+                    combo = 0;
+                continue;
+            }
+
             int judge;
             if (sameSet && v.Judge >= 0 && v.Judge < count)
                 judge = v.Judge;

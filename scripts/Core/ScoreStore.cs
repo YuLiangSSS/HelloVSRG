@@ -50,6 +50,18 @@ public sealed class NoteVerdict
     /// </summary>
     public bool BodyBroken { get; set; }
 
+    /// <summary>面身松开断连的那一刻已经单独记过一条连击清零事件，最终判定不再重复清零。</summary>
+    public bool BodyBreakComboHandled { get; set; }
+
+    /// <summary>
+    /// 一条只影响连击、不参与准确率/档位统计的事件记录（面身松开瞬间的断连）。
+    /// 逐音符换算时会按顺序处理它，保证最大连击与实时游玩一致。
+    /// </summary>
+    public bool ComboReset { get; set; }
+
+    /// <summary>这条长条判定来自新版「头尾结合」的加权均值算法（旧存档没有该标记）。</summary>
+    public bool CombinedMean { get; set; }
+
     /// <summary>该音符所在红线区间的 BPM（BPM 关联判定换算用；绝对判定忽略）。</summary>
     public double Bpm { get; set; } = 120;
 
