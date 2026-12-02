@@ -1103,34 +1103,50 @@ public sealed partial class SongSelectScreen : Screen
         int shown = Math.Min(set.Windows.Count, 8);
         float maxSpan = (float)Math.Max(1, set.MaxWindow);
 
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 18);
-        grid.AddThemeConstantOverride("v_separation", 3);
+        // 两列判定组，每组三个 Grid 列：名称 / 条 / 区间。
+        // 名称列会按所有判定名里最长的那个自动撑开，因此 MARVELOUS 之类不会把矩形挤歪；
+        // 两组的条都从各自名称列结束后的同一左基线开始。
+        var grid = new GridContainer { Columns = 6, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", Ui.Px(12));
+        grid.AddThemeConstantOverride("v_separation", Ui.Px(4));
         _judgePreview.AddChild(grid);
+
+        // 名称列统一按最长判定名撑开：两组矩形都从同一个相对左基线开始。
+        var font = Ui.BodyFont ?? GetThemeDefaultFont();
+        float maxNameWidth = 0;
+        int nameFontSize = Ui.Fs(13);
+        for (int i = 0; i < shown; i++)
+        {
+            if (font != null)
+                maxNameWidth = Mathf.Max(maxNameWidth,
+                    font.GetStringSize(set.NameOf(i), HorizontalAlignment.Left, -1, nameFontSize).X);
+        }
+        maxNameWidth += Ui.Px(10);
 
         for (int i = 0; i < shown; i++)
         {
             var w = set.Windows[i];
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 18) };
-            row.AddThemeConstantOverride("separation", 8);
-
-            var name = Ui.MakeLabel(set.NameOf(i), 13, set.ColorOf(i));
-            name.CustomMinimumSize = new Vector2(56, 0);
-            row.AddChild(name);
+            var name = Ui.MakeLabel(set.NameOf(i), nameFontSize, set.ColorOf(i));
+            name.VerticalAlignment = VerticalAlignment.Center;
+            name.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            name.CustomMinimumSize = new Vector2(maxNameWidth, 0);
+            grid.AddChild(name);
 
             var bar = new ColorRect
             {
                 Color = set.ColorOf(i) with { A = 0.75f },
-                CustomMinimumSize = new Vector2(Math.Max(6, 80 * (float)(w.Span / maxSpan)), 12),
+                CustomMinimumSize = new Vector2(
+                    Mathf.Max(Ui.Px(18), Ui.Px(120) * (float)(w.Span / maxSpan)), Ui.Px(12)),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                MouseFilter = MouseFilterEnum.Ignore,
             };
-            row.AddChild(bar);
+            grid.AddChild(bar);
 
-            var range = Ui.MakeLabel(
-                $"{w.Early:0.#} / {w.Late:0.+#}", 12, TextDim);
-            row.AddChild(range);
-
-            grid.AddChild(row);
+            var range = Ui.MakeMonoLabel(
+                $"{w.Early:0.#} / {w.Late:0.+#}", Ui.Fs(11), TextDim);
+            range.VerticalAlignment = VerticalAlignment.Center;
+            range.CustomMinimumSize = new Vector2(Ui.Px(74), 0);
+            grid.AddChild(range);
         }
 
         if (set.Windows.Count > shown)
