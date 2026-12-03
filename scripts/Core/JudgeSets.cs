@@ -243,8 +243,52 @@ public static class JudgeSets
         range.LateCutoffTier = RemapWindowIndex(range.LateCutoffTier, from, to);
         range.LateFallbackTier = RemapWindowIndex(range.LateFallbackTier, from, to);
 
-        set.Normalize();
+        for (int i = 0; i < set.Windows.Count; i++)
+            set.Windows[i].IsWorst = i == set.Windows.Count - 1;
+
+        // 手动上移 / 下移只改行顺序，不改窗口数值。
+        // 需要恢复严格顺序时使用「自动排序」，这里不能调用 Normalize()，
+        // 否则 normalize 会按相邻窗口强制改写 ms / 系数。
         return true;
+    }
+
+    /// <summary>
+    /// 按判定值自动排序：绝对判定按 ms，BPM 关联判定按系数。
+    /// 排序后保持每个窗口的数值不变，并按旧索引重映射所有引用档位的机制参数。
+    /// </summary>
+    public static void AutoSort(JudgeSet set)
+    {
+        if (set.Windows.Count < 2) return;
+
+        var old = new List<JudgeWindow>(set.Windows);
+        var ordered = set.BpmLinked
+            ? old.Select((w, i) => (w, i)).OrderBy(x => x.w.LateCoef).ThenBy(x => x.w.EarlyCoef).ToList()
+            : old.Select((w, i) => (w, i)).OrderBy(x => x.w.Late).ThenBy(x => Math.Abs(x.w.Early)).ToList();
+
+        var map = new int[old.Count];
+        for (int i = 0; i < ordered.Count; i++) map[ordered[i].i] = i;
+
+        set.Windows.Clear();
+        foreach (var (w, _) in ordered) set.Windows.Add(w);
+        for (int i = 0; i < set.Windows.Count; i++)
+            set.Windows[i].IsWorst = i == set.Windows.Count - 1;
+
+        var mech = set.HoldMechanics;
+        mech.OverholdJudge = RemapByMap(mech.OverholdJudge, map);
+        mech.ReboundMaxTier = RemapByMap(mech.ReboundMaxTier, map);
+        mech.OverholdThresholdTier = RemapByMap(mech.OverholdThresholdTier, map);
+
+        var range = set.Range;
+        range.EarlyCutoffTier = RemapByMap(range.EarlyCutoffTier, map);
+        range.EarlyFallbackTier = RemapByMap(range.EarlyFallbackTier, map);
+        range.LateCutoffTier = RemapByMap(range.LateCutoffTier, map);
+        range.LateFallbackTier = RemapByMap(range.LateFallbackTier, map);
+    }
+
+    private static int RemapByMap(int index, int[] map)
+    {
+        if (index < 0) return index;
+        return index < map.Length ? map[index] : -1;
     }
 
     private static int RemapWindowIndex(int index, int from, int to)

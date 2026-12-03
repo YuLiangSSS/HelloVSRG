@@ -390,12 +390,14 @@ public sealed partial class JudgeEditorScreen : Screen
         var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         head.AddThemeConstantOverride("separation", 8);
         _detail.AddChild(head);
-        head.AddChild(HeaderCell("", 30));
+        // 与 MakeWindowRow 的实际控件宽度一致：
+        // 颜色按钮 44 + 名称 160 + 三个数值组各 138 + 删除/上下按钮区 142。
+        head.AddChild(HeaderCell("", 44));
         head.AddChild(HeaderCell(Ui.T("judge.colName"), 160));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 98));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 98));
-        head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 98));
-        head.AddChild(HeaderCell("", 128));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 138));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 138));
+        head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 138));
+        head.AddChild(HeaderCell("", 142));
 
         // 逐档行
         for (int i = 0; i < _editing.Windows.Count; i++)
@@ -421,6 +423,18 @@ public sealed partial class JudgeEditorScreen : Screen
         }, 15);
         add.CustomMinimumSize = new Vector2(0, 40);
         actions.AddChild(add);
+
+        var autoSort = Ui.MakeButton(Ui.T("judge.autoSort"), () =>
+        {
+            if (_editing == null) return;
+            JudgeSets.AutoSort(_editing);
+            SaveEdits();
+            RebuildDetail();
+            RefreshListLabels();
+            SetStatus(Ui.T("judge.sorted"));
+        }, 15);
+        autoSort.CustomMinimumSize = new Vector2(0, 40);
+        actions.AddChild(autoSort);
 
         actions.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 

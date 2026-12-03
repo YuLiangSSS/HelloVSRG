@@ -273,6 +273,8 @@ public static class Loc
         ["judge.builtinHint"] = ("内置判定集不可直接修改。点「复制」得到可编辑的副本。",
             "Built-in sets are read-only. Use \"Copy\" to make an editable duplicate."),
         ["judge.addWindow"] = ("新增档位", "Add Tier"),
+        ["judge.autoSort"] = ("自动排序", "Auto Sort"),
+        ["judge.sorted"] = ("已按判定值自动排序", "Sorted by judgement values"),
         ["judge.added"] = ("已新增档位", "Tier added"),
         ["judge.remove"] = ("删除", "Del"),
         ["judge.moveUp"] = ("上移判定", "Move tier up"),
