@@ -158,7 +158,7 @@ public static class Settings
 
     // ---------- 难度算法（Sunny Star + osu!mania Star） ----------
 
-    /// <summary>难度计算用 OD 的来源。</summary>
+    /// <summary>实时重算用 OD 的来源（不参与难度库持久化）。</summary>
     public enum DiffOdSource
     {
         /// <summary>用谱面自带 OD。</summary>
@@ -1254,6 +1254,7 @@ public static class Settings
     public static void SetJudgeSetId(string id)
     {
         _judgeSetId = id ?? "";
+        ChartDifficulty.Invalidate();
         MarkModified();
         Save();
     }

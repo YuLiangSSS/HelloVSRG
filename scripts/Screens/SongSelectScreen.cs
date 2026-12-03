@@ -151,6 +151,10 @@ public sealed partial class SongSelectScreen : Screen
     // 数据库增量更新后，按星级排序的结果延迟重排
     private double _resortTimer;
 
+    // 选中歌曲/难度后，耗时统计与概览延后一帧刷新，保证列表先响应切歌
+    private SongSet? _detailsPendingSong;
+    private string _detailsPendingChartPath = "";
+
     /// <summary>练习设置对话框（懒创建）。</summary>
     private ConfirmationDialog? _practiceDialog;
     private ValueSlider? _practiceStartBar;
@@ -930,7 +934,7 @@ public sealed partial class SongSelectScreen : Screen
         if (_songs.Count == 0) return;
 
         if (_song != null && Settings.DifficultyRealtimeRecalc)
-            DifficultyPrefillService.RecalculateSelectedSong(_song, _mods, force: true);
+            DifficultyPrefillService.RecalculateSelectedSong(_song, _mods, force: false);
     }
 
     /// <summary>把左侧列表每一项的文字按当前缓存重刷（预计算完成后调用）。</summary>
@@ -1363,8 +1367,9 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>构建自绘列表的一行：星级数字按算法分色，其余默认色。</summary>
     private SongListRow BuildSongRow(SongSet song, int visibleIndex)
     {
-        var row = new SongListRow { VisibleIndex = visibleIndex, RawText = BuildSongLine(song) };
+        var row = new SongListRow { VisibleIndex = visibleIndex };
         var r = SongStarRange(song);
+        var parts = new List<string>(6);
 
         if (r.hasSun && Settings.ShowSunnyStar)
         {
@@ -1373,6 +1378,7 @@ public sealed partial class SongSelectScreen : Screen
                 : $"{r.sunMin:0.00}~{r.sunMax:0.00}☀️";
             row.Segments.Add((t, StarChips.SunnyColor));
             row.Segments.Add(("  ", Ui.TextDim));
+            parts.Add(t);
         }
 
         if (r.hasOsu && Settings.ShowOsuStar)
@@ -1382,6 +1388,7 @@ public sealed partial class SongSelectScreen : Screen
                 : $"{r.osuMin:0.00}~{r.osuMax:0.00}🌙";
             row.Segments.Add((t, StarChips.OsuColor));
             row.Segments.Add(("  ·  ", Ui.TextDim));
+            parts.Add(t);
         }
 
         // PP（各难度取最大满 PP，优先使用预计算结果）
@@ -1401,12 +1408,18 @@ public sealed partial class SongSelectScreen : Screen
             {
                 row.Segments.Add(($"⚡{maxPp:0}", new Color("ffe066")));
                 row.Segments.Add(("  ·  ", Ui.TextDim));
+                parts.Add($"⚡{maxPp:0}");
             }
         }
 
         string rest = BuildSongRestText(song);
-        if (rest.Length > 0) row.Segments.Add((rest, Ui.Text));
+        if (rest.Length > 0)
+        {
+            row.Segments.Add((rest, Ui.Text));
+            parts.Add(rest);
+        }
 
+        row.RawText = string.Join("  ·  ", parts);
         return row;
     }
 
@@ -1439,11 +1452,24 @@ public sealed partial class SongSelectScreen : Screen
         return $"{s / 60}:{s % 60:00}";
     }
 
+    /// <summary>
+    /// 右侧当前谱包用的星级读取：自定义/判定 OD 时只认当前设置下的实时结果，
+    /// 没算完就显示“计算中”，不拿谱面 OD 的旧缓存冒充。使用谱面 OD 时直接读缓存。
+    /// </summary>
+    private ChartStar? PeekChartStar(ChartInfo chart)
+    {
+        bool realtimeOd = Settings.DifficultyRealtimeRecalc
+                          && Settings.DifficultyOdSource != Settings.DiffOdSource.Chart;
+        return realtimeOd
+            ? ChartDifficulty.TryPeekCurrent(chart, _mods)
+            : ChartDifficulty.TryPeek(chart, _mods);
+    }
+
     /// <summary>难度行文字：键数 + 难度名 + OD + 双算法星级 +（有时长时）时长。</summary>
     private string ChartLineWithStars(ChartInfo chart)
     {
         string text = $"{chart.DiffTag}   OD {chart.OverallDifficulty:0.#}";
-        var star = ChartDifficulty.TryPeek(chart, _mods);
+        var star = PeekChartStar(chart);
         if (star == null)
         {
             text += $"   {Ui.T("select.calculatingShort")}";
@@ -2279,11 +2305,16 @@ public sealed partial class SongSelectScreen : Screen
 
         RefreshBestScore();
         RefreshRatingLabel();
-        RefreshChartStats();
-        RefreshViz();
+        QueueChartDetailsRefresh();
         RefreshStartButton();
         RefreshChartPanel();
         RefreshModsPanel();
+
+        // 选中动作先完成；星级重算立刻丢到后台线程，不等它算完再让用户切歌。
+        _starDirty = false;
+        _starDebounceTimer = 0;
+        StartStarPrefill();
+
         if (autoPreview) StartPreview();
         else if (Game.Instance?.Music is { } m) m.PreviewMode = false;
         RebuildHistoryRows();
@@ -2345,7 +2376,7 @@ public sealed partial class SongSelectScreen : Screen
 
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         var chart = _song.Charts[index];
-        var star = ChartDifficulty.TryPeek(chart, _mods);
+        var star = PeekChartStar(chart);
         if (star == null)
         {
             _starChips.AddChild(Ui.MakeChip(Ui.T("select.calculatingShort"), TextDim, 13));
@@ -3090,12 +3121,28 @@ public sealed partial class SongSelectScreen : Screen
         RefreshStartButton();
         RefreshChartPanel();
         RefreshBestScore();
-        RefreshChartStats();
         RefreshRatingLabel();
-        RefreshViz();
+        QueueChartDetailsRefresh();
         RebuildHistoryRows();
         // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
         if (syncPreview && !_updatingChartList) StartPreview();
+    }
+
+    /// <summary>把耗时的音符统计/概览计算推迟到下一帧，先让切歌动作立即完成。</summary>
+    private void QueueChartDetailsRefresh()
+    {
+        _detailsPendingSong = _song;
+        _detailsPendingChartPath = CurrentChartPath();
+        CallDeferred(nameof(RefreshChartDetailsDeferred));
+    }
+
+    private void RefreshChartDetailsDeferred()
+    {
+        if (!IsInstanceValid(this) || _song == null) return;
+        if (!ReferenceEquals(_song, _detailsPendingSong)) return;
+        if (!string.Equals(CurrentChartPath(), _detailsPendingChartPath, StringComparison.OrdinalIgnoreCase)) return;
+        RefreshChartStats();
+        RefreshViz();
     }
 
     /// <summary>刷新谱面概览：KPS 密度折线与米/面比例。</summary>
@@ -3172,7 +3219,7 @@ public sealed partial class SongSelectScreen : Screen
             child.QueueFree();
         }
 
-        var star = ChartDifficulty.TryPeek(chart, _mods);
+        var star = PeekChartStar(chart);
         if (star == null) return;
         double sunnySR = star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
         int keys = Math.Max(1, chart.KeyCount);

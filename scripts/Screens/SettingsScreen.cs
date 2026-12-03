@@ -369,7 +369,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
         ["settings.difficulty"] = new[] { "difficulty", "star", "sunny", "osu", "sr", "rating", "难度", "星级" },
         ["settings.sunnyParamsSection"] = new[] { "sunny", "star", "difficulty", "难度", "星级" },
-        ["settings.diffOdSource"] = new[] { "od", "difficulty", "overall", "难度" },
+        ["settings.diffOdSource"] = new[] { "od", "difficulty", "overall", "recalc", "realtime", "难度", "实时" },
         ["settings.judgePopup"] = new[] { "judge", "popup", "判定" },
         ["settings.pacemaker"] = new[] { "pacemaker", "pace", "差值" },
         ["settings.slant"] = new[] { "slant", "tilt", "3d", "倾斜", "斜轨" },

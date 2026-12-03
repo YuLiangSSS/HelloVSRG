@@ -30,12 +30,25 @@ public static class DifficultyPrefillService
     private static bool _warmupDirty;
     private static readonly Dictionary<string, FolderJob> FolderJobs = new(StringComparer.OrdinalIgnoreCase);
     private static CancellationTokenSource? _selectedCts;
+    private static long _selectedGeneration;
+    private static readonly object SelectedQueueGate = new();
+    private static SelectedRecalcRequest? _pendingSelected;
+    private static bool _selectedWorkerRunning;
 
     private static readonly GameMods NoMods = new();
 
     private sealed class FolderJob
     {
         public Task Work = null!;
+    }
+
+    private sealed class SelectedRecalcRequest
+    {
+        public long Generation;
+        public List<ChartInfo> Charts = null!;
+        public GameMods Mods = null!;
+        public bool Persist;
+        public bool Force;
     }
 
     private static int BeginProgress(string title)
@@ -196,56 +209,134 @@ public static class DifficultyPrefillService
         if (start) ScheduleLibraryWarmup(resumeFolders: false);
     }
 
-    /// <summary>选中一首歌后重算当前谱包。会取消上一个「选中重算」任务，避免快速切歌堆积。</summary>
+    /// <summary>
+    /// 选中一首歌后重算当前谱包。只更新这个谱包，其它歌曲继续显示难度库里的已有缓存。
+    /// 计算由独立后台线程执行，主线程切歌立即返回；连续切歌只保留最后一次请求。
+    /// </summary>
     public static void RecalculateSelectedSong(SongSet song, GameMods mods, bool force)
     {
         if (song == null || song.Charts.Count == 0) return;
 
-        CancellationToken token;
-        lock (Gate)
+        var modsSnapshot = mods.Clone();
+        var request = new SelectedRecalcRequest
         {
-            _selectedCts?.Cancel();
-            _selectedCts?.Dispose();
-            _selectedCts = new CancellationTokenSource();
-            token = _selectedCts.Token;
+            Generation = Interlocked.Increment(ref _selectedGeneration),
+            Charts = new List<ChartInfo>(song.Charts),
+            Mods = modsSnapshot,
+            Persist = modsSnapshot.IsVanilla && ChartDifficulty.IsBaselineOdActive,
+            Force = force,
+        };
+
+        bool startWorker = false;
+        lock (SelectedQueueGate)
+        {
+            _pendingSelected = request;
+            lock (Gate)
+            {
+                // 取消上一轮：它最多算完当前一张谱就退出，不会让新选中的歌排队等整包算完。
+                _selectedCts?.Cancel();
+            }
+            if (!_selectedWorkerRunning)
+            {
+                _selectedWorkerRunning = true;
+                startWorker = true;
+            }
         }
 
-        var charts = new List<ChartInfo>(song.Charts);
-        var modsSnapshot = mods.Clone();
-        bool persist = modsSnapshot.IsVanilla && ChartDifficulty.IsBaselineOdActive;
+        if (!startWorker) return;
 
-        _ = Task.Run(() =>
+        _ = Task.Factory.StartNew(SelectedWorkerLoop,
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    private static void SelectedWorkerLoop()
+    {
+        try
         {
-            int sinceRefresh = 0;
-            var pending = new Dictionary<string, List<StoredChartStar>>(StringComparer.OrdinalIgnoreCase);
-            int pendingCount = 0;
-            foreach (var chart in charts)
-            {
-                if (token.IsCancellationRequested) break;
-                try
-                {
-                    var star = ChartDifficulty.Recompute(chart, modsSnapshot,
-                        persistIfVanilla: false, force);
-                    if (persist) pendingCount += AddPending(pending, chart, star);
-                }
-                catch (Exception e)
-                {
-                    GD.PushWarning($"选中谱包难度重算失败 {chart.ChartPath}: {e.Message}");
-                }
+            Thread.CurrentThread.IsBackground = true;
+            Thread.CurrentThread.Name = "HelloVSRG-SelectedDifficulty";
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+        }
+        catch { /* 某些平台不支持 */ }
 
-                sinceRefresh++;
-                if (sinceRefresh >= 4 || pendingCount >= 32)
+        while (true)
+        {
+            SelectedRecalcRequest? request;
+            lock (SelectedQueueGate)
+            {
+                request = _pendingSelected;
+                _pendingSelected = null;
+                if (request == null)
                 {
-                    sinceRefresh = 0;
-                    FlushPending(pending);
-                    pendingCount = 0;
-                    ChartDifficulty.MarkDataChanged();
+                    _selectedWorkerRunning = false;
+                    return;
                 }
-                if (ChartDifficulty.BackgroundLowPriority) Thread.Sleep(2);
             }
+
+            var cts = new CancellationTokenSource();
+            lock (Gate)
+            {
+                _selectedCts?.Dispose();
+                _selectedCts = cts;
+            }
+
+            RunSelectedChartRecalc(request, cts.Token);
+
+            lock (Gate)
+            {
+                if (ReferenceEquals(_selectedCts, cts))
+                {
+                    _selectedCts.Dispose();
+                    _selectedCts = null;
+                }
+            }
+        }
+    }
+
+    private static void RunSelectedChartRecalc(SelectedRecalcRequest request, CancellationToken token)
+    {
+        var pending = new Dictionary<string, List<StoredChartStar>>(StringComparer.OrdinalIgnoreCase);
+        int parallel = Math.Clamp(System.Environment.ProcessorCount - 2, 1, 4);
+
+        try
+        {
+            Parallel.ForEach(request.Charts,
+                new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = token },
+                chart =>
+                {
+                    if (request.Generation != Volatile.Read(ref _selectedGeneration) || token.IsCancellationRequested)
+                        throw new OperationCanceledException(token);
+
+                    try
+                    {
+                        var star = ChartDifficulty.Recompute(chart, request.Mods,
+                            persistIfVanilla: false, request.Force);
+                        if (request.Persist)
+                        {
+                            lock (pending)
+                                AddPending(pending, chart, star);
+                        }
+
+                        // 每算完一张就递增一次数据版本：UI 下一帧就能只刷新这张谱面。
+                        ChartDifficulty.MarkDataChanged();
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        GD.PushWarning($"选中谱包难度重算失败 {chart.ChartPath}: {e.Message}");
+                    }
+
+                    if (ChartDifficulty.BackgroundLowPriority) Thread.Sleep(2);
+                });
+        }
+        catch (OperationCanceledException)
+        {
+            // 用户已经切到别的谱包：保留已算完的结果，直接退出。
+        }
+        finally
+        {
             FlushPending(pending);
             ChartDifficulty.MarkDataChanged();
-        }, token);
+        }
     }
 
     /// <summary>

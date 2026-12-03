@@ -312,10 +312,10 @@ public sealed partial class SongListView : Control
                 DrawRect(rect, HoverCol);
             }
 
-            if (!GetRow(i).IsHeader)
+            var row = GetRow(i);
+            if (!row.IsHeader)
                 DrawRect(new Rect2(PadX, top + RowHeight - 1, viewW - PadX * 2, 1), RowLine);
 
-            var row = GetRow(i);
             float baseline = top + (RowHeight - (ascent + descent)) * 0.5f + ascent;
 
             if (row.IsHeader)

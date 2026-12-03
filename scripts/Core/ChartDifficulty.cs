@@ -43,7 +43,8 @@ public sealed class ChartStar
 ///
 /// 持久化规则：
 /// - 只持久化「谱面自带 OD + 无 Mod」的基准结果；
-/// - 自定义 OD / 判定 OD / 带 Mod 的结果只放内存缓存，绝不写库；
+/// - 自定义 OD / 判定 OD / 带 Mod 的结果只放内存缓存，作为实时重算显示，绝不写库；
+/// - 歌曲列表的其它歌曲始终回退到谱面 OD 的基准缓存，只有当前选中的谱包做实时重算。
 /// </summary>
 public static class ChartDifficulty
 {
@@ -75,12 +76,20 @@ public static class ChartDifficulty
     }
 
     /// <summary>
-    /// 难度算法参数摘要。注意：OD 来源 / 自定义 OD 是临时显示参数，不进入签名，
+    /// 难度算法参数摘要。注意：OD 来源 / 自定义 OD 是实时重算参数，不进入签名，
     /// 因此切换 OD 不会污染或重写持久化难度库。
     /// </summary>
     public static string SettingsSignature =>
         $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
         $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
+
+    /// <summary>实时计算缓存键里的 OD 参数；持久化库永远只存谱面 OD 的基准结果。</summary>
+    private static string OdCacheToken => Settings.DifficultyOdSource switch
+    {
+        Settings.DiffOdSource.Judge => "judge:" + Settings.JudgeSetId,
+        Settings.DiffOdSource.Custom => $"custom:{Settings.DifficultyCustomOd:0.###}",
+        _ => "chart",
+    };
 
     /// <summary>当前是否使用谱面自带 OD（只有这种状态下才允许写难度库）。</summary>
     public static bool IsBaselineOdActive => Settings.DifficultyOdSource == Settings.DiffOdSource.Chart;
@@ -144,13 +153,14 @@ public static class ChartDifficulty
     public static ChartStar For(ChartInfo chart, GameMods mods)
     {
         long mtime = GetMtime(chart);
-        string key = BuildKey(chart, mods);
+        string signature = SettingsSignature;
+        string key = BuildKey(chart, mods, signature);
 
         ChartStar? needsSunny = null;
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
-                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
+                string.Equals(entry.Signature, signature, StringComparison.Ordinal))
             {
                 if (mods.IsVanilla && entry.Value.SunnyApplicable && !entry.Value.HasSunny)
                     needsSunny = entry.Value.Clone();
@@ -163,7 +173,7 @@ public static class ChartDifficulty
         {
             EnsureSunny(chart, mods, needsSunny);
             lock (Gate)
-                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = needsSunny };
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = needsSunny };
             return needsSunny;
         }
 
@@ -171,7 +181,7 @@ public static class ChartDifficulty
         {
             if (persisted.SunnyApplicable && !persisted.HasSunny) EnsureSunny(chart, mods, persisted);
             lock (Gate)
-                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = persisted };
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = persisted };
             return persisted;
         }
 
@@ -220,11 +230,12 @@ public static class ChartDifficulty
     private static ChartStar GetOrCreateBase(ChartInfo chart, GameMods mods)
     {
         long mtime = GetMtime(chart);
-        string key = BuildKey(chart, mods);
+        string signature = SettingsSignature;
+        string key = BuildKey(chart, mods, signature);
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
-                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
+                string.Equals(entry.Signature, signature, StringComparison.Ordinal))
                 return entry.Value;
         }
 
@@ -232,18 +243,18 @@ public static class ChartDifficulty
         {
             lock (Gate)
             {
-                Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = persisted };
+                Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = persisted };
                 return persisted;
             }
         }
 
-        var value = ComputeBase(chart, mods);
+        var value = ComputeBase(chart, mods, ResolveOd(chart));
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var entry2) && entry2.Mtime == mtime &&
-                string.Equals(entry2.Signature, SettingsSignature, StringComparison.Ordinal))
+                string.Equals(entry2.Signature, signature, StringComparison.Ordinal))
                 return entry2.Value;
-            Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = value };
+            Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = value };
             return value;
         }
     }
@@ -277,24 +288,49 @@ public static class ChartDifficulty
         star.HasSunny = true;
     }
 
-    /// <summary>只读缓存（不触发计算）。没有缓存返回 null。可能只有 osu、Sunny 尚未补齐。</summary>
+    /// <summary>
+    /// 只读缓存（不触发计算）。用于歌曲列表这类“先显示已有结果”的场景：
+    /// 无 Mod 时即使当前是自定义/判定 OD，也回退到难度库里按谱面 OD 算好的基准值。
+    /// 没有缓存返回 null。
+    /// </summary>
     public static ChartStar? TryPeek(ChartInfo chart, GameMods mods)
     {
         long mtime = GetMtime(chart);
-        string key = BuildKey(chart, mods);
+        string signature = SettingsSignature;
+        string key = BuildKey(chart, mods, signature);
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
-                string.Equals(entry.Signature, SettingsSignature, StringComparison.Ordinal))
+                string.Equals(entry.Signature, signature, StringComparison.Ordinal))
                 return entry.Value;
         }
 
-        if (!mods.IsVanilla || !IsBaselineOdActive) return null;
+        if (!mods.IsVanilla) return null;
         return GetPersisted(chart);
     }
 
-    private static string BuildKey(ChartInfo chart, GameMods mods)
-        => $"{chart.ChartPath}|{GetMtime(chart)}|{mods.Rate:0.####}|{mods.StorageLabel()}|{SettingsSignature}";
+    /// <summary>
+    /// 只读当前 OD 设置的实时结果。用于当前选中谱包：
+    /// 自定义/判定 OD 尚未算完时返回 null（界面显示“计算中”），绝不拿谱面 OD 的旧值冒充。
+    /// </summary>
+    public static ChartStar? TryPeekCurrent(ChartInfo chart, GameMods mods)
+    {
+        long mtime = GetMtime(chart);
+        string signature = SettingsSignature;
+        string key = BuildKey(chart, mods, signature);
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(key, out var entry) && entry.Mtime == mtime &&
+                string.Equals(entry.Signature, signature, StringComparison.Ordinal))
+                return entry.Value;
+        }
+
+        if (IsBaselineOdActive && mods.IsVanilla) return GetPersisted(chart);
+        return null;
+    }
+
+    private static string BuildKey(ChartInfo chart, GameMods mods, string? signature = null)
+        => $"{chart.ChartPath}|{GetMtime(chart)}|{mods.Rate:0.####}|{mods.StorageLabel()}|{signature ?? SettingsSignature}|{OdCacheToken}";
 
     private static long GetMtime(ChartInfo chart)
     {
@@ -353,7 +389,8 @@ public static class ChartDifficulty
     public static ChartStar Recompute(ChartInfo chart, GameMods mods, bool persistIfVanilla, bool force)
     {
         long mtime = GetMtime(chart);
-        string key = BuildKey(chart, mods);
+        string signature = SettingsSignature;
+        string key = BuildKey(chart, mods, signature);
 
         if (!force)
         {
@@ -361,16 +398,16 @@ public static class ChartDifficulty
             lock (Gate)
             {
                 if (Cache.TryGetValue(key, out var cached) && cached.Mtime == mtime &&
-                    string.Equals(cached.Signature, SettingsSignature, StringComparison.Ordinal))
+                    string.Equals(cached.Signature, signature, StringComparison.Ordinal))
                     return cached.Value;
             }
         }
 
-        var value = ComputeBase(chart, mods);
+        var value = ComputeBase(chart, mods, ResolveOd(chart));
         EnsureSunny(chart, mods, value);
 
         lock (Gate)
-            Cache[key] = new CacheEntry { Mtime = mtime, Signature = SettingsSignature, Value = value };
+            Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = value };
 
         if (persistIfVanilla && mods.IsVanilla && IsBaselineOdActive)
             Store(chart, value);

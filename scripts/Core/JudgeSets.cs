@@ -491,6 +491,7 @@ public static class JudgeSets
             string abs = ProjectSettings.GlobalizePath(StorePath);
             Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
             File.WriteAllText(abs, JsonSerializer.Serialize(model, JsonOptions));
+            ChartDifficulty.Invalidate();
         }
         catch (Exception e)
         {
