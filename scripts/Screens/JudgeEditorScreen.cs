@@ -356,6 +356,8 @@ public sealed partial class JudgeEditorScreen : Screen
             _editing.BpmLinked ? Ui.T("judge.typeBpmDesc") : Ui.T("judge.typeAbsoluteDesc"),
             14, _editing.BpmLinked ? Accent : TextDim));
 
+        _detail.AddChild(MakePriorityRow(_editing));
+
         if (_editing.BpmLinked)
         {
             var minRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
@@ -502,11 +504,51 @@ public sealed partial class JudgeEditorScreen : Screen
         _detail.AddChild(MakeHoldMechanicsPanel(_editing));
     }
 
-    /// <summary>
-    /// BPM 关联判定的实时窗口预览：按当前选中歌曲的 BPM 显示每档实际 ms 窗口。
-    /// 多 BPM 歌曲：默认显示「主 BPM」（占用时间最多），并可下拉切换查看其它 BPM；另有各 BPM 概览。
-    /// 没有歌曲上下文时按参考 BPM 显示。
-    /// </summary>
+    /// <summary>判定优先级：重叠判定区中哪个 note 先被按键命中。</summary>
+    private Control MakePriorityRow(JudgeSet set)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 4);
+
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row.AddThemeConstantOverride("separation", 12);
+        var label = Ui.MakeLabel(Ui.T("judge.priority"), 16, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var option = Ui.MakeOption(15);
+        option.CustomMinimumSize = new Vector2(340, 28);
+        option.AddItem(Ui.T("judge.priorityCombo"));
+        option.AddItem(Ui.T("judge.priorityDuration"));
+        option.AddItem(Ui.T("judge.priorityEarliest"));
+        option.Selected = set.Priority switch
+        {
+            NotePriority.Combo => 0,
+            NotePriority.Duration => 1,
+            _ => 2,
+        };
+        option.Disabled = set.IsBuiltin;
+        option.ItemSelected += index =>
+        {
+            set.Priority = (int)index switch
+            {
+                0 => NotePriority.Combo,
+                1 => NotePriority.Duration,
+                _ => NotePriority.Earliest,
+            };
+            SaveEdits();
+        };
+        row.AddChild(option);
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(row);
+
+        var note = Ui.MakeLabel(Ui.T("judge.priorityNote"), 12, TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(note);
+        return box;
+    }
+
     // ---------- 评级编辑页 ----------
 
     private void BuildRatingPage(JudgeSet set)
@@ -601,7 +643,8 @@ public sealed partial class JudgeEditorScreen : Screen
 
         row.AddChild(NumberField(rule.MinAccuracy, editable, v =>
         {
-            rule.MinAccuracy = Math.Clamp(v, 0, 100);
+            // 准确率允许超过 100%（例如 CHUNITHM 风格的 101% 满准确率）。
+            rule.MinAccuracy = Math.Max(v, 0);
             return rule.MinAccuracy;
         }, () =>
         {
@@ -668,6 +711,11 @@ public sealed partial class JudgeEditorScreen : Screen
         RebuildDetail();
     }
 
+    /// <summary>
+    /// BPM 关联判定的实时窗口预览：按当前选中歌曲的 BPM 显示每档实际 ms 窗口。
+    /// 多 BPM 歌曲：默认显示「主 BPM」（占用时间最多），并可下拉切换查看其它 BPM；另有各 BPM 概览。
+    /// 没有歌曲上下文时按参考 BPM 显示。
+    /// </summary>
     private Control BuildBpmPreview(JudgeSet set)
     {
         var box = new VBoxContainer();
@@ -874,7 +922,8 @@ public sealed partial class JudgeEditorScreen : Screen
 
         row.AddChild(NumberField(w.Weight, editable, v =>
         {
-            w.Weight = Math.Clamp(v, -10, 1);
+            // 允许权重超过 1，以便自定义出 100% 以上的准确率（如 101%）。
+            w.Weight = Math.Clamp(v, -10, 10);
             return w.Weight;
         }, decimals: 5));
 

@@ -2608,6 +2608,54 @@ public sealed partial class PlayScreen : Screen
         return -1;
     }
 
+    /// <summary>
+    /// LR2 / combo 优先：按 Ez2Lazer 的 SelectFold 思路选择候选。
+    /// 候选先按 note 时间排序；只有当前候选满足 combo 保护窗口时才考虑替换，
+    /// 替换时优先选择判定档更好的一条，同档取离按键更近的一条。
+    /// </summary>
+    private RuntimeNote? SelectComboTarget(List<RuntimeNote> candidates, double pressTime)
+    {
+        if (candidates.Count == 0) return null;
+        if (candidates.Count == 1) return candidates[0];
+
+        candidates.Sort((a, b) => a.Data.Time.CompareTo(b.Data.Time));
+        RuntimeNote? chosen = null;
+
+        foreach (var candidate in candidates)
+        {
+            var js = ResolveForNote(candidate.Data.Time);
+            int goodTier = Math.Min(2, Math.Max(0, js.WorstIndex - 1));
+            var goodWindow = js.Windows[goodTier];
+            double comboEarly = Math.Abs(goodWindow.Early);
+            double comboLate = goodWindow.Late;
+
+            if (chosen != null
+                && !(chosen.Data.Time < pressTime - comboEarly
+                     && candidate.Data.Time <= pressTime + comboLate))
+                continue;
+
+            double candidateOffset = pressTime - candidate.Data.Time;
+            int candidateRank = js.JudgeWithRange(candidateOffset);
+
+            if (chosen == null)
+            {
+                chosen = candidate;
+                continue;
+            }
+
+            var chosenJs = ResolveForNote(chosen.Data.Time);
+            int chosenRank = chosenJs.JudgeWithRange(pressTime - chosen.Data.Time);
+            double candidateAbs = Math.Abs(candidateOffset);
+            double chosenAbs = Math.Abs(pressTime - chosen.Data.Time);
+
+            if (candidateRank < chosenRank
+                || (candidateRank == chosenRank && candidateAbs < chosenAbs))
+                chosen = candidate;
+        }
+
+        return chosen ?? candidates[0];
+    }
+
     private void TryHitColumn(int column, Key sourceKey = Key.None)
     {
         if (_finished || _autoplay != null) return;
@@ -2639,16 +2687,42 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
-        RuntimeNote? target = null;
+        var candidates = new List<RuntimeNote>();
         foreach (var note in _visual)
         {
             if (note.Hit || note.Missed) continue;
             if (note.Data.Column != column) continue;
+            if (Math.Abs(note.Data.Time - _songTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
+            candidates.Add(note);
+        }
 
-            double dt = Math.Abs(note.Data.Time - _songTime);
-            if (dt > ResolveForNote(note.Data.Time).MaxWindow) continue;
-
-            if (target == null || note.Data.Time < target.Data.Time) target = note;
+        RuntimeNote? target;
+        if (_judgeSet.Priority == NotePriority.Combo)
+        {
+            target = SelectComboTarget(candidates, _songTime);
+        }
+        else
+        {
+            target = null;
+            double bestAbs = double.PositiveInfinity;
+            foreach (var note in candidates)
+            {
+                if (_judgeSet.Priority == NotePriority.Duration)
+                {
+                    double dt = Math.Abs(note.Data.Time - _songTime);
+                    if (target == null || dt < bestAbs
+                        || (Math.Abs(dt - bestAbs) < 0.0001 && note.Data.Time < target.Data.Time))
+                    {
+                        target = note;
+                        bestAbs = dt;
+                    }
+                }
+                else if (target == null || note.Data.Time < target.Data.Time)
+                {
+                    // 最早 note 优先（osu 风格）。
+                    target = note;
+                }
+            }
         }
 
         if (target == null) return;

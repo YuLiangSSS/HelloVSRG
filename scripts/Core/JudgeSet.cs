@@ -8,6 +8,19 @@ using System.Text.Json.Serialization;
 
 namespace HelloVSRG.Core;
 
+/// <summary>同一个判定窗口内存在多个候选 note 时，按键应优先命中哪一个。</summary>
+public enum NotePriority
+{
+    /// <summary>osu 风格：时间最早的 note 优先。</summary>
+    Earliest = 0,
+
+    /// <summary>raja 风格：距离当前按键时刻最近（绝对误差最小）的 note 优先。</summary>
+    Duration = 1,
+
+    /// <summary>LR2 风格：选择对分数最有利的判定（最佳判定档）的 note。</summary>
+    Combo = 2,
+}
+
 /// <summary>
 /// 一个判定档位。参考 YAVSRG 的设计：档位是一个有序数组，index 0 = 最好。
 ///
@@ -109,6 +122,9 @@ public sealed class JudgeSet
 
     /// <summary>结算评级规则（SS/S/A/B/C/D 等，可按判定集自定义）。</summary>
     public GradeSet Grades = GradeSet.Default();
+
+    /// <summary>多个候选 note 重叠时的判定优先级。</summary>
+    public NotePriority Priority = NotePriority.Earliest;
 
     /// <summary>
     /// 是否「BPM 关联判定」（在创建判定集时确定，不能与绝对判定混用）。
@@ -298,6 +314,7 @@ public sealed class JudgeSet
             HoldMechanics = HoldMechanics.Clone(),
             Range = Range.Clone(),
             Grades = Grades.Clone(),
+            Priority = Priority,
         };
         foreach (var w in Windows) copy.Windows.Add(w.Clone());
         return copy;

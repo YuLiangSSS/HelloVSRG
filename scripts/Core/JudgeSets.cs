@@ -341,6 +341,9 @@ public static class JudgeSets
         // ---- 结算评级 ----
         public List<GradeModel> Grades { get; set; } = new();
 
+        /// <summary>多个候选 note 重叠时的判定优先级。</summary>
+        public int Priority { get; set; }
+
         // ---- 每个判定集自带的长条判定机制 ----
         public int HoldMechanic { get; set; }
         public double TailMultiplier { get; set; } = 1.5;
@@ -429,12 +432,15 @@ public static class JudgeSets
                             Rules = sm.Grades.Select(g => new GradeRule
                             {
                                 Name = g.Name,
-                                MinAccuracy = Math.Clamp(g.MinAccuracy, 0, 100),
+                                MinAccuracy = Math.Max(g.MinAccuracy, 0),
                                 RequiresFullCombo = g.RequiresFullCombo,
                                 ColorHex = g.ColorHex,
                             }).ToList(),
                         }
                         : GradeSet.Default(),
+                    Priority = sm.Priority is >= 0 and <= 2
+                        ? (NotePriority)sm.Priority
+                        : NotePriority.Earliest,
                     HoldMechanics = new HoldMechanics
                     {
                         // 旧版的 0 = 旧「头尾结合」，现已统一迁移为头尾双重结合。
@@ -524,6 +530,7 @@ public static class JudgeSets
                         RequiresFullCombo = g.RequiresFullCombo,
                         ColorHex = g.ColorHex,
                     }).ToList(),
+                    Priority = (int)set.Priority,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     HeadMultiplier = set.HoldMechanics.HeadWindowMultiplier,
