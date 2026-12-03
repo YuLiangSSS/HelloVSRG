@@ -41,6 +41,11 @@ public sealed partial class JudgeEditorScreen : Screen
     /// <summary>当前详情页里所有数值输入框（用于归一化后同步显示）。</summary>
     private readonly List<(LineEdit Edit, Func<double> Value, int Decimals)> _numberEdits = new();
 
+    /// <summary>判定表头：按首行控件的实际中心定位，避免主题 padding / UI 缩放导致列宽猜错。</summary>
+    private Control? _judgeHeader;
+    private readonly List<(Label Label, Control Target)> _judgeHeaderTargets = new();
+    private bool _judgeHeaderDirty;
+
     /// <summary>正在批量化刷新数值框文本，避免 TextChanged 递归。</summary>
     private bool _refreshingNumbers;
 
@@ -188,6 +193,10 @@ public sealed partial class JudgeEditorScreen : Screen
         _detail.AddThemeConstantOverride("separation", 8);
         scroll.AddChild(_detail);
 
+        // 窗口尺寸 / UI 缩放 / 主题变化后，列位置可能变化，下一帧重新把表头贴回输入框中心。
+        Resized += () => _judgeHeaderDirty = true;
+        ThemeChanged += () => _judgeHeaderDirty = true;
+
         // 若用户刚在选歌页换了判定，以全局选择为准；否则回到上次编辑的那一份
         string preferred = Settings.JudgeSetId;
         if (preferred == _lastGlobalJudgeSetId && _lastEditSetId.Length > 0)
@@ -292,6 +301,9 @@ public sealed partial class JudgeEditorScreen : Screen
     private void RebuildDetailCore()
     {
         _numberEdits.Clear();
+        _judgeHeader = null;
+        _judgeHeaderTargets.Clear();
+        _judgeHeaderDirty = false;
         _summaryLabel = null;
 
         foreach (var child in _detail.GetChildren())
@@ -431,25 +443,39 @@ public sealed partial class JudgeEditorScreen : Screen
             _detail.AddChild(capNote);
         }
 
-        // 表头：单元格宽度和 NumberField 的实际宽度一致（98），
-        // 否则数量值输入框内的按钮宽度会把后面的列越推越偏。
-        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
-        head.AddThemeConstantOverride("separation", 8);
+        // 表头不再手写列宽：建完首行后按控件的实际几何中心定位，
+        // 主题 padding、UI 缩放、不同字体宽度都不会让表头漂移。
+        var head = new Control { CustomMinimumSize = new Vector2(0, 40) };
         _detail.AddChild(head);
-        // 与 MakeWindowRow 的实际控件宽度一致：
-        // 颜色按钮 44 + 名称 160 + 三个数值组各 138 + 删除/上下按钮区 142。
-        head.AddChild(HeaderCell("", 44));
-        head.AddChild(HeaderCell(Ui.T("judge.colName"), 160));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 138));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 138));
-        head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 138));
-        head.AddChild(HeaderCell("", 142));
+        _judgeHeader = head;
+
+        var nameHead = HeaderLabel(Ui.T("judge.colName"));
+        var earlyHead = HeaderLabel(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"));
+        var lateHead = HeaderLabel(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"));
+        var weightHead = HeaderLabel(Ui.T("judge.colWeight"));
+        head.AddChild(nameHead);
+        head.AddChild(earlyHead);
+        head.AddChild(lateHead);
+        head.AddChild(weightHead);
 
         // 逐档行
         for (int i = 0; i < _editing.Windows.Count; i++)
         {
-            _detail.AddChild(MakeWindowRow(_editing, i));
+            var row = MakeWindowRow(_editing, i);
+            _detail.AddChild(row);
+
+            // 以第一行作为对齐基准：名称输入框、三个数值组。
+            if (i == 0)
+            {
+                var cells = row.GetChildren();
+                TrackHeader(nameHead, cells[1]);
+                TrackHeader(earlyHead, cells[2]);
+                TrackHeader(lateHead, cells[3]);
+                TrackHeader(weightHead, cells[4]);
+            }
         }
+        _judgeHeaderDirty = true;
+        CallDeferred(nameof(AlignJudgeHeader));
 
         _detail.AddChild(Ui.Spacer(8));
 
@@ -819,6 +845,40 @@ public sealed partial class JudgeEditorScreen : Screen
         }
 
         return box;
+    }
+
+    /// <summary>判定表头文字：不参与容器排版，由 AlignJudgeHeader 按首行输入框中心定位。</summary>
+    private static Label HeaderLabel(string text)
+    {
+        var label = Ui.MakeLabel(text, 13, TextDim);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.MouseFilter = MouseFilterEnum.Ignore;
+        return label;
+    }
+
+    private void TrackHeader(Label label, Node target)
+    {
+        if (target is Control control) _judgeHeaderTargets.Add((label, control));
+    }
+
+    /// <summary>把四个表头分别摆到对应输入控件（数值组含 ± 按钮，中心与文本框一致）的正上方中心。</summary>
+    private void AlignJudgeHeader()
+    {
+        _judgeHeaderDirty = false;
+        if (_judgeHeader == null || !IsInstanceValid(_judgeHeader)) return;
+        if (_judgeHeaderTargets.Count == 0) return;
+
+        float originX = _judgeHeader.GlobalPosition.X;
+        float height = _judgeHeader.Size.Y > 1 ? _judgeHeader.Size.Y : 40;
+        foreach (var (label, target) in _judgeHeaderTargets)
+        {
+            if (!IsInstanceValid(label) || !IsInstanceValid(target)) continue;
+            var min = label.GetMinimumSize();
+            float centerX = target.GetGlobalRect().GetCenter().X;
+            label.Size = new Vector2(min.X, height);
+            label.Position = new Vector2(centerX - originX - min.X * 0.5f, 0);
+        }
     }
 
     private static Label HeaderCell(string text, float width)
@@ -1759,6 +1819,8 @@ public sealed partial class JudgeEditorScreen : Screen
 
     public override void _Process(double delta)
     {
+        if (_judgeHeaderDirty) AlignJudgeHeader();
+
         if (_statusTimer <= 0) return;
         _statusTimer -= delta;
         if (_statusTimer <= 0 && _statusLabel != null && IsInstanceValid(_statusLabel))
