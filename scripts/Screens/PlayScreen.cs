@@ -968,7 +968,8 @@ public sealed partial class PlayScreen : Screen
         double preRollExtra = Math.Max(0, prepTarget - firstNoteMs);
 
         _startDelay = _scrollMs + preRollExtra;
-        _songTime = -_startDelay;
+        // 倒计时至少要从音频时钟的起点之前开始，否则极短的准备时间 + 大偏移会在第一帧就向后校正。
+        _songTime = Math.Min(-_startDelay, AudioStartSongTime());
         _started = false;
 
         // 练习模式：从「段落起点 - 前摇」开始。
@@ -1680,16 +1681,29 @@ public sealed partial class PlayScreen : Screen
     private double VisualScrollMultiplier(double timeMs)
         => timeMs < _firstNoteTime ? 1.0 : _svTimeline.MultiplierAt(timeMs);
 
+    /// <summary>音频播放位置为 0 时对应的歌曲时间（毫秒）。</summary>
+    private double AudioStartSongTime()
+        => _audio.Stream != null
+            ? -(AudioServer.GetOutputLatency() * 1000.0 + _offsetMs)
+            : 0.0;
+
     private void UpdateTime(double delta)
     {
         if (!_started)
         {
             _songTime += delta * 1000.0;
-            if (_songTime >= 0)
+
+            // 音频开始播放的那一帧，音频时钟的「歌曲时间」并不是 0：
+            // raw = 播放位置 - 输出延迟 - 偏移，播放位置为 0 时等于 -(输出延迟 + 偏移)。
+            // 以前这里把 _songTime 硬置 0，下一帧切到音频时钟就会向后跳一截
+            //（正偏移越大跳得越多），画面上表现为音符刚落下就往上瞬移。
+            // 让倒计时停在音频时钟的起点，切换前后就是连续的。
+            double startSongTime = AudioStartSongTime();
+            if (_songTime >= startSongTime)
             {
                 _started = true;
                 if (_audio.Stream != null) _audio.Play();
-                _songTime = 0;
+                _songTime = startSongTime;
                 _goTimer = 0.5;
             }
             else
