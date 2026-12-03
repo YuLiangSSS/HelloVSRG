@@ -385,15 +385,16 @@ public sealed partial class JudgeEditorScreen : Screen
             _detail.AddChild(capNote);
         }
 
-        // 表头
-        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
+        // 表头：单元格宽度和 NumberField 的实际宽度一致（98），
+        // 否则数量值输入框内的按钮宽度会把后面的列越推越偏。
+        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         head.AddThemeConstantOverride("separation", 8);
         _detail.AddChild(head);
         head.AddChild(HeaderCell("", 30));
         head.AddChild(HeaderCell(Ui.T("judge.colName"), 160));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 96));
-        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 96));
-        head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 96));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colEarlyCoef" : "judge.colEarly"), 98));
+        head.AddChild(HeaderCell(Ui.T(_editing.BpmLinked ? "judge.colLateCoef" : "judge.colLate"), 98));
+        head.AddChild(HeaderCell(Ui.T("judge.colWeight"), 98));
         head.AddChild(HeaderCell("", 128));
 
         // 逐档行
@@ -557,6 +558,8 @@ public sealed partial class JudgeEditorScreen : Screen
     {
         var l = Ui.MakeLabel(text, 13, TextDim);
         l.CustomMinimumSize = new Vector2(width, 0);
+        l.HorizontalAlignment = HorizontalAlignment.Center;
+        l.VerticalAlignment = VerticalAlignment.Center;
         return l;
     }
 
