@@ -923,7 +923,8 @@ public sealed partial class JudgeEditorScreen : Screen
         row.AddChild(NumberField(w.Weight, editable, v =>
         {
             // 允许权重超过 1，以便自定义出 100% 以上的准确率（如 101%）。
-            w.Weight = Math.Clamp(v, -10, 10);
+            // 只保留负值下限，避免误输入无限大的负数。
+            w.Weight = Math.Max(v, -10);
             return w.Weight;
         }, decimals: 5));
 
