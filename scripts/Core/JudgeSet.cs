@@ -107,6 +107,9 @@ public sealed class JudgeSet
     /// <summary>可判定范围：偏早 / 偏晚的截断档位与落判。</summary>
     public JudgeRange Range = new();
 
+    /// <summary>结算评级规则（SS/S/A/B/C/D 等，可按判定集自定义）。</summary>
+    public GradeSet Grades = GradeSet.Default();
+
     /// <summary>
     /// 是否「BPM 关联判定」（在创建判定集时确定，不能与绝对判定混用）。
     /// 为真时每个档位的实际窗口(ms) = 系数 / 该音符所在红线区间的 BPM。
@@ -277,6 +280,7 @@ public sealed class JudgeSet
 
         Range.Normalize(Windows.Count);
         HoldMechanics.EnsureLayerEnabled();
+        Grades.Normalize();
     }
 
     public JudgeSet Clone()
@@ -293,6 +297,7 @@ public sealed class JudgeSet
             ReferenceBpm = ReferenceBpm,
             HoldMechanics = HoldMechanics.Clone(),
             Range = Range.Clone(),
+            Grades = Grades.Clone(),
         };
         foreach (var w in Windows) copy.Windows.Add(w.Clone());
         return copy;

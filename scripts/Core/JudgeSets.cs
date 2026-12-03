@@ -338,6 +338,9 @@ public static class JudgeSets
         public int LateCutoffTier { get; set; } = -1;
         public int LateFallbackTier { get; set; } = -1;
 
+        // ---- 结算评级 ----
+        public List<GradeModel> Grades { get; set; } = new();
+
         // ---- 每个判定集自带的长条判定机制 ----
         public int HoldMechanic { get; set; }
         public double TailMultiplier { get; set; } = 1.5;
@@ -376,6 +379,14 @@ public static class JudgeSets
         public JudgeColorStyle? ColorStyle { get; set; }
     }
 
+    private sealed class GradeModel
+    {
+        public string Name { get; set; } = "";
+        public double MinAccuracy { get; set; }
+        public bool RequiresFullCombo { get; set; }
+        public string ColorHex { get; set; } = "#f2ede3";
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -412,6 +423,18 @@ public static class JudgeSets
                         LateCutoffTier = sm.LateCutoffTier,
                         LateFallbackTier = sm.LateFallbackTier,
                     },
+                    Grades = sm.Grades is { Count: > 0 }
+                        ? new GradeSet
+                        {
+                            Rules = sm.Grades.Select(g => new GradeRule
+                            {
+                                Name = g.Name,
+                                MinAccuracy = Math.Clamp(g.MinAccuracy, 0, 100),
+                                RequiresFullCombo = g.RequiresFullCombo,
+                                ColorHex = g.ColorHex,
+                            }).ToList(),
+                        }
+                        : GradeSet.Default(),
                     HoldMechanics = new HoldMechanics
                     {
                         // 旧版的 0 = 旧「头尾结合」，现已统一迁移为头尾双重结合。
@@ -494,6 +517,13 @@ public static class JudgeSets
                     EarlyFallbackTier = set.Range.EarlyFallbackTier,
                     LateCutoffTier = set.Range.LateCutoffTier,
                     LateFallbackTier = set.Range.LateFallbackTier,
+                    Grades = set.Grades.Rules.Select(g => new GradeModel
+                    {
+                        Name = g.Name,
+                        MinAccuracy = g.MinAccuracy,
+                        RequiresFullCombo = g.RequiresFullCombo,
+                        ColorHex = g.ColorHex,
+                    }).ToList(),
                     HoldMechanic = (int)set.HoldMechanics.Kind,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     HeadMultiplier = set.HoldMechanics.HeadWindowMultiplier,

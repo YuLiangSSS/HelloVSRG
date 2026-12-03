@@ -12,7 +12,7 @@ namespace HelloVSRG.Screens;
 /// <summary>
 /// 独立的结算页面：一整页放下所有必要信息，不翻页。
 ///
-/// - 左上角「←」返回按钮 + 评级大徽章（SS/S/A/B/C/D）
+/// - 左上角「←」返回按钮 + 评级大徽章（由判定集里的自定义评级规则决定）
 /// - 准确率 / 最大连击 / 与最佳成绩对比
 /// - 打击误差直方图、准确率与连击曲线
 /// - 判定分布（每档右侧标注判定区间与 acc 权重）、判定集换算、Mod 参数
@@ -98,32 +98,28 @@ public sealed partial class ResultScreen : Screen
 
     // ---------- 评级 ----------
 
-    private string Grade()
+    private GradeRule ResolveGradeRule()
     {
-        double acc = _dAcc * 100;
-        if (_record.Autoplay) return "AUTO";
-        if (_record.Practice) return "PRAC";
         int misses = LastJudgeCount();
         bool fullCombo = misses == 0;
-        if (acc >= 99.5 && fullCombo) return "SS";
-        if (acc >= 95.0) return "S";
-        if (acc >= 90.0) return "A";
-        if (acc >= 80.0) return "B";
-        if (acc >= 70.0) return "C";
-        return "D";
+        return _viewSet.Grades.Resolve(_dAcc * 100, fullCombo);
     }
 
-    private Color GradeColor() => Grade() switch
+    private string Grade()
     {
-        "SS" => new Color("ffe066"),
-        "S" => Ui.Accent,
-        "A" => new Color("9dff9d"),
-        "B" => new Color("ffd166"),
-        "C" => new Color("ff9f6b"),
-        "D" => Ui.Danger,
-        "PRAC" => new Color("b58bff"),
-        _ => Ui.Pink,
-    };
+        if (_record.Autoplay) return "AUTO";
+        if (_record.Practice) return "PRAC";
+        return ResolveGradeRule().Name;
+    }
+
+    private Color GradeColor()
+    {
+        if (_record.Autoplay || _record.Practice)
+        {
+            return _record.Practice ? new Color("b58bff") : Ui.Pink;
+        }
+        return ResolveGradeRule().Color;
+    }
 
     private int LastJudgeCount()
         => _dCounts.Length == 0 ? 0 : _dCounts[^1];

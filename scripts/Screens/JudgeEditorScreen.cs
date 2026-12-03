@@ -28,6 +28,8 @@ public sealed partial class JudgeEditorScreen : Screen
 
     private ItemList _setList = null!;
     private VBoxContainer _detail = null!;
+    private HBoxContainer _pageTabs = null!;
+    private bool _ratingPage;
     private readonly List<JudgeSet> _sets = new();
 
     /// <summary>记住上次编辑的判定集：从别的界面回来时仍停在同一份设置上。</summary>
@@ -167,12 +169,20 @@ public sealed partial class JudgeEditorScreen : Screen
         rightPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
         body.AddChild(rightPanel);
 
+        var rightColumn = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        rightColumn.AddThemeConstantOverride("separation", 8);
+        rightPanel.AddChild(rightColumn);
+
+        _pageTabs = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+        _pageTabs.AddThemeConstantOverride("separation", 8);
+        rightColumn.AddChild(_pageTabs);
+
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        rightPanel.AddChild(scroll);
+        rightColumn.AddChild(scroll);
 
         _detail = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _detail.AddThemeConstantOverride("separation", 8);
@@ -184,6 +194,7 @@ public sealed partial class JudgeEditorScreen : Screen
             preferred = _lastEditSetId;
         _lastGlobalJudgeSetId = Settings.JudgeSetId;
         ReloadSets(preferred);
+        RefreshPageTabs();
 
         _paletteOverlay = new ColorPaletteOverlay();
         _paletteOverlay.ColorPicked += OnPaletteColorPicked;
@@ -237,6 +248,33 @@ public sealed partial class JudgeEditorScreen : Screen
         RebuildDetail();
     }
 
+    private void RefreshPageTabs()
+    {
+        if (_pageTabs == null) return;
+        foreach (var child in _pageTabs.GetChildren()) { _pageTabs.RemoveChild(child); child.QueueFree(); }
+
+        var judge = _ratingPage
+            ? Ui.MakeGhostButton(Ui.T("judge.pageJudge"), () => SwitchPage(false), 15)
+            : Ui.MakeButton(Ui.T("judge.pageJudge"), () => SwitchPage(false), 15);
+        judge.CustomMinimumSize = new Vector2(150, 36);
+        _pageTabs.AddChild(judge);
+
+        var rating = _ratingPage
+            ? Ui.MakeButton(Ui.T("judge.pageRating"), () => SwitchPage(true), 15)
+            : Ui.MakeGhostButton(Ui.T("judge.pageRating"), () => SwitchPage(true), 15);
+        rating.CustomMinimumSize = new Vector2(150, 36);
+        _pageTabs.AddChild(rating);
+        _pageTabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+    }
+
+    private void SwitchPage(bool rating)
+    {
+        if (_ratingPage == rating) return;
+        _ratingPage = rating;
+        RefreshPageTabs();
+        RebuildDetail();
+    }
+
     private void RebuildDetail()
     {
         if (_rebuilding) return;
@@ -263,6 +301,12 @@ public sealed partial class JudgeEditorScreen : Screen
         }
 
         if (_editing == null) return;
+
+        if (_ratingPage)
+        {
+            BuildRatingPage(_editing);
+            return;
+        }
 
         // 名称
         var nameRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
@@ -463,6 +507,167 @@ public sealed partial class JudgeEditorScreen : Screen
     /// 多 BPM 歌曲：默认显示「主 BPM」（占用时间最多），并可下拉切换查看其它 BPM；另有各 BPM 概览。
     /// 没有歌曲上下文时按参考 BPM 显示。
     /// </summary>
+    // ---------- 评级编辑页 ----------
+
+    private void BuildRatingPage(JudgeSet set)
+    {
+        _detail.AddChild(Ui.MakeLabel(Ui.T("judge.ratingPageTitle"), 21, Accent));
+
+        var hint = Ui.MakeLabel(Ui.T("judge.ratingPageHint"), 13, TextDim);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _detail.AddChild(hint);
+        _detail.AddChild(Ui.Spacer(8));
+
+        var head = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        head.AddThemeConstantOverride("separation", 8);
+        _detail.AddChild(head);
+        head.AddChild(HeaderCell("", 44));
+        head.AddChild(HeaderCell(Ui.T("judge.gradeName"), 160));
+        head.AddChild(HeaderCell(Ui.T("judge.gradeMinAcc"), 138));
+        head.AddChild(HeaderCell(Ui.T("judge.gradeFullCombo"), 80));
+        head.AddChild(HeaderCell("", 128));
+
+        for (int i = 0; i < set.Grades.Rules.Count; i++)
+            _detail.AddChild(MakeGradeRow(set, i));
+
+        _detail.AddChild(Ui.Spacer(8));
+
+        var actions = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        actions.AddThemeConstantOverride("separation", 10);
+        _detail.AddChild(actions);
+
+        var add = Ui.MakeButton(Ui.T("judge.addGrade"), () =>
+        {
+            if (_editing == null || _editing.IsBuiltin) return;
+            _editing.Grades.Rules.Add(new GradeRule
+            {
+                Name = Ui.T("judge.newGradeName"),
+                MinAccuracy = 0,
+                ColorHex = "#f2ede3",
+            });
+            _editing.Grades.Normalize();
+            SaveEdits();
+            RebuildDetail();
+        }, 15);
+        add.CustomMinimumSize = new Vector2(0, 40);
+        add.Disabled = set.IsBuiltin;
+        actions.AddChild(add);
+
+        var reset = Ui.MakeGhostButton(Ui.T("judge.resetGrades"), () =>
+        {
+            if (_editing == null || _editing.IsBuiltin) return;
+            _editing.Grades = GradeSet.Default();
+            SaveEdits();
+            RebuildDetail();
+        }, 15);
+        reset.CustomMinimumSize = new Vector2(0, 40);
+        reset.Disabled = set.IsBuiltin;
+        actions.AddChild(reset);
+
+        actions.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+    }
+
+    private Control MakeGradeRow(JudgeSet set, int index)
+    {
+        var rule = set.Grades.Rules[index];
+        bool editable = !set.IsBuiltin;
+
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        row.AddThemeConstantOverride("separation", 8);
+
+        var color = new ColorPickerButton
+        {
+            Color = rule.Color,
+            CustomMinimumSize = new Vector2(44, 34),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            Disabled = !editable,
+            TooltipText = Ui.T("judge.gradeColor"),
+        };
+        color.ColorChanged += c =>
+        {
+            rule.ColorHex = c.ToHtml(false);
+            SaveEdits();
+        };
+        row.AddChild(color);
+
+        var name = new LineEdit
+        {
+            Text = rule.Name,
+            CustomMinimumSize = new Vector2(160, 34),
+            Editable = editable,
+        };
+        name.TextChanged += text => { rule.Name = text; SaveEdits(); };
+        row.AddChild(name);
+
+        row.AddChild(NumberField(rule.MinAccuracy, editable, v =>
+        {
+            rule.MinAccuracy = Math.Clamp(v, 0, 100);
+            return rule.MinAccuracy;
+        }, () =>
+        {
+            set.Grades.Normalize();
+            RebuildDetail();
+        }, decimals: 2));
+
+        var fullCombo = new CheckBox
+        {
+            Text = Ui.T("judge.gradeFullComboShort"),
+            ButtonPressed = rule.RequiresFullCombo,
+            CustomMinimumSize = new Vector2(80, 34),
+            Disabled = !editable,
+        };
+        fullCombo.Toggled += on => { rule.RequiresFullCombo = on; SaveEdits(); };
+        row.AddChild(fullCombo);
+
+        var remove = Ui.MakeButton(Ui.T("judge.remove"), () =>
+        {
+            if (set.Grades.Rules.Count <= 1) return;
+            set.Grades.Rules.RemoveAt(index);
+            set.Grades.Normalize();
+            SaveEdits();
+            RebuildDetail();
+        }, 13);
+        remove.CustomMinimumSize = new Vector2(56, 34);
+        remove.Disabled = !editable || set.Grades.Rules.Count <= 1;
+        row.AddChild(remove);
+
+        var up = new Button
+        {
+            Text = "↑",
+            CustomMinimumSize = new Vector2(28, 34),
+            TooltipText = Ui.T("judge.moveUp"),
+            Disabled = !editable || index <= 0,
+        };
+        ApplyCompactButtonStyle(up);
+        up.Pressed += () => MoveGrade(set, index, -1);
+        row.AddChild(up);
+
+        var down = new Button
+        {
+            Text = "↓",
+            CustomMinimumSize = new Vector2(28, 34),
+            TooltipText = Ui.T("judge.moveDown"),
+            Disabled = !editable || index >= set.Grades.Rules.Count - 1,
+        };
+        ApplyCompactButtonStyle(down);
+        down.Pressed += () => MoveGrade(set, index, 1);
+        row.AddChild(down);
+
+        return row;
+    }
+
+    private void MoveGrade(JudgeSet set, int from, int delta)
+    {
+        int to = from + delta;
+        if (from < 0 || from >= set.Grades.Rules.Count || to < 0 || to >= set.Grades.Rules.Count)
+            return;
+        var rule = set.Grades.Rules[from];
+        set.Grades.Rules.RemoveAt(from);
+        set.Grades.Rules.Insert(to, rule);
+        SaveEdits();
+        RebuildDetail();
+    }
+
     private Control BuildBpmPreview(JudgeSet set)
     {
         var box = new VBoxContainer();
