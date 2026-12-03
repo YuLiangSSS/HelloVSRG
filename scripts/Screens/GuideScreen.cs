@@ -115,10 +115,10 @@ public sealed partial class GuideScreen : Screen
         int i = 0;
         AddSection(body, "guide.section.basic", ref i,
             Ui.T("guide.basic",
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.Pause)),
-                KeyBindings.KeyName(KeyBindings.GetDefault(BindAction.Pause)),
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.Retry)),
-                KeyBindings.KeyName(KeyBindings.GetDefault(BindAction.Retry))));
+                KeyBindings.DisplayName(BindAction.Pause),
+                KeyBindings.DefaultDisplayName(BindAction.Pause),
+                KeyBindings.DisplayName(BindAction.Retry),
+                KeyBindings.DefaultDisplayName(BindAction.Retry)));
 
         AddSection(body, "guide.section.keys", ref i,
             Ui.T("guide.keys",
@@ -130,12 +130,12 @@ public sealed partial class GuideScreen : Screen
 
         AddSection(body, "guide.section.feel", ref i,
             Ui.T("guide.scroll",
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.ScrollSlower)),
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.ScrollFaster)),
+                KeyBindings.DisplayName(BindAction.ScrollSlower),
+                KeyBindings.DisplayName(BindAction.ScrollFaster),
                 $"{Settings.MinScrollMs:0}", $"{Settings.MaxScrollMs:0}"),
             Ui.T("guide.offset",
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.OffsetDecrease)),
-                KeyBindings.KeyName(KeyBindings.Get(BindAction.OffsetIncrease))));
+                KeyBindings.DisplayName(BindAction.OffsetDecrease),
+                KeyBindings.DisplayName(BindAction.OffsetIncrease)));
 
         AddSection(body, "guide.section.libraryOnly", ref i, Ui.T("guide.library"));
         AddSection(body, "guide.section.mods", ref i, Ui.T("guide.mods"), Ui.T("guide.practice"));
@@ -217,7 +217,7 @@ public sealed partial class GuideScreen : Screen
             name.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(name);
 
-            row.AddChild(Ui.MakeChip(KeyBindings.KeyName(KeyBindings.Get(action)), Ui.Accent, 10));
+            row.AddChild(Ui.MakeChip(KeyBindings.DisplayName(action), Ui.Accent, 10));
             box.AddChild(row);
         }
 

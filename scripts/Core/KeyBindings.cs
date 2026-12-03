@@ -45,9 +45,25 @@ public readonly struct KeyCombo : IEquatable<KeyCombo>
         if ((Modifiers & KeyModifierMask.MaskAlt) != 0) parts.Add("Alt");
         if ((Modifiers & KeyModifierMask.MaskShift) != 0) parts.Add("Shift");
         if ((Modifiers & KeyModifierMask.MaskMeta) != 0) parts.Add("Meta");
-        parts.Add(OS.GetKeycodeString(Key));
+        parts.Add(DisplayKeyName(Key));
         return string.Join("+", parts);
     }
+
+    /// <summary>按键显示名；标点键用实际字符，避免 UI 出现 BracketLeft 这种名字。</summary>
+    internal static string DisplayKeyName(Key key) => key switch
+    {
+        Key.Bracketleft => "[",
+        Key.Bracketright => "]",
+        Key.Semicolon => ";",
+        Key.Apostrophe => "'",
+        Key.Comma => ",",
+        Key.Period => ".",
+        Key.Slash => "/",
+        Key.Backslash => "\\",
+        Key.Minus => "-",
+        Key.Equal => "=",
+        _ => OS.GetKeycodeString(key),
+    };
 
     /// <summary>从按键事件取出「主键 + 当前按下的修饰键」。</summary>
     public static KeyCombo FromEvent(InputEventKey e)
@@ -180,6 +196,10 @@ public static class KeyBindings
     private const string ActionSection = "bindings";
     private const string LaneSection = "lanes";
 
+    /// <summary>绑定文件版本。2 = 选歌界面的字母快捷键改为 Ctrl 组合键。</summary>
+    private const int CurrentVersion = 2;
+    private const string VersionKey = "version";
+
     /// <summary>支持的游戏键数。</summary>
     public static readonly int[] KeyModes = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18 };
 
@@ -257,12 +277,14 @@ public static class KeyBindings
         [BindAction.SelectNextSong] = new(Key.Down),
         [BindAction.SelectPrevChart] = new(Key.Left),
         [BindAction.SelectNextChart] = new(Key.Right),
-        [BindAction.SelectFavorite] = new(Key.F),
-        [BindAction.SelectPractice] = new(Key.P),
-        [BindAction.SelectAutoplay] = new(Key.A),
-        [BindAction.SelectFullPreview] = new(Key.V),
-        [BindAction.SelectRateDown] = new(Key.Bracketleft),
-        [BindAction.SelectRateUp] = new(Key.Bracketright),
+        // 选歌界面的字母键默认都带 Ctrl：中文输入法开着时直接按 A/F/P/V
+        // 不应该触发快捷操作（全屏下很容易意识不到输入法状态）。
+        [BindAction.SelectFavorite] = new(Key.F, KeyModifierMask.MaskCtrl),
+        [BindAction.SelectPractice] = new(Key.P, KeyModifierMask.MaskCtrl),
+        [BindAction.SelectAutoplay] = new(Key.A, KeyModifierMask.MaskCtrl),
+        [BindAction.SelectFullPreview] = new(Key.V, KeyModifierMask.MaskCtrl),
+        [BindAction.SelectRateDown] = new(Key.Bracketleft, KeyModifierMask.MaskCtrl),
+        [BindAction.SelectRateUp] = new(Key.Bracketright, KeyModifierMask.MaskCtrl),
         [BindAction.SelectBack] = new(Key.Escape),
 
         [BindAction.ResultRetry] = new(Key.Enter),
@@ -273,6 +295,20 @@ public static class KeyBindings
         [BindAction.ListeningNext] = new(Key.Right),
         [BindAction.ListeningVisual] = new(Key.V),
         [BindAction.ListeningBack] = new(Key.Escape),
+    };
+
+    /// <summary>
+    /// v1 的选歌默认键。老存档里如果仍是这些「没动过」的默认值，
+    /// 升级时自动换成新的 Ctrl 组合键；用户自己改过的绑定保持不动。
+    /// </summary>
+    private static readonly Dictionary<BindAction, KeyCombo> LegacyDefaultsV1 = new()
+    {
+        [BindAction.SelectFavorite] = new(Key.F),
+        [BindAction.SelectPractice] = new(Key.P),
+        [BindAction.SelectAutoplay] = new(Key.A),
+        [BindAction.SelectFullPreview] = new(Key.V),
+        [BindAction.SelectRateDown] = new(Key.Bracketleft),
+        [BindAction.SelectRateUp] = new(Key.Bracketright),
     };
 
     private static readonly Dictionary<BindAction, KeyCombo> Current = new(Defaults);
@@ -333,10 +369,16 @@ public static class KeyBindings
     public static KeyCombo GetDefaultCombo(BindAction action)
         => Defaults.TryGetValue(action, out var combo) ? combo : KeyCombo.None;
 
-    /// <summary>只取主键（界面上显示按键名时用）。</summary>
+    /// <summary>只取主键（需要完整组合键时用 DisplayName）。</summary>
     public static Key Get(BindAction action) => GetCombo(action).Key;
 
     public static Key GetDefault(BindAction action) => GetDefaultCombo(action).Key;
+
+    /// <summary>当前绑定的显示名，例如 "Ctrl+A"。</summary>
+    public static string DisplayName(BindAction action) => GetCombo(action).DisplayName();
+
+    /// <summary>默认绑定的显示名，例如 "Ctrl+A"。</summary>
+    public static string DefaultDisplayName(BindAction action) => GetDefaultCombo(action).DisplayName();
 
     public static bool IsEnabled(BindAction action) => !Disabled.Contains(action);
 
@@ -748,6 +790,9 @@ public static class KeyBindings
         var config = new ConfigFile();
         if (config.Load(Path) != Error.Ok) return;
 
+        var versionValue = config.GetValue(ActionSection, VersionKey, 0);
+        int loadedVersion = versionValue.VariantType == Variant.Type.Int ? (int)versionValue : 0;
+
         foreach (var action in Order)
         {
             // 新格式：主键 + 修饰键一起存；旧存档只有主键
@@ -765,7 +810,17 @@ public static class KeyBindings
                 ? (int)modValue
                 : (int)GetDefaultCombo(action).Modifiers;
 
-            Current[action] = new KeyCombo(key, (KeyModifierMask)mods);
+            var combo = new KeyCombo(key, (KeyModifierMask)mods);
+            // 老版本存档：只把「还是旧默认值」的选歌键升级为 Ctrl 组合，
+            // 用户自己改过的绑定原样保留。
+            if (loadedVersion < CurrentVersion
+                && LegacyDefaultsV1.TryGetValue(action, out var legacy)
+                && combo.Equals(legacy))
+            {
+                combo = GetDefaultCombo(action);
+            }
+
+            Current[action] = combo;
             var enabledValue = config.GetValue(ActionSection, action + "_enabled", true);
             if (enabledValue.VariantType == Variant.Type.Bool && !(bool)enabledValue)
                 Disabled.Add(action);
@@ -812,11 +867,15 @@ public static class KeyBindings
             }
             LaneSlots[mode] = oldSlots;
         }
+
+        // 老存档迁移后立刻落盘，避免每次启动都重复判断。
+        if (loadedVersion < CurrentVersion) Save();
     }
 
     public static void Save()
     {
         var config = new ConfigFile();
+        config.SetValue(ActionSection, VersionKey, CurrentVersion);
         foreach (var action in Order)
         {
             var combo = GetCombo(action);
@@ -839,7 +898,7 @@ public static class KeyBindings
     }
 
     /// <summary>按键的显示名，用于界面与提示。</summary>
-    public static string KeyName(Key key) => OS.GetKeycodeString(key);
+    public static string KeyName(Key key) => KeyCombo.DisplayKeyName(key);
 
     // KeyBindings 属于 Core，不直接依赖 UI 层，本地化走 Loc。
     private static string Ui_T(string key) => Loc.T(key);

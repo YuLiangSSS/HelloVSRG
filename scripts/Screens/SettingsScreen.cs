@@ -1057,7 +1057,7 @@ public sealed partial class SettingsScreen : Screen
 
         // 说明（含当前快捷键）：跳段落点统一跟随上面的「前摇 / 空段落」设置，
         // 不再单独维护一套提前量，避免两个数值互相打架。
-        string skipKey = KeyBindings.KeyName(KeyBindings.Get(BindAction.SkipRest));
+        string skipKey = KeyBindings.DisplayName(BindAction.SkipRest);
         double effectiveLeadSec = Math.Max(250.0, Settings.PreRollMs) / 1000.0;
         var skipNote = Ui.MakeLabel(Ui.T("settings.skipNote",
             $"{Settings.RestSkipThresholdSec:0}",

@@ -397,16 +397,23 @@ public sealed partial class SongSelectScreen : Screen
 
         toolRow.AddChild(Ui.MakeMonoLabel(Ui.T("select.hudPreset"), Ui.Fs(10), TextDim));
         toolRow.AddChild(MakeHudPresetPicker());
+        toolRow.AddChild(BuildPlayerControls());
 
-        toolRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-
-        var hint = Ui.MakeMonoLabel(Ui.T("select.hint", KeyBindings.KeyName(KeyBindings.Get(BindAction.SelectFullPreview))), Ui.Fs(9), TextDim);
+        // 快捷键提示单独占一行：Ctrl 组合键比原来的单键长不少，
+        // 挤在工具栏右侧会被裁掉后半段。
+        var hint = Ui.MakeMonoLabel(Ui.T("select.hint",
+            KeyBindings.DisplayName(BindAction.SelectPlay),
+            KeyBindings.DisplayName(BindAction.SelectFavorite),
+            KeyBindings.DisplayName(BindAction.SelectPractice),
+            KeyBindings.DisplayName(BindAction.SelectAutoplay),
+            KeyBindings.DisplayName(BindAction.SelectFullPreview),
+            KeyBindings.DisplayName(BindAction.SelectRateDown),
+            KeyBindings.DisplayName(BindAction.SelectRateUp)), Ui.Fs(9), TextDim);
         hint.VerticalAlignment = VerticalAlignment.Center;
         hint.ClipText = true;
         hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        toolRow.AddChild(hint);
-        toolRow.AddChild(BuildPlayerControls());
+        column.AddChild(hint);
 
         // 主体：左 = 曲目索引，右 = 当前曲目工作台。
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -3604,6 +3611,19 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_modOverlay != null && _modOverlay.Visible) return;
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
+
+        // 搜索框等文本控件聚焦时，键盘属于文本编辑 / 输入法：
+        // 中文输入法下 A、Enter、方向键都可能是在选候选词，绝不能触发选歌快捷键。
+        if (IsTextInputFocused())
+        {
+            // 搜索框里按 Esc 先退出输入焦点，再按一次才返回上一页。
+            if (key.Keycode == Key.Escape && _searchBox.HasFocus())
+            {
+                _searchBox.ReleaseFocus();
+                AcceptEvent();
+            }
+            return;
+        }
 
         if (KeyBindings.Matches(key, BindAction.SelectBack))
         {

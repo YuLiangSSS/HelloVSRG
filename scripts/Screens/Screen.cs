@@ -58,6 +58,16 @@ public abstract partial class Screen : Control
     /// <summary>子类在这里搭界面。</summary>
     protected abstract void Build();
 
+    /// <summary>
+    /// 当前键盘焦点是否在文本输入控件上（搜索框 / 输入框）。
+    /// 中文输入法下按键会先经过 IME，不能把这些键当快捷键处理。
+    /// </summary>
+    protected bool IsTextInputFocused()
+    {
+        var focus = GetViewport()?.GuiGetFocusOwner();
+        return focus is LineEdit or TextEdit;
+    }
+
     /// <summary>保底背景；开启环境背景时由 AppBackdrop 覆盖。</summary>
     public override void _Draw()
     {
