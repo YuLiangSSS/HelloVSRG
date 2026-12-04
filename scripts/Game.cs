@@ -221,6 +221,13 @@ public sealed partial class Game : Control
         // 游玩时把后台难度预计算降速，优先保证判定/渲染
         ChartDifficulty.BackgroundLowPriority = next is PlayScreen;
 
+        // 游玩时临时把主循环拉到 1000Hz，减少输入事件按 165Hz 帧边界量化；
+        // 离开游玩恢复设置页的帧率选项。
+        if (_current is PlayScreen && next is not PlayScreen)
+            Settings.RestorePlayFrameRate();
+        if (next is PlayScreen)
+            Settings.ApplyPlayFrameRate();
+
         // 音乐与界面切换协调：
         // 全局音乐常驻播放，切任何界面都继续放，不因离开选歌/回主菜单而暂停或重启——
         // 只有进入游玩界面才停（游玩自带音轨）。

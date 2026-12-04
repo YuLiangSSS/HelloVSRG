@@ -2785,9 +2785,22 @@ public sealed partial class PlayScreen : Screen
         if (column < 0 || column >= _keyCount) return;
         if (double.IsNaN(pressTime)) pressTime = _songTime;
 
-        // ---- 头尾分开 / 断面身 / 头尾结合：先看有没有等待续接的长条 ----
-        if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
-            or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)
+        // ---- 先收集当前按键真正能命中的候选 note ----
+        var candidates = new List<RuntimeNote>();
+        foreach (var note in _visual)
+        {
+            if (note.Hit || note.Missed) continue;
+            if (note.Data.Column != column) continue;
+            if (Math.Abs(note.Data.Time - pressTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
+            candidates.Add(note);
+        }
+
+        // ---- 头尾分开 / 断面身 / 头尾结合：附近没有新 note 时才优先续接断面长条 ----
+        // 如果同一列已经有下一颗 note 可打，按键应该先打新 note，不能被旧长条的续接抢走；
+        // 否则「松手旧长条 → 立刻按下一颗」会变成续接旧长条，下一颗直接漏掉。
+        if (candidates.Count == 0
+            && (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined))
         {
             foreach (var note in _visual)
             {
@@ -2809,15 +2822,6 @@ public sealed partial class PlayScreen : Screen
                 _sfx.Play(1f + column * 0.03f);
                 return;
             }
-        }
-
-        var candidates = new List<RuntimeNote>();
-        foreach (var note in _visual)
-        {
-            if (note.Hit || note.Missed) continue;
-            if (note.Data.Column != column) continue;
-            if (Math.Abs(note.Data.Time - pressTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
-            candidates.Add(note);
         }
 
         RuntimeNote? target;

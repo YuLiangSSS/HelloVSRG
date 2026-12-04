@@ -1433,6 +1433,28 @@ public static class Settings
     }
 
     /// <summary>
+    /// 进入游玩时的临时帧率覆盖：高刷新显示器下把主循环/输入采样频率拉高，
+    /// 减少按键事件被 165Hz 帧边界量化造成的 6ms 级误差。
+    /// 只在用户选择「限制」且限制值不低于 120 时启用；离开游玩恢复原设置。
+    /// </summary>
+    private static bool _playFrameOverride;
+
+    public static void ApplyPlayFrameRate()
+    {
+        if (_frameMode != FrameMode.Limited || _frameLimit < 120) return;
+        _playFrameOverride = true;
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        Engine.MaxFps = 1000;
+    }
+
+    public static void RestorePlayFrameRate()
+    {
+        if (!_playFrameOverride) return;
+        _playFrameOverride = false;
+        ApplyFrameRate();
+    }
+
+    /// <summary>
     /// 应用帧率设置。注意垂直同步在部分机器上会让帧时间严重失配
     /// （实测某台 165Hz 机器开启后掉到约 5FPS），所以默认用「无限制」。
     /// </summary>
