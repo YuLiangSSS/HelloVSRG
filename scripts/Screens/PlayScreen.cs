@@ -31,8 +31,15 @@ public sealed partial class PlayScreen : Screen
     private AudioStreamPlayer _audio = null!;
     private HitSfx _sfx = null!;
 
-    /// <summary>音符从出现到判定线的时间（毫秒），运行时可从设置里调整。</summary>
+    /// <summary>音符从出现到判定线的时间（毫秒），运行时可从设置里调整。始终是玩家设定的真实时间。</summary>
     private double _scrollMs = 700;
+
+    /// <summary>
+    /// 绘制用的谱面滚动时长：Rate 越高，谱面时间相对实时时间跑得越快，
+    /// 所以按 Rate 放大谱面时间，保证不同速率下音符落下的真实时长都等于 <see cref="_scrollMs"/>。
+    /// </summary>
+    private double EffectiveScrollMs
+        => _scrollMs * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
 
     /// <summary>当前生效的音频偏移（全局 + 谱面）。</summary>
     private double _offsetMs;
@@ -1781,7 +1788,7 @@ public sealed partial class PlayScreen : Screen
     {
         // 进入可视区：时间差小于滚动时长的音符都放进来（可能跨帧一次进多个）
         while (_nextIndex < _notes.Length
-               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
+               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= EffectiveScrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -2207,7 +2214,7 @@ public sealed partial class PlayScreen : Screen
         double baseTime = note.Data.IsHold ? note.Data.EndTime : note.Data.Time;
         return mode switch
         {
-            0 => _songTime >= baseTime + _scrollMs * 0.3,
+            0 => _songTime >= baseTime + EffectiveScrollMs * 0.3,
             2 => _songTime >= baseTime,
             _ => true,
         };
@@ -2244,7 +2251,7 @@ public sealed partial class PlayScreen : Screen
     {
         // 进入可视区：按「SV 加权后的滚动距离」判断，SV 变速时才不会提前/延后出现
         while (_nextIndex < _notes.Length
-               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= _scrollMs * 1.15)
+               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= EffectiveScrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -4240,7 +4247,7 @@ public sealed partial class PlayScreen : Screen
             => IsUp(column) ? Mathf.Max(1, Size.Y - JudgeYFor(column)) : Mathf.Max(1, JudgeYFor(column));
 
         private float PixelsPerMsFor(int column)
-            => ScrollDistanceFor(column) / (float)_game._scrollMs;
+            => ScrollDistanceFor(column) / Mathf.Max(1f, (float)_game.EffectiveScrollMs);
 
         /// <summary>
         /// 缓存的每列几何：左边界与宽度。列布局只依赖画布尺寸、键数与皮肤，
@@ -4595,7 +4602,7 @@ public sealed partial class PlayScreen : Screen
                 _drawUp[c] = up;
                 _drawJudgeY[c] = laneJudge;
                 _drawCoverDist[c] = coverDist;
-                _drawPxPerMs[c] = coverDist / Mathf.Max(1f, (float)_game._scrollMs);
+                _drawPxPerMs[c] = coverDist / Mathf.Max(1f, (float)_game.EffectiveScrollMs);
                 _drawHideTop[c] = HideTopPx(coverDist, svMultiplier);
                 _drawHideBottom[c] = HideBottomPx(svMultiplier);
             }
