@@ -27,14 +27,14 @@ public sealed partial class Game : Control
 
     private NotificationCenter _notifications = null!;
 
-    /// <summary>启动时 Lazer 曲库预热任务；启动音乐 / 难度续算都依赖它。</summary>
+    /// <summary>启动时曲库预热任务：后台扫描 + 难度库快照，界面和启动音乐都等它。</summary>
     private Task _libraryWarmup = Task.CompletedTask;
 
     /// <summary>全局音乐播放器（常驻，换界面不断）。</summary>
     public MusicManager Music { get; private set; } = null!;
 
-    /// <summary>启动时是否仍在读取 Lazer 曲库（主菜单用它显示加载中，而不是空曲库）。</summary>
-    public bool LibraryWarmupPending => !_libraryWarmup.IsCompleted;
+    /// <summary>启动时是否仍在准备曲库（主菜单用它显示加载中，而不是空曲库）。</summary>
+    public bool LibraryWarmupPending => !SongLibraryCache.IsReady;
 
     /// <summary>全局通知中心（右上角通知按钮 / 历史）。</summary>
     public NotificationCenter Notifications => _notifications;
@@ -60,11 +60,15 @@ public sealed partial class Game : Control
         // 全库难度/PP 预计算缓存放到游戏目录，启动时直接载入，选歌列表无需等待点击计算
         ChartDifficulty.LoadPersistentCache();
         // 大曲库（尤其 1GB+ 的 lazer realm）在后台预热，主菜单/选歌页先保持可响应。
-        // 启动播放与后台难度任务都等这次预热，避免在空 Mapset 上误判“曲库为空”。
+        // 先启动 lazer 读取；选歌曲库快照在下方设置载入后启动，避免用默认设置去匹配难度缓存。
         _libraryWarmup = LazerLibrary.WarmupRegisteredAsync();
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
+
+        // 扫描结果由 SongLibraryCache 统一持有：选歌界面与启动音乐共用同一份快照，
+        // 切界面不再重复扫盘；难度 SQLite 也只加载这一次。
+        _libraryWarmup = SongLibraryCache.WarmupAsync();
 
         // 节奏游戏对输入时序敏感：不按帧合并输入事件，保证同一帧内的多次按键也能按原始顺序到达。
         Input.UseAccumulatedInput = false;
@@ -149,7 +153,7 @@ public sealed partial class Game : Control
         Music.SetApplicationFocused(_applicationFocused);
     }
 
-    /// <summary>按设置决定启动时是否/如何播放音乐；必须等 Lazer 预热完成再扫描。</summary>
+    /// <summary>按设置决定启动时是否/如何播放音乐；必须等曲库预热完成。</summary>
     private async void StartLaunchMusic()
     {
         bool waitedForLibrary = !_libraryWarmup.IsCompleted;
@@ -157,9 +161,9 @@ public sealed partial class Game : Control
         catch (Exception e) { GD.PushWarning($"启动曲库预热失败: {e.Message}"); }
         if (!IsInstanceValid(this) || Music == null) return;
 
-        // 预热前的 Scan 可能已经缓存了空 Mapset；这里失效后再读合并后的曲库。
-        ChartLibrary.InvalidateCache();
-        var library = ChartLibrary.Scan();
+        // 直接用预热好的快照；不在这里重新 Scan，否则大曲库会卡主线程。
+        var snapshot = SongLibraryCache.TryGetSnapshot();
+        var library = snapshot != null ? new List<SongSet>(snapshot) : new List<SongSet>();
         Music.SetLibrary(library);
 
         if (Settings.PlayOnLaunch == Settings.PlayOnLaunchMode.Random)
@@ -539,9 +543,10 @@ public sealed partial class Game : Control
 
         _importing = false;
 
-        // 导入改变了曲库：清扫描缓存，返回选歌/主菜单时能看到新歌；
+        // 导入改变了曲库：清扫描缓存与选歌快照，返回选歌/主菜单时能看到新歌；
         // 设置开启时广播「导入完成」，选歌界面当场重扫（不用回主页再进）
         ChartLibrary.InvalidateCache();
+        SongLibraryCache.Invalidate();
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
         DifficultyPrefillService.ScheduleImportedWarmup();
 

@@ -20,10 +20,9 @@ public static class ChartLibrary
 
     // ---- 扫描缓存 ----
     // 界面切换时多处会调用 Scan()（主菜单状态栏、选歌、统计、音乐管理器……），
-    // 大曲库下每次全量扫盘并读音频时长很贵。用一个短时效缓存顶住同一帧/同一操作内的重复扫描。
+    // 大曲库下每次全量扫盘并读音频时长很贵。扫描结果会一直保留到显式 InvalidateCache()
+    // （导入 / 增删文件夹 / 手动刷新 / lazer 曲库更新），避免挂机一段时间后进页面又重扫。
     private static List<SongSet>? _cache;
-    private static double _cacheStamp;
-    private static double _cacheTtl = 600.0;
     private static bool _cacheBypass;
     private static readonly object ScanGate = new();
 
@@ -139,19 +138,17 @@ public static class ChartLibrary
         return true;
     }
 
-    /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存）。</summary>
+    /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存，直到显式失效）。</summary>
     public static List<SongSet> Scan()
     {
         lock (ScanGate)
         {
-            double now = Time.GetTicksMsec() / 1000.0;
-            if (!_cacheBypass && _cache != null && now - _cacheStamp < _cacheTtl)
+            if (!_cacheBypass && _cache != null)
                 return _cache;
 
             _cacheBypass = false;
             var songs = ScanCore();
             _cache = songs;
-            _cacheStamp = now;
             return songs;
         }
     }

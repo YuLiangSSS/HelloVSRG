@@ -100,6 +100,16 @@ public sealed class SongFilterEngine : IDisposable
         Completed?.Invoke(view);
     }
 
+    /// <summary>
+    /// 同步计算一次筛选结果（启动预热默认视图用）。
+    /// 不进线程池、不取消；大曲库下只应在后台线程调用。
+    /// </summary>
+    public static LibraryView ComputeView(List<SongSet> songs, string query, int keyFilter,
+        SongSort sort, SongGroup group, bool favoritesOnly = false,
+        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null)
+        => Compute(songs, query, keyFilter, sort, group, favoritesOnly, favorites, allowedCharts,
+            CancellationToken.None) ?? new LibraryView();
+
     private static LibraryView? Compute(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly, HashSet<string>? favorites,
         HashSet<string>? allowedCharts, CancellationToken token)

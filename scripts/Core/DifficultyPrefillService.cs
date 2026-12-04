@@ -356,7 +356,8 @@ public static class DifficultyPrefillService
     }
 
     /// <summary>
-    /// 导入完成后调用（可从任意线程）：重扫曲库并增量补齐新谱面的难度库。
+    /// 导入完成后调用（可从任意线程）：增量补齐新谱面的难度库。
+    /// 调用方需先 SongLibraryCache.Invalidate()，让选歌快照重新扫描。
     /// </summary>
     public static void ScheduleImportedWarmup() => ScheduleLibraryWarmup(resumeFolders: false);
 
@@ -371,11 +372,8 @@ public static class DifficultyPrefillService
         {
             try
             {
-                // lazer 未预热完成时扫描会只看到 Mapset，必须等它。
-                await LazerLibrary.WarmupRegisteredAsync();
-                ChartLibrary.InvalidateCache();
-                var songs = ChartLibrary.Scan();
-                await ChartDifficulty.PreloadAsync(songs);
+                // 曲库由 SongLibraryCache 统一预热；这里只等它给出快照，不重复扫盘。
+                var songs = await SongLibraryCache.GetAsync();
 
                 if (Game.Instance == null || !GodotObject.IsInstanceValid(Game.Instance)) return;
                 Callable.From(() =>

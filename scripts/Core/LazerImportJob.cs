@@ -212,6 +212,7 @@ public static class LazerImportJob
                 SongFolderType.Lazer,
                 Loc.T("folders.lazerImportName", LazerImporter.DisplayNameForRealm(realmPath)));
             ChartLibrary.InvalidateCache();
+            SongLibraryCache.Invalidate();
         }
 
         if (summary.Collections.Count > 0)

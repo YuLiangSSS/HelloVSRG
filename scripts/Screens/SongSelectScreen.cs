@@ -200,6 +200,16 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>上次在选歌界面选中的谱面（难度）下标（跨实例记忆，回到选歌界面时恢复）。</summary>
     private static int _lastSelectedChartIndex = 0;
 
+    /// <summary>上一次的筛选结果（跨实例缓存）。返回选歌界面时如果搜索/排序条件没变，
+    /// 直接复用这份结果先把列表画出来，不用再等后台筛选一遍。</summary>
+    private static LibraryView? _cachedView;
+    private static string _cachedViewKey = "";
+    private static int _cachedViewVersion = -1;
+
+    /// <summary>已经为哪个曲库版本/难度设置启动过整库难度补齐，避免每次进选歌都重复扫一遍全库。</summary>
+    private static int _prefillStartedVersion = -1;
+    private static int _prefillStartedRevision = -1;
+
     /// <summary>最近一次跟随过的「正在播放的歌」。选中与音频不强关联：
     /// 手动选中没音频的歌时音乐还停在上一首，只有播放的歌真的切了才跟随。</summary>
     private string _followedSongFolder = "";
@@ -255,7 +265,7 @@ public sealed partial class SongSelectScreen : Screen
         RefreshFavoriteButton();
     }
 
-    /// <summary>导入完成（且设置开启）→ 立即重扫曲库并刷新列表。</summary>
+    /// <summary>导入完成（且设置开启）→ 用失效后的曲库快照刷新列表。</summary>
     private void OnLibraryImported()
     {
         if (!IsInstanceValid(this)) return;
@@ -317,32 +327,29 @@ public sealed partial class SongSelectScreen : Screen
         => $"{rec.Accuracy * 100:0.00}%";
 
     /// <summary>
-    /// 曲库扫描放到后台，选歌页先显示「加载中」而不是在主线程卡住。
-    /// ChartLibrary 内部有扫描缓存；切换大曲库时这里只做一次列表拷贝。
+    /// 取曲库快照并刷新列表。
+    ///
+    /// 曲库由 SongLibraryCache 在游戏启动时后台预热：这里通常拿到的是已完成的结果，
+    /// 不会重新扫盘、也不会再次预加载难度 SQLite。切界面再回来只复用快照与上次的筛选结果。
     /// </summary>
     private async void LoadLibraryAsync()
     {
         if (_libraryLoading) return;
         _libraryLoading = true;
-        _loadingLabel.Visible = true;
+
+        // 已有快照时不闪「加载中」；真正第一次启动时才显示加载提示。
+        bool hasSnapshot = SongLibraryCache.IsReady;
+        _loadingLabel.Visible = !hasSnapshot;
         _loadingLabel.Text = Ui.T("select.loadingLibrary");
 
         try
         {
-            // 等后台预热好再扫描，保证 30k 首 lazer 曲库不会在主线程反复读 Realm
-            await LazerLibrary.WarmupRegisteredAsync();
-            var songs = await ChartLibrary.ScanAsync();
+            var songs = await SongLibraryCache.GetAsync();
             if (!IsInstanceValid(this)) return;
 
             _songs.Clear();
             _songs.AddRange(songs);
             _lazerVersionSeen = LazerLibrary.Version;
-
-            // 先加载每个歌曲文件夹自己的 SQLite 快照，再显示列表：
-            // 这样左边难度区间/PP 是直接读缓存，不需要点开才计算。
-            _loadingLabel.Text = Ui.T("select.loadingDifficulty");
-            await ChartDifficulty.PreloadAsync(_songs);
-            if (!IsInstanceValid(this)) return;
 
             _loadingLabel.Visible = false;
             if (_songs.Count == 0)
@@ -352,8 +359,17 @@ public sealed partial class SongSelectScreen : Screen
             }
 
             // 缺失/过期的谱面在后台补齐，像导入一样走右上角通知，不卡列表。
-            DifficultyPrefillService.StartWarmup(_songs);
-            RequestFilter();
+            // 同一曲库版本/难度设置只启动一次，重复进出选歌界面不再反复扫全库。
+            if (_prefillStartedVersion != SongLibraryCache.Version
+                || _prefillStartedRevision != ChartDifficulty.Revision)
+            {
+                _prefillStartedVersion = SongLibraryCache.Version;
+                _prefillStartedRevision = ChartDifficulty.Revision;
+                DifficultyPrefillService.StartWarmup(_songs);
+            }
+
+            // 条件没变就复用上次筛选结果，列表当帧出现；否则才走后台筛选。
+            if (!TryApplyCachedView()) RequestFilter();
         }
         catch (Exception e)
         {
@@ -1807,6 +1823,8 @@ public sealed partial class SongSelectScreen : Screen
         // 本地列表同步移除（筛选基于内存列表，立即少一行，不用整库重扫）
         _songs.RemoveAll(s => s == song
             || string.Equals(s.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase));
+        SongLibraryCache.RemoveSong(song);
+        _cachedView = null;
         if (_song == song) _song = null;
         RequestFilter();
     }
@@ -1828,6 +1846,8 @@ public sealed partial class SongSelectScreen : Screen
         string selectedPath = _song == song ? CurrentChartPath() : "";
 
         song.Charts.Remove(chart);
+        SongLibraryCache.MarkSongsChanged();
+        _cachedView = null;
 
         // 没有谱面了 → 这首歌从曲库消失（只剩音频的文件夹扫描不再收录）
         if (song.Charts.Count == 0)
@@ -1839,6 +1859,7 @@ public sealed partial class SongSelectScreen : Screen
 
             _songs.RemoveAll(s => s == song
                 || string.Equals(s.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase));
+            SongLibraryCache.RemoveSong(song);
             if (_song == song) _song = null;
             RequestFilter();
             return;
@@ -2100,8 +2121,20 @@ public sealed partial class SongSelectScreen : Screen
             yield return Settings.LastSongFolder;
     }
 
-    /// <summary>筛选结果回到主线程后刷新列表。</summary>
+    /// <summary>筛选结果回到主线程后刷新列表，并缓存这次结果供下次进入复用。</summary>
     private void OnFilterCompleted(LibraryView view)
+    {
+        _cachedView = view;
+        _cachedViewKey = BuildViewKey();
+        _cachedViewVersion = SongLibraryCache.Version;
+        ApplyView(view);
+    }
+
+    /// <summary>
+    /// 把一份筛选结果铺到列表上。首次计算与复用缓存走同一条路径，
+    /// 保证恢复选中、计数、分组的行为一致。
+    /// </summary>
+    private void ApplyView(LibraryView view)
     {
         _loadingLabel.Visible = false;
 
@@ -2162,6 +2195,54 @@ public sealed partial class SongSelectScreen : Screen
         }
         if (index < 0) index = 0;
         SelectSong(index);
+    }
+
+    /// <summary>当前筛选条件的缓存键；任一条件或曲库版本变化都不能复用旧视图。</summary>
+    private string BuildViewKey()
+    {
+        // 歌单内容没有版本号，用「名字 + 数量」作为轻量指纹；未游玩筛选每次直接重算。
+        string collectionStamp = "";
+        if (_collectionMode >= 3)
+        {
+            var names = Collections.PlaylistNames;
+            int playlistIndex = _collectionMode - 3;
+            if (playlistIndex >= 0 && playlistIndex < names.Count)
+                collectionStamp = $"{names[playlistIndex]}:{Collections.PlaylistCount(names[playlistIndex])}";
+        }
+        else if (_collectionMode == 1)
+        {
+            collectionStamp = $"fav:{Collections.FavoriteCount}";
+        }
+
+        return $"{_query.Trim()}|{_keyFilter}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
+    }
+
+    /// <summary>
+    /// 条件与上次一致时直接复用筛选结果；默认视图（启动预热）也走这里。
+    /// 返回 false 表示需要重新后台筛选。
+    /// </summary>
+    private bool TryApplyCachedView()
+    {
+        int version = SongLibraryCache.Version;
+
+        if (_cachedView != null && _cachedViewVersion == version
+            && string.Equals(_cachedViewKey, BuildViewKey(), StringComparison.Ordinal))
+        {
+            ApplyView(_cachedView);
+            return true;
+        }
+
+        // 启动预热算好的默认视图：仅当当前条件就是默认条件时可用。
+        bool isDefaultState = _query.Length == 0 && _keyFilter == 0
+            && _sort == SongSort.Title && _group == SongGroup.None
+            && !_favoritesOnly && _collectionMode == 0;
+        if (!isDefaultState) return false;
+
+        var defaultView = SongLibraryCache.TryGetDefaultView();
+        if (defaultView == null) return false;
+
+        ApplyView(defaultView);
+        return true;
     }
 
     /// <summary>当前歌单筛选对应的谱面集合；未选歌单时返回 null。</summary>
@@ -3490,9 +3571,13 @@ public sealed partial class SongSelectScreen : Screen
     {
         UpdateHistoryDrawer(delta);
 
-        // lazer 导入/预热完成 → 重新读取合并后的曲库
+        // lazer 导入/预热完成 → 曲库快照失效，重新读取合并后的曲库
         if (!_libraryLoading && LazerLibrary.Version != _lazerVersionSeen)
+        {
+            ChartLibrary.InvalidateCache();
+            SongLibraryCache.Invalidate();
             LoadLibraryAsync();
+        }
 
         // 难度设置变化（缓存已失效）→ 重算当前难度并重启整库预计算
         if (ChartDifficulty.Revision != _lastDiffRevision)

@@ -294,6 +294,7 @@ public sealed partial class LibraryScreen : Screen
     private void OnRescanPressed()
     {
         ChartLibrary.InvalidateCache();
+        SongLibraryCache.Invalidate();
         var songs = ChartLibrary.Scan();
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;
@@ -577,9 +578,10 @@ public sealed partial class LibraryScreen : Screen
         AppendLog(Ui.T("library.allDone", songs, charts, skins));
         AppendLog(Ui.T("library.goSelect"));
 
-        // 曲库变了：失效扫描缓存；设置开启时广播，让选歌界面当场重扫。
+        // 曲库变了：失效扫描缓存与选歌快照；设置开启时广播，让选歌界面当场重扫。
         // 同时后台为新导入的谱面补难度 SQLite，任务完成会弹右上角通知。
         ChartLibrary.InvalidateCache();
+        SongLibraryCache.Invalidate();
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
         DifficultyPrefillService.ScheduleImportedWarmup();
     }
@@ -879,6 +881,7 @@ public sealed partial class LibraryScreen : Screen
     private void TriggerRescan()
     {
         ChartLibrary.InvalidateCache();
+        SongLibraryCache.Invalidate();
         var songs = ChartLibrary.Scan();
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;

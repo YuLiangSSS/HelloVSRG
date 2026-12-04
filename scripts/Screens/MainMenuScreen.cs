@@ -92,8 +92,9 @@ public sealed partial class MainMenuScreen : Screen
         };
         bar.AddChild(divider);
 
-        int songs = ChartLibrary.Scan().Count;
-        bool loading = Game.Instance?.LibraryWarmupPending == true;
+        var library = SongLibraryCache.TryGetSnapshot();
+        int songs = library?.Count ?? 0;
+        bool loading = library == null;
         var count = Ui.MakeChip(loading ? Ui.T("menu.libLoading") : Ui.T("menu.libCount", songs), Ui.Accent, 11);
         count.TooltipText = ChartLibrary.MapsetPath;
         bar.AddChild(count);
@@ -181,14 +182,16 @@ public sealed partial class MainMenuScreen : Screen
 
     private Control BuildReadouts()
     {
-        var songs = ChartLibrary.Scan();
+        var library = SongLibraryCache.TryGetSnapshot();
+        int songs = library?.Count ?? 0;
         int charts = 0;
-        foreach (var song in songs) charts += song.Charts.Count;
-        bool loading = Game.Instance?.LibraryWarmupPending == true;
+        if (library != null)
+            foreach (var song in library) charts += song.Charts.Count;
+        bool loading = library == null;
 
         var wrap = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(_compact ? 58 : 70)) };
         wrap.AddThemeConstantOverride("separation", Ui.Px(14));
-        wrap.AddChild(Readout(Ui.T("menu.statSongs"), loading ? "..." : songs.Count.ToString("000"), Ui.Accent));
+        wrap.AddChild(Readout(Ui.T("menu.statSongs"), loading ? "..." : songs.ToString("000"), Ui.Accent));
         wrap.AddChild(Readout(Ui.T("menu.statCharts"), loading ? "..." : charts.ToString("000"), Ui.Pink));
         wrap.AddChild(Readout(Ui.T("menu.statPlays"), StatsStore.TotalPlays.ToString("000"), Ui.Success));
         return wrap;
@@ -280,7 +283,7 @@ public sealed partial class MainMenuScreen : Screen
         var song = Game.Instance?.Music?.CurrentSong ?? LatestSong();
         if (song == null)
         {
-            bool loading = Game.Instance?.LibraryWarmupPending == true;
+            bool loading = SongLibraryCache.TryGetSnapshot() == null;
             var empty = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
             empty.AddThemeConstantOverride("separation", Ui.Px(8));
             empty.Alignment = BoxContainer.AlignmentMode.Center;
@@ -398,7 +401,10 @@ public sealed partial class MainMenuScreen : Screen
 
     private static IEnumerable<Control> UpNext(SongSet current, int count)
     {
-        var songs = ChartLibrary.Scan()
+        var library = SongLibraryCache.TryGetSnapshot();
+        if (library == null) yield break;
+
+        var songs = library
             .Where(s => !string.Equals(s.FolderPath, current.FolderPath, StringComparison.OrdinalIgnoreCase))
             .Take(count)
             .ToList();
@@ -521,8 +527,8 @@ public sealed partial class MainMenuScreen : Screen
 
     private static SongSet? LatestSong()
     {
-        var songs = ChartLibrary.Scan();
-        if (songs.Count == 0) return null;
+        var songs = SongLibraryCache.TryGetSnapshot();
+        if (songs == null || songs.Count == 0) return null;
 
         SongSet? best = null;
         DateTime bestTime = DateTime.MinValue;
