@@ -2640,34 +2640,66 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>
-    /// 面身松手立即判定：只要面头已经命中、仍在按住，且松手时间还没进入面尾判定窗口，
-    /// 就立刻进入断面状态。不能等下一帧 UpdateNotes 才判断，否则「松手后同一帧内又按上」
-    /// 会因为最终 _keyHeld 仍为 true 而被当成从未断过。
+    /// 按键松手时立即用精确事件时间处理长条：
+    /// - 还没进入面尾窗口：立即进入断面状态（不能等下一帧，否则快速重按会被当成没松过）；
+    /// - 已进入面尾窗口 / 已过尾：立即按实际 ReleaseDelta 结算尾判并标记完成，之后同一 note 不再判定。
     /// </summary>
-    private void BreakHoldsOnRelease(int column, double releaseTime)
+    private void HandleHoldRelease(int column, Key releasedKey, double releaseTime)
     {
         if (_finished || _paused || _autoplay != null) return;
-        if (column < 0 || column >= _keyCount || IsColumnHeld(column)) return;
+        if (column < 0 || column >= _keyCount) return;
 
         foreach (var note in _visual)
         {
             if (!note.Data.IsHold || !note.Hit || !note.Holding || note.HoldDone) continue;
             if (note.Data.Column != column || note.AwaitingRebound) continue;
+            if (note.OwnerKey != releasedKey) continue;
             if (_mechanics.Kind is not (HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
                 or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)) continue;
 
             var js = ResolveForNote(note.Data.Time);
-            // 已经进入面尾窗口（甚至过了尾）的松手交给 UpdateNotes 做正常尾判。
-            if (releaseTime >= note.Data.EndTime - MaxTailWindow(js)) continue;
+            double tailDelta = releaseTime - note.Data.EndTime;
 
+            // 面尾窗口还没打开：断面，等待续接。
+            if (releaseTime < note.Data.EndTime - MaxTailWindow(js))
+            {
+                note.Holding = false;
+                note.ReleaseDelta = tailDelta;
+                note.Broken = true;
+                note.HadBodyBreak = true;
+                note.Rebounded = false;
+                note.AwaitingRebound = true;
+                note.ReboundAt = releaseTime;
+                ApplyBodyBreakComboReset(note);
+                continue;
+            }
+
+            // 已进入面尾窗口或已经过尾：按精确松手时间立即结算。
             note.Holding = false;
-            note.ReleaseDelta = releaseTime - note.Data.EndTime;
-            note.Broken = true;
-            note.HadBodyBreak = true;
-            note.Rebounded = false;
-            note.AwaitingRebound = true;
-            note.ReboundAt = releaseTime;
-            ApplyBodyBreakComboReset(note);
+            note.ReleaseDelta = tailDelta;
+            note.HoldDone = true;
+            note.ReleaseJudged = true;
+
+            int judge;
+            double overholdAfter = OverholdThresholdMs(js);
+            if (overholdAfter > 0 && tailDelta > overholdAfter)
+            {
+                note.Overheld = true;
+                judge = OverholdJudgeOf(js);
+            }
+            else if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+            {
+                judge = TailJudge(js, tailDelta, note.Rebounded && _mechanics.ReboundCapsTail);
+            }
+            else
+            {
+                judge = JudgeHold(js, note.HeadDelta, tailDelta, false, false);
+                if (note.Rebounded)
+                    judge = _mechanics.CapRejoinedJudge(judge, js.WorstIndex);
+            }
+
+            AddJudgement(judge, note);
+            note.JudgeDone = true;
         }
     }
 
@@ -3871,8 +3903,9 @@ public sealed partial class PlayScreen : Screen
             {
                 _downKeys.Remove(key.Keycode);
                 _keyHeld[column] = IsAnyLaneKeyDown(column);
-                BreakHoldsOnRelease(column, InputSongTime());
-                RecordInput(column, false, key.Keycode, InputSongTime());
+                double releaseTime = InputSongTime();
+                HandleHoldRelease(column, key.Keycode, releaseTime);
+                RecordInput(column, false, key.Keycode, releaseTime);
                 AcceptEvent();
             }
         }
@@ -4023,8 +4056,9 @@ public sealed partial class PlayScreen : Screen
             else if (_mouseColumn == column)
             {
                 _mouseColumn = -1;
-                BreakHoldsOnRelease(column, InputSongTime());
-                RecordInput(column, false, Key.None, InputSongTime());
+                double releaseTime = InputSongTime();
+                HandleHoldRelease(column, Key.None, releaseTime);
+                RecordInput(column, false, Key.None, releaseTime);
             }
 
             AcceptEvent();
