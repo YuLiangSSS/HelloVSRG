@@ -22,6 +22,10 @@ public static class AudioBuses
 
     private static bool _initialized;
 
+    /// <summary>Music 总线的变调补偿效果（关闭「变速变调」时使用）。</summary>
+    private static AudioEffectPitchShift? _musicPitchEffect;
+    private static int _musicPitchEffectIndex = -1;
+
     /// <summary>各总线由设置决定的基准音量（0~1）。</summary>
     private static readonly Dictionary<string, float> BaseVolumes = new(StringComparer.Ordinal);
 
@@ -43,6 +47,30 @@ public static class AudioBuses
             AudioServer.SetBusName(index, name);
             AudioServer.SetBusSend(index, Master);
         }
+    }
+
+    /// <summary>
+    /// 设置 Music 总线的变调补偿。传入 1 表示不补偿（效果旁路），
+    /// 传入 1/Rate 时抵消 AudioStreamPlayer.PitchScale 带来的音高变化。
+    /// </summary>
+    public static void SetMusicPitchCompensation(float pitchScale)
+    {
+        EnsureCreated();
+
+        int bus = AudioServer.GetBusIndex(Music);
+        if (bus < 0) return;
+
+        if (_musicPitchEffect == null)
+        {
+            _musicPitchEffect = new AudioEffectPitchShift();
+            AudioServer.AddBusEffect(bus, _musicPitchEffect);
+            _musicPitchEffectIndex = AudioServer.GetBusEffectCount(bus) - 1;
+        }
+
+        bool active = Mathf.Abs(pitchScale - 1f) > 0.0001f;
+        _musicPitchEffect.PitchScale = Mathf.Clamp(pitchScale, 0.1f, 4f);
+        if (_musicPitchEffectIndex >= 0)
+            AudioServer.SetBusEffectEnabled(bus, _musicPitchEffectIndex, active);
     }
 
     /// <summary>把某条总线的基准音量设成 0~1 的线性值（内部转 dB）。</summary>

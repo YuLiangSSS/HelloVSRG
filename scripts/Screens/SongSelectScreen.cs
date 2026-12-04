@@ -836,6 +836,21 @@ public sealed partial class SongSelectScreen : Screen
         }
         box.AddChild(row);
 
+        // 速率旁：变速是否变调（和设置页共用同一个 Settings 开关）
+        var pitchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
+        pitchRow.AddThemeConstantOverride("separation", 8);
+        var pitchToggle = new CheckBox
+        {
+            Text = Ui.T("mods.pitchFollowsRate"),
+            ButtonPressed = Settings.PitchFollowsRate,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            TooltipText = Ui.T("mods.pitchFollowsRateNote"),
+        };
+        pitchToggle.Toggled += on => Settings.SetPitchFollowsRate(on);
+        pitchRow.AddChild(pitchToggle);
+        pitchRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(pitchRow);
+
         // 第三行：落速快捷调整（选歌时就能调手感，不用进设置页）
         var scrollRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 30) };
         scrollRow.AddThemeConstantOverride("separation", 8);

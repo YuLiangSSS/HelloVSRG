@@ -59,6 +59,9 @@ public static class Settings
     private static string _language = Loc.ZhCn;
     private static double _scrollMs = 700;
 
+    /// <summary>变速时音调是否跟随速率变化（关闭 = 保持原音高）。</summary>
+    private static bool _pitchFollowsRate = true;
+
     /// <summary>前摇 / 空段落（毫秒）：额外插入在歌曲开始前的空白准备时间。</summary>
     private static double _preRollMs = 2000;
     private static double _globalOffsetMs;
@@ -689,6 +692,9 @@ public static class Settings
 
     public static double ScrollMs => _scrollMs;
 
+    /// <summary>变速时音调是否跟随速率变化（关闭 = 保持原音高）。</summary>
+    public static bool PitchFollowsRate => _pitchFollowsRate;
+
     /// <summary>前摇 / 空段落（毫秒）：歌曲开始前额外插入的空白准备时间。</summary>
     public static double PreRollMs => _preRollMs;
 
@@ -831,6 +837,7 @@ public static class Settings
 
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
+        _pitchFollowsRate = (bool)config.GetValue(Section, "pitch_follows_rate", true);
         _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 2000.0), MinPreRollMs, MaxPreRollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
@@ -984,6 +991,7 @@ public static class Settings
         _fullscreen = false;
         _language = Loc.ZhCn;
         _scrollMs = 700;
+        _pitchFollowsRate = true;
         _preRollMs = 2000;
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
@@ -1063,6 +1071,7 @@ public static class Settings
         config.SetValue(Section, "fullscreen", _fullscreen);
         config.SetValue(Section, "language", _language);
         config.SetValue(Section, "scroll_ms", _scrollMs);
+        config.SetValue(Section, "pitch_follows_rate", _pitchFollowsRate);
         config.SetValue(Section, "pre_roll_ms", _preRollMs);
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
@@ -1217,6 +1226,14 @@ public static class Settings
     public static void SetScrollMs(double scrollMs)
     {
         _scrollMs = Math.Clamp(scrollMs, MinScrollMs, MaxScrollMs);
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置变速时是否跟随改变音调。</summary>
+    public static void SetPitchFollowsRate(bool enabled)
+    {
+        _pitchFollowsRate = enabled;
         MarkModified();
         Save();
     }

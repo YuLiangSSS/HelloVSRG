@@ -713,6 +713,20 @@ public sealed partial class SettingsScreen : Screen
         rateStepNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(rateStepNote);
 
+        // 变速是否变调：和选歌界面 Mod 面板共用同一个设置
+        var pitchToggle = new CheckBox
+        {
+            Text = Ui.T("settings.pitchFollowsRateCheck"),
+            ButtonPressed = Settings.PitchFollowsRate,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        pitchToggle.Toggled += on => Settings.SetPitchFollowsRate(on);
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.pitchFollowsRate"), pitchToggle));
+
+        var pitchNote = Ui.MakeLabel(Ui.T("settings.pitchFollowsRateNote"), 15, TextDim);
+        pitchNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(pitchNote);
+
         box.AddChild(Ui.Spacer(6));
 
         // 全局偏移：滑条 + ±1 微调 + 数值

@@ -974,10 +974,11 @@ public sealed partial class PlayScreen : Screen
         else
         {
             _audio.Stream = stream;
-            // 速率 mod：音高与速度一起变（和 osu 的 DT/HT 一致）；可再叠加未来 Mod 的音频倍率
+            // 速率 mod：默认音高与速度一起变（和 osu 的 DT/HT 一致）；
+            // 关闭「变速变调」时用总线 PitchShift 反向补偿，保持原音高。
             double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
                 GameMods.MinRate, GameMods.MaxRate);
-            _audio.PitchScale = (float)audioRate;
+            ApplyAudioPitch(audioRate);
         }
 
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
@@ -1362,7 +1363,12 @@ public sealed partial class PlayScreen : Screen
     private void SetReplayRate(double rate)
     {
         _mods.Rate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
-        if (_audio.Stream != null) _audio.PitchScale = (float)_mods.Rate;
+        if (_audio.Stream != null)
+        {
+            double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
+                GameMods.MinRate, GameMods.MaxRate);
+            ApplyAudioPitch(audioRate);
+        }
         _toast?.Show($"{Ui.T("replay.speed")}  {_mods.Rate:0.##}x");
     }
 
@@ -1553,8 +1559,17 @@ public sealed partial class PlayScreen : Screen
 
     // ---------- 生命周期 ----------
 
+    /// <summary>应用音频播放速率；关闭「变速变调」时在 Music 总线做反向变调补偿。</summary>
+    private void ApplyAudioPitch(double audioRate)
+    {
+        _audio.PitchScale = (float)audioRate;
+        float compensation = Settings.PitchFollowsRate ? 1f : (float)(1.0 / Math.Max(0.001, audioRate));
+        AudioBuses.SetMusicPitchCompensation(compensation);
+    }
+
     public override void _ExitTree()
     {
+        AudioBuses.SetMusicPitchCompensation(1f);
         _audio?.Stop();
         _weatherAudio?.StopAll();
         ResetShake();
