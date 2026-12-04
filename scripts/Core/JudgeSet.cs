@@ -120,6 +120,9 @@ public sealed class JudgeSet
     /// <summary>可判定范围：偏早 / 偏晚的截断档位与落判。</summary>
     public JudgeRange Range = new();
 
+    /// <summary>面尾专用可判定范围：只作用于长条松手；-1 = 关闭（使用面尾窗口）。</summary>
+    public JudgeRange TailRange = new();
+
     /// <summary>结算评级规则（SS/S/A/B/C/D 等，可按判定集自定义）。</summary>
     public GradeSet Grades = GradeSet.Default();
 
@@ -295,6 +298,7 @@ public sealed class JudgeSet
         }
 
         Range.Normalize(Windows.Count);
+        TailRange.Normalize(Windows.Count);
         HoldMechanics.EnsureLayerEnabled();
         Grades.Normalize();
     }
@@ -313,6 +317,7 @@ public sealed class JudgeSet
             ReferenceBpm = ReferenceBpm,
             HoldMechanics = HoldMechanics.Clone(),
             Range = Range.Clone(),
+            TailRange = TailRange.Clone(),
             Grades = Grades.Clone(),
             Priority = Priority,
         };

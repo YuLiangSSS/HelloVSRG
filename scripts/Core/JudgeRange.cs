@@ -75,32 +75,34 @@ public sealed class JudgeRange
     /// <summary>
     /// 对一个已经算出的判定套用范围限制：
     /// 偏早按键 / 偏晚松手超出所选区间时，直接改用所选落判。
+    /// windowScale 用于面尾：面尾窗口是普通窗口 × 面尾乘数。
     /// </summary>
-    public int ApplyToOffset(JudgeSet set, double offsetMs, int judge)
+    public int ApplyToOffset(JudgeSet set, double offsetMs, int judge, double windowScale = 1.0)
     {
         int worst = set.WorstIndex;
+        double scale = Math.Max(0.01, windowScale);
 
         if (EarlyEnabled && EarlyCutoffTier < set.Windows.Count && EarlyCutoffTier < set.WorstIndex)
         {
             var w = set.Windows[EarlyCutoffTier];
-            if (offsetMs < w.Early) return EarlyFallbackIndex(worst);
+            if (offsetMs < w.Early * scale) return EarlyFallbackIndex(worst);
         }
 
         if (LateEnabled && LateCutoffTier < set.Windows.Count && LateCutoffTier < set.WorstIndex)
         {
             var w = set.Windows[LateCutoffTier];
-            if (offsetMs > w.Late) return LateFallbackIndex(worst);
+            if (offsetMs > w.Late * scale) return LateFallbackIndex(worst);
         }
 
         return judge;
     }
 
     /// <summary>偏晚截止的毫秒数：关闭 / 选到最差档时返回 +∞（不截断）。</summary>
-    public double LateEdge(JudgeSet set)
+    public double LateEdge(JudgeSet set, double windowScale = 1.0)
     {
         if (!LateEnabled || LateCutoffTier >= set.Windows.Count) return double.PositiveInfinity;
         if (LateCutoffTier == set.WorstIndex) return double.PositiveInfinity;
-        return Math.Max(0, set.Windows[LateCutoffTier].Late);
+        return Math.Max(0, set.Windows[LateCutoffTier].Late * Math.Max(0.01, windowScale));
     }
 
     /// <summary>偏晚时，没有按键的 note 最晚在「音符时间 + 这个毫秒」结算；关闭时返回完整最大窗口。</summary>

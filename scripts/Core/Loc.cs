@@ -507,6 +507,16 @@ public static class Loc
             "Late: off, notes stay judgeable until the last judgement window ends."),
         ["range.explainHold"] = ("长条：偏早/偏晚截止应用于面头；面尾使用「普通窗口 × 面尾乘数」独立判定，不套用普通 note 的偏晚截止。",
             "Holds: early/late cutoffs apply to the head; the tail uses its own window × tail multiplier and is not cut off by the normal-note late cutoff."),
+        ["range.tailSection"] = ("面尾判定范围", "Hold Tail Judge Range"),
+        ["range.tailHint"] = ("只影响长条面尾的松手判定；面头仍使用上方普通范围。", "Only affects hold tail releases; heads still use the normal range above."),
+        ["range.tailEarlyCutoff"] = ("面尾偏早判定", "Tail Early Cutoff"),
+        ["range.tailEarlyFallback"] = ("面尾偏早落判", "Tail Early Result"),
+        ["range.tailLateCutoff"] = ("面尾偏晚判定", "Tail Late Cutoff"),
+        ["range.tailLateFallback"] = ("面尾偏晚落判", "Tail Late Result"),
+        ["range.tailExplainEarly"] = ("面尾偏早：松手早于「{0}」面尾区间的早窗口时，直接判「{1}」。", "Tail early: releasing before the \"{0}\" tail early window is judged \"{1}\"."),
+        ["range.tailExplainEarlyOff"] = ("面尾偏早：关闭，按面尾窗口判定。", "Tail early: off, judged by the tail window."),
+        ["range.tailExplainLate"] = ("面尾偏晚：松手晚于「{0}」面尾区间的晚窗口时，直接判「{1}」。", "Tail late: releasing after the \"{0}\" tail late window is judged \"{1}\"."),
+        ["range.tailExplainLateOff"] = ("面尾偏晚：关闭，按面尾窗口判定。", "Tail late: off, judged by the tail window."),
 
         // 长条判定机制（每个判定集各有一份）
         ["hold.section"] = ("长条判定机制", "Hold Mechanic"),

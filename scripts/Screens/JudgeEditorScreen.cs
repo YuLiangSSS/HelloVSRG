@@ -1037,7 +1037,7 @@ public sealed partial class JudgeEditorScreen : Screen
         return row;
     }
 
-    /// <summary>可判定范围配置面板：偏早 / 偏晚各自选择截止档位与落判。</summary>
+    /// <summary>可判定范围配置面板：普通 note / 面头一组，长条面尾单独一组。</summary>
     private Control MakeJudgeRangePanel(JudgeSet set)
     {
         var box = new VBoxContainer();
@@ -1048,33 +1048,48 @@ public sealed partial class JudgeEditorScreen : Screen
         var hint = Ui.MakeLabel(Ui.T("range.hint"), 12, TextDim);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(hint);
-        box.AddChild(MakeJudgeRangeSide(set, true, editable, worst));
-        box.AddChild(MakeJudgeRangeSide(set, false, editable, worst));
+        box.AddChild(MakeJudgeRangeSide(set, set.Range, true, editable, worst, false));
+        box.AddChild(MakeJudgeRangeSide(set, set.Range, false, editable, worst, false));
 
         var explain = Ui.MakeLabel(BuildRangeExplain(set), 13, TextDim);
         explain.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(explain);
+
+        // 面尾单独一组：面头 / 普通 note 的偏早偏晚截止不应直接套到长条松手。
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("range.tailSection"), 15));
+        var tailHint = Ui.MakeLabel(Ui.T("range.tailHint"), 12, TextDim);
+        tailHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(tailHint);
+        box.AddChild(MakeJudgeRangeSide(set, set.TailRange, true, editable, worst, true));
+        box.AddChild(MakeJudgeRangeSide(set, set.TailRange, false, editable, worst, true));
+
+        var tailExplain = Ui.MakeLabel(BuildTailRangeExplain(set), 13, TextDim);
+        tailExplain.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(tailExplain);
         return box;
     }
 
-    private Control MakeJudgeRangeSide(JudgeSet set, bool early, bool editable, int worst)
+    private Control MakeJudgeRangeSide(JudgeSet set, JudgeRange range, bool early, bool editable, int worst, bool tail)
     {
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 2);
-        var range = set.Range;
 
         int cutoff = early ? range.EarlyCutoffTier : range.LateCutoffTier;
         int fallback = early ? range.EarlyFallbackTier : range.LateFallbackTier;
 
         var cutoffRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         cutoffRow.AddThemeConstantOverride("separation", 12);
-        var cutoffLabel = Ui.MakeLabel(Ui.T(early ? "range.earlyCutoff" : "range.lateCutoff"), 16, Ui.Text);
+        string cutoffKey = tail
+            ? (early ? "range.tailEarlyCutoff" : "range.tailLateCutoff")
+            : (early ? "range.earlyCutoff" : "range.lateCutoff");
+        var cutoffLabel = Ui.MakeLabel(Ui.T(cutoffKey), 16, Ui.Text);
         cutoffLabel.CustomMinimumSize = new Vector2(150, 0);
         cutoffLabel.VerticalAlignment = VerticalAlignment.Center;
         cutoffRow.AddChild(cutoffLabel);
 
         var cutoffOption = Ui.MakeOption(15);
-        cutoffOption.Name = early ? "range_early_cutoff" : "range_late_cutoff";
+        cutoffOption.Name = (tail ? "tail_" : "") + (early ? "range_early_cutoff" : "range_late_cutoff");
         cutoffOption.CustomMinimumSize = new Vector2(340, 28);
         cutoffOption.AddItem(Ui.T("range.off"));
         for (int i = 0; i <= worst; i++)
@@ -1112,13 +1127,16 @@ public sealed partial class JudgeEditorScreen : Screen
 
         var fallbackRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
         fallbackRow.AddThemeConstantOverride("separation", 12);
-        var fallbackLabel = Ui.MakeLabel(Ui.T(early ? "range.earlyFallback" : "range.lateFallback"), 16, Ui.Text);
+        string fallbackKey = tail
+            ? (early ? "range.tailEarlyFallback" : "range.tailLateFallback")
+            : (early ? "range.earlyFallback" : "range.lateFallback");
+        var fallbackLabel = Ui.MakeLabel(Ui.T(fallbackKey), 16, Ui.Text);
         fallbackLabel.CustomMinimumSize = new Vector2(150, 0);
         fallbackLabel.VerticalAlignment = VerticalAlignment.Center;
         fallbackRow.AddChild(fallbackLabel);
 
         var fallbackOption = Ui.MakeOption(15);
-        fallbackOption.Name = early ? "range_early_fallback" : "range_late_fallback";
+        fallbackOption.Name = (tail ? "tail_" : "") + (early ? "range_early_fallback" : "range_late_fallback");
         fallbackOption.CustomMinimumSize = new Vector2(340, 28);
         if (cutoff < 0 || cutoff >= set.Windows.Count)
         {
@@ -1162,6 +1180,20 @@ public sealed partial class JudgeEditorScreen : Screen
                 set.NameOf(range.LateFallbackIndex(set.WorstIndex)))
             : Ui.T("range.explainLateOff");
         return early + "\n" + late + "\n" + Ui.T("range.explainHold");
+    }
+
+    private static string BuildTailRangeExplain(JudgeSet set)
+    {
+        var range = set.TailRange;
+        string early = range.EarlyEnabled
+            ? Ui.T("range.tailExplainEarly", set.NameOf(range.EarlyCutoffTier),
+                set.NameOf(range.EarlyFallbackIndex(set.WorstIndex)))
+            : Ui.T("range.tailExplainEarlyOff");
+        string late = range.LateEnabled
+            ? Ui.T("range.tailExplainLate", set.NameOf(range.LateCutoffTier),
+                set.NameOf(range.LateFallbackIndex(set.WorstIndex)))
+            : Ui.T("range.tailExplainLateOff");
+        return early + "\n" + late;
     }
 
     /// <summary>长条判定机制配置面板 + 下方说明文字。</summary>

@@ -2181,8 +2181,12 @@ public sealed partial class PlayScreen : Screen
     /// <param name="dropped">是否中途松手</param>
     /// <param name="overheld">是否按过头</param>
     private int JudgeHold(JudgeSet js, double headDelta, double releaseDelta, bool dropped, bool overheld)
-        => ScoreRecalc.ApplyRangeToHoldJudge(js, headDelta, releaseDelta,
+    {
+        int judge = ScoreRecalc.ApplyRangeToHoldJudge(js, headDelta, releaseDelta,
             ScoreRecalc.JudgeHold(js, headDelta, releaseDelta, dropped, overheld, _mechanics));
+        judge = js.TailRange.ApplyToOffset(js, releaseDelta, judge, _mechanics.TailWindowMultiplier);
+        return judge;
+    }
 
     /// <summary>
     /// 面尾的最大有效窗口（最差非 Miss 档 × 乘数）。
@@ -2225,6 +2229,7 @@ public sealed partial class PlayScreen : Screen
     private int TailJudge(JudgeSet js, double releaseDelta, bool capped)
     {
         int judge = JudgeTailV2(js, releaseDelta);
+        judge = js.TailRange.ApplyToOffset(js, releaseDelta, judge, _mechanics.TailWindowMultiplier);
         if (capped)
             judge = Math.Max(judge, Math.Clamp(_mechanics.ReboundMaxTier, 0, js.WorstIndex));
         return judge;
@@ -2531,6 +2536,19 @@ public sealed partial class PlayScreen : Screen
                 {
                     // 米漏接：整颗判定完毕
                     note.JudgeDone = true;
+                }
+                else if (rangeLate
+                         && (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+                         && !IsColumnHeld(note.Data.Column))
+                {
+                    // 偏晚强制落判时玩家没有按住面身：不要整根直接关闭，
+                    // 按断面处理，允许在面尾前续接，续接后仍受「面尾续接上限」限制。
+                    note.AwaitingRebound = true;
+                    note.Broken = true;
+                    note.HadBodyBreak = true;
+                    note.Holding = false;
+                    note.ReboundAt = _songTime;
+                    if (_mechanics.BodyBreakBreaksCombo) note.BodyBreakComboHandled = true;
                 }
                 else if (rangeLate)
                 {

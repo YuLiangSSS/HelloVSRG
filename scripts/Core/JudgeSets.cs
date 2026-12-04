@@ -198,6 +198,11 @@ public static class JudgeSets
         range.EarlyFallbackTier = RemapForInsert(range.EarlyFallbackTier, at);
         range.LateCutoffTier = RemapForInsert(range.LateCutoffTier, at);
         range.LateFallbackTier = RemapForInsert(range.LateFallbackTier, at);
+        var tailRange = set.TailRange;
+        tailRange.EarlyCutoffTier = RemapForInsert(tailRange.EarlyCutoffTier, at);
+        tailRange.EarlyFallbackTier = RemapForInsert(tailRange.EarlyFallbackTier, at);
+        tailRange.LateCutoffTier = RemapForInsert(tailRange.LateCutoffTier, at);
+        tailRange.LateFallbackTier = RemapForInsert(tailRange.LateFallbackTier, at);
         set.Normalize();
         return w;
     }
@@ -215,6 +220,11 @@ public static class JudgeSets
             range.EarlyFallbackTier = RemapForRemove(range.EarlyFallbackTier, removedAt);
             range.LateCutoffTier = RemapForRemove(range.LateCutoffTier, removedAt);
             range.LateFallbackTier = RemapForRemove(range.LateFallbackTier, removedAt);
+            var tailRange = set.TailRange;
+            tailRange.EarlyCutoffTier = RemapForRemove(tailRange.EarlyCutoffTier, removedAt);
+            tailRange.EarlyFallbackTier = RemapForRemove(tailRange.EarlyFallbackTier, removedAt);
+            tailRange.LateCutoffTier = RemapForRemove(tailRange.LateCutoffTier, removedAt);
+            tailRange.LateFallbackTier = RemapForRemove(tailRange.LateFallbackTier, removedAt);
         }
         set.Normalize();
     }
@@ -242,6 +252,11 @@ public static class JudgeSets
         range.EarlyFallbackTier = RemapWindowIndex(range.EarlyFallbackTier, from, to);
         range.LateCutoffTier = RemapWindowIndex(range.LateCutoffTier, from, to);
         range.LateFallbackTier = RemapWindowIndex(range.LateFallbackTier, from, to);
+        var tailRange = set.TailRange;
+        tailRange.EarlyCutoffTier = RemapWindowIndex(tailRange.EarlyCutoffTier, from, to);
+        tailRange.EarlyFallbackTier = RemapWindowIndex(tailRange.EarlyFallbackTier, from, to);
+        tailRange.LateCutoffTier = RemapWindowIndex(tailRange.LateCutoffTier, from, to);
+        tailRange.LateFallbackTier = RemapWindowIndex(tailRange.LateFallbackTier, from, to);
 
         for (int i = 0; i < set.Windows.Count; i++)
             set.Windows[i].IsWorst = i == set.Windows.Count - 1;
@@ -283,6 +298,11 @@ public static class JudgeSets
         range.EarlyFallbackTier = RemapByMap(range.EarlyFallbackTier, map);
         range.LateCutoffTier = RemapByMap(range.LateCutoffTier, map);
         range.LateFallbackTier = RemapByMap(range.LateFallbackTier, map);
+        var tailRange = set.TailRange;
+        tailRange.EarlyCutoffTier = RemapByMap(tailRange.EarlyCutoffTier, map);
+        tailRange.EarlyFallbackTier = RemapByMap(tailRange.EarlyFallbackTier, map);
+        tailRange.LateCutoffTier = RemapByMap(tailRange.LateCutoffTier, map);
+        tailRange.LateFallbackTier = RemapByMap(tailRange.LateFallbackTier, map);
     }
 
     private static int RemapByMap(int index, int[] map)
@@ -337,6 +357,12 @@ public static class JudgeSets
         public int EarlyFallbackTier { get; set; } = -1;
         public int LateCutoffTier { get; set; } = -1;
         public int LateFallbackTier { get; set; } = -1;
+
+        // ---- 面尾专用可判定范围 ----
+        public int TailEarlyCutoffTier { get; set; } = -1;
+        public int TailEarlyFallbackTier { get; set; } = -1;
+        public int TailLateCutoffTier { get; set; } = -1;
+        public int TailLateFallbackTier { get; set; } = -1;
 
         // ---- 结算评级 ----
         public List<GradeModel> Grades { get; set; } = new();
@@ -425,6 +451,13 @@ public static class JudgeSets
                         EarlyFallbackTier = sm.EarlyFallbackTier,
                         LateCutoffTier = sm.LateCutoffTier,
                         LateFallbackTier = sm.LateFallbackTier,
+                    },
+                    TailRange = new JudgeRange
+                    {
+                        EarlyCutoffTier = sm.TailEarlyCutoffTier,
+                        EarlyFallbackTier = sm.TailEarlyFallbackTier,
+                        LateCutoffTier = sm.TailLateCutoffTier,
+                        LateFallbackTier = sm.TailLateFallbackTier,
                     },
                     Grades = sm.Grades is { Count: > 0 }
                         ? new GradeSet
@@ -523,6 +556,10 @@ public static class JudgeSets
                     EarlyFallbackTier = set.Range.EarlyFallbackTier,
                     LateCutoffTier = set.Range.LateCutoffTier,
                     LateFallbackTier = set.Range.LateFallbackTier,
+                    TailEarlyCutoffTier = set.TailRange.EarlyCutoffTier,
+                    TailEarlyFallbackTier = set.TailRange.EarlyFallbackTier,
+                    TailLateCutoffTier = set.TailRange.LateCutoffTier,
+                    TailLateFallbackTier = set.TailRange.LateFallbackTier,
                     Grades = set.Grades.Rules.Select(g => new GradeModel
                     {
                         Name = g.Name,
