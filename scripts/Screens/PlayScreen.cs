@@ -2651,9 +2651,12 @@ public sealed partial class PlayScreen : Screen
 
         foreach (var note in _visual)
         {
-            if (!note.Data.IsHold || !note.Hit || !note.Holding || note.HoldDone) continue;
+            if (!note.Data.IsHold || !note.Hit || !note.Holding) continue;
             if (note.Data.Column != column || note.AwaitingRebound) continue;
             if (note.OwnerKey != releasedKey) continue;
+            // 头尾分开机制在过尾时会先标记 HoldDone、等待松手；
+            // 这种状态仍然必须用精确松手时间结算，不能因为 HoldDone 就跳过。
+            if (note.HoldDone && note.ReleaseJudged) continue;
             if (_mechanics.Kind is not (HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
                 or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined)) continue;
 
