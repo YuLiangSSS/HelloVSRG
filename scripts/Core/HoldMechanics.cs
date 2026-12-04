@@ -58,6 +58,19 @@ public enum HoldMechanicKind
 }
 
 /// <summary>
+/// 面尾判定优先级：当同一列同时存在「等待续接的旧长条」与「可命中的新 note」时，
+/// 按键事件先交给哪一方。TailFirst 用于复刻旧时代 Score v2 的连崩手感。
+/// </summary>
+public enum HoldTailPriority
+{
+    /// <summary>优先判定旧长条的尾判/续接（连崩风格）。</summary>
+    TailFirst = 0,
+
+    /// <summary>优先判定新 note（不连崩风格，默认）。</summary>
+    NoteFirst = 1,
+}
+
+/// <summary>
 /// 长条判定机制的参数。**每个判定集各有一份**（存在判定集里，不再是全局设置）。
 ///
 /// 头尾分开的语义：
@@ -78,6 +91,9 @@ public sealed class HoldMechanics
 {
     /// <summary>当前机制种类（新的「头尾结合」即头尾双重结合判定）。</summary>
     public HoldMechanicKind Kind = HoldMechanicKind.DoubleCombined;
+
+    /// <summary>面尾判定优先级：旧长条续接 vs 同列新 note，默认不连崩。</summary>
+    public HoldTailPriority TailPriority = HoldTailPriority.NoteFirst;
 
     /// <summary>
     /// 面尾窗口乘数。
@@ -153,6 +169,7 @@ public sealed class HoldMechanics
     public HoldMechanics Clone() => new()
     {
         Kind = Kind,
+        TailPriority = TailPriority,
         TailWindowMultiplier = TailWindowMultiplier,
         HeadWindowMultiplier = HeadWindowMultiplier,
         CombinedWindowMultiplier = CombinedWindowMultiplier,

@@ -1243,6 +1243,32 @@ public sealed partial class JudgeEditorScreen : Screen
         kindRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(kindRow);
 
+        // 面尾判定优先级：旧长条续接 vs 同列新 note。
+        var priorityRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        priorityRow.AddThemeConstantOverride("separation", 12);
+        var priorityLabel = Ui.MakeLabel(Ui.T("hold.tailPriority"), 16, Ui.Text);
+        priorityLabel.CustomMinimumSize = new Vector2(150, 0);
+        priorityLabel.VerticalAlignment = VerticalAlignment.Center;
+        priorityRow.AddChild(priorityLabel);
+
+        var priorityOption = Ui.MakeOption(15);
+        priorityOption.Name = "tail_priority";
+        priorityOption.CustomMinimumSize = new Vector2(340, 36);
+        Ui.FillOption(priorityOption,
+            Ui.T("hold.tailPriorityTailFirst"),
+            Ui.T("hold.tailPriorityNoteFirst"));
+        priorityOption.Selected = (int)mech.TailPriority;
+        priorityOption.Disabled = !editable;
+        priorityOption.ItemSelected += index =>
+        {
+            mech.TailPriority = index == 0 ? HoldTailPriority.TailFirst : HoldTailPriority.NoteFirst;
+            SaveEdits();
+            UpdateExplain(set, mech.TailWindowMultiplier, null);
+        };
+        priorityRow.AddChild(priorityOption);
+        priorityRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        box.AddChild(priorityRow);
+
         // 头尾双重结合：三条机制分别开关 + 各自乘数
         if (mech.Kind == HoldMechanicKind.DoubleCombined)
         {

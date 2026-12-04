@@ -372,6 +372,7 @@ public static class JudgeSets
 
         // ---- 每个判定集自带的长条判定机制 ----
         public int HoldMechanic { get; set; }
+        public int TailPriority { get; set; } = (int)HoldTailPriority.NoteFirst;
         public double TailMultiplier { get; set; } = 1.5;
         public double HeadMultiplier { get; set; } = 1.0;
         public double CombinedMultiplier { get; set; } = 1.0;
@@ -483,6 +484,7 @@ public static class JudgeSets
                             >= 1 and <= 6 => (HoldMechanicKind)sm.HoldMechanic,
                             _ => HoldMechanicKind.DoubleCombined,
                         },
+                        TailPriority = (HoldTailPriority)Math.Clamp(sm.TailPriority, 0, 1),
                         TailWindowMultiplier = Math.Clamp(sm.TailMultiplier, 0.5, 4.0),
                         HeadWindowMultiplier = Math.Clamp(sm.HeadMultiplier, 0.5, 4.0),
                         CombinedWindowMultiplier = Math.Clamp(sm.CombinedMultiplier, 0.5, 4.0),
@@ -569,6 +571,7 @@ public static class JudgeSets
                     }).ToList(),
                     Priority = (int)set.Priority,
                     HoldMechanic = (int)set.HoldMechanics.Kind,
+                    TailPriority = (int)set.HoldMechanics.TailPriority,
                     TailMultiplier = set.HoldMechanics.TailWindowMultiplier,
                     HeadMultiplier = set.HoldMechanics.HeadWindowMultiplier,
                     CombinedMultiplier = set.HoldMechanics.CombinedWindowMultiplier,

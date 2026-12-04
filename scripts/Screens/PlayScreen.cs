@@ -2795,10 +2795,11 @@ public sealed partial class PlayScreen : Screen
             candidates.Add(note);
         }
 
-        // ---- 头尾分开 / 断面身 / 头尾结合：附近没有新 note 时才优先续接断面长条 ----
-        // 如果同一列已经有下一颗 note 可打，按键应该先打新 note，不能被旧长条的续接抢走；
-        // 否则「松手旧长条 → 立刻按下一颗」会变成续接旧长条，下一颗直接漏掉。
-        if (candidates.Count == 0
+        // ---- 头尾分开 / 断面身 / 头尾结合：按判定集设置决定续接与同列新 note 的先后 ----
+        // NoteFirst（默认）：有新 note 先打新 note，避免长条尾判窗口覆盖下一颗造成连崩。
+        // TailFirst：先续接旧长条，复刻旧时代 Score v2 的连崩风格。
+        bool tailFirst = _mechanics.TailPriority == HoldTailPriority.TailFirst;
+        if ((tailFirst || candidates.Count == 0)
             && (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
                 or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined))
         {
