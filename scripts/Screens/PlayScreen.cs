@@ -53,6 +53,7 @@ public sealed partial class PlayScreen : Screen
     private Toast _toast = null!;
 
     private double _songTime;         // 歌曲时间（毫秒），可为负（准备阶段）
+    private ulong _songTimeStampUsec; // 上次更新 _songTime 的单调时钟时刻，用于输入事件补间
     private double _startDelay = 900; // 准备阶段时长
     private bool _started;
     private bool _finished;
@@ -616,7 +617,7 @@ public sealed partial class PlayScreen : Screen
             if (ev.Down)
             {
                 _keyHeld[ev.Column] = true;
-                TryHitColumn(ev.Column);
+                TryHitColumn(ev.Column, Key.None, ev.Time);
             }
             else
             {
@@ -1746,6 +1747,7 @@ public sealed partial class PlayScreen : Screen
                 string ready = _songTime > -300 ? "GO!" : Ui.T("play.ready");
                 if (_readyLabel.Text != ready) _readyLabel.Text = ready;
             }
+            _songTimeStampUsec = Time.GetTicksUsec();
             return;
         }
 
@@ -1774,6 +1776,25 @@ public sealed partial class PlayScreen : Screen
             _songTime += delta * 1000.0;
             _audioClockValid = false;
         }
+
+        _songTimeStampUsec = Time.GetTicksUsec();
+    }
+
+    /// <summary>
+    /// 输入事件发生时的歌曲时间。_Process 每帧更新一次 _songTime，而按键事件
+    /// 通常发生在两次 _Process 之间；这里用单调时钟把这段间隔补上，
+    /// 避免输入被固定延迟半帧到一个帧间隔，造成整体偏早/偏晚。
+    /// </summary>
+    private double InputSongTime()
+    {
+        if (!_started || _paused || _finished || _songTimeStampUsec == 0) return _songTime;
+
+        ulong now = Time.GetTicksUsec();
+        if (now <= _songTimeStampUsec) return _songTime;
+
+        double elapsed = Math.Min(0.05, (now - _songTimeStampUsec) / 1_000_000.0);
+        double rate = Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+        return _songTime + elapsed * 1000.0 * rate;
     }
 
     /// <summary>回放模式：音频随回放时间播放（简单跟帧，回放不需要判定级同步）。</summary>
@@ -2289,6 +2310,35 @@ public sealed partial class PlayScreen : Screen
             // 已按住的长条
             if (note.Hit && note.Holding && !note.HoldDone)
             {
+                // 到尾部仍保持按住（或松手发生在尾部之后）：按 osu!mania 的「按住到底即完成」处理。
+                // 不能再用「偏晚截止 / 按住不松」去等松手：否则玩家把长条按过头会被自动判 Miss，
+                // 面条图里几乎每根长条都会因此爆低级判定。尾判固定按 0ms 误差结算。
+                if (_songTime >= note.Data.EndTime
+                    && (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                        or HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined))
+                {
+                    note.ReleaseDelta = 0;
+                    note.HoldDone = true;
+                    note.ReleaseJudged = true;
+                    note.Holding = false;
+
+                    int tailJudge;
+                    if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+                    {
+                        tailJudge = TailJudge(js, 0, note.Rebounded && _mechanics.ReboundCapsTail);
+                    }
+                    else
+                    {
+                        tailJudge = JudgeHold(js, note.HeadDelta, 0, false, false);
+                        if (note.Rebounded)
+                            tailJudge = _mechanics.CapRejoinedJudge(tailJudge, js.WorstIndex);
+                    }
+
+                    AddJudgement(tailJudge, note);
+                    note.JudgeDone = true;
+                    continue;
+                }
+
                 // ---- 只判面头类机制：面身 / 面尾不参与准确率，只有「中途松手」才断连 ----
                 if (IsHeadOnlyFamily(_mechanics.Kind))
                 {
@@ -2626,15 +2676,16 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>同时按下同一列的多个键时，让配置里更靠左的键接管刚命中的长条。</summary>
-    private void TryTransferHoldOwner(int column, Key newKey)
+    private void TryTransferHoldOwner(int column, Key newKey, double time = double.NaN)
     {
         int newPriority = KeyPriority(column, newKey);
         if (newPriority < 0) return;
+        if (double.IsNaN(time)) time = _songTime;
 
         foreach (var note in _visual)
         {
             if (!note.Data.IsHold || !note.Holding || note.HoldDone) continue;
-            if (note.Data.Column != column || _songTime - note.HeadHitTime > 0.035) continue;
+            if (note.Data.Column != column || time - note.HeadHitTime > 0.035) continue;
             int oldPriority = KeyPriority(column, note.OwnerKey);
             if (oldPriority < 0 || newPriority < oldPriority) note.OwnerKey = newKey;
         }
@@ -2697,10 +2748,11 @@ public sealed partial class PlayScreen : Screen
         return chosen ?? candidates[0];
     }
 
-    private void TryHitColumn(int column, Key sourceKey = Key.None)
+    private void TryHitColumn(int column, Key sourceKey = Key.None, double pressTime = double.NaN)
     {
         if (_finished || _autoplay != null) return;
         if (column < 0 || column >= _keyCount) return;
+        if (double.IsNaN(pressTime)) pressTime = _songTime;
 
         // ---- 头尾分开 / 断面身 / 头尾结合：先看有没有等待续接的长条 ----
         if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
@@ -2710,7 +2762,7 @@ public sealed partial class PlayScreen : Screen
             {
                 if (!note.AwaitingRebound || note.Data.Column != column) continue;
                 // 面尾绝对时刻之后不能再续接（否则会凭空绕过后半段）
-                if (_songTime >= note.Data.EndTime) continue;
+                if (pressTime >= note.Data.EndTime) continue;
 
                 // 续接：恢复按住状态，不产生额外判定。
                 // 面尾判定推迟到松手 / 面尾时刻结算，并按「面尾续接上限」降级。
@@ -2722,7 +2774,7 @@ public sealed partial class PlayScreen : Screen
                 note.Hit = true;
                 note.Missed = false;
                 note.OwnerKey = sourceKey != Key.None ? sourceKey : ChooseOwnerKey(column);
-                note.HeadHitTime = _songTime;
+                note.HeadHitTime = pressTime;
                 _sfx.Play(1f + column * 0.03f);
                 return;
             }
@@ -2733,14 +2785,14 @@ public sealed partial class PlayScreen : Screen
         {
             if (note.Hit || note.Missed) continue;
             if (note.Data.Column != column) continue;
-            if (Math.Abs(note.Data.Time - _songTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
+            if (Math.Abs(note.Data.Time - pressTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
             candidates.Add(note);
         }
 
         RuntimeNote? target;
         if (_judgeSet.Priority == NotePriority.Combo)
         {
-            target = SelectComboTarget(candidates, _songTime);
+            target = SelectComboTarget(candidates, pressTime);
         }
         else
         {
@@ -2750,7 +2802,7 @@ public sealed partial class PlayScreen : Screen
             {
                 if (_judgeSet.Priority == NotePriority.Duration)
                 {
-                    double dt = Math.Abs(note.Data.Time - _songTime);
+                    double dt = Math.Abs(note.Data.Time - pressTime);
                     if (target == null || dt < bestAbs
                         || (Math.Abs(dt - bestAbs) < 0.0001 && note.Data.Time < target.Data.Time))
                     {
@@ -2769,7 +2821,7 @@ public sealed partial class PlayScreen : Screen
         if (target == null) return;
 
         // 正值 = 偏晚，负值 = 偏早；与长条 ReleaseDelta、误差散点条的方向一致。
-        double rawOffset = _songTime - target.Data.Time;
+        double rawOffset = pressTime - target.Data.Time;
         double offset = Math.Abs(rawOffset);
         _lastOffset = rawOffset;
         var judge = JudgeOf(ResolveForNote(target.Data.Time), rawOffset);
@@ -2780,7 +2832,7 @@ public sealed partial class PlayScreen : Screen
         {
             target.Holding = true;
             target.OwnerKey = ChooseOwnerKey(column, sourceKey);
-            target.HeadHitTime = _songTime;
+            target.HeadHitTime = pressTime;
 
             if (_mechanics.Kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
             {
@@ -3807,11 +3859,12 @@ public sealed partial class PlayScreen : Screen
             int column = ColumnOfKey(key.Keycode);
             if (column >= 0)
             {
+                double pressTime = InputSongTime();
                 _downKeys.Add(key.Keycode);
                 _keyHeld[column] = true;
-                TryTransferHoldOwner(column, key.Keycode);
-                RecordInput(column, true, key.Keycode);
-                TryHitColumn(column, key.Keycode);
+                TryTransferHoldOwner(column, key.Keycode, pressTime);
+                RecordInput(column, true, key.Keycode, pressTime);
+                TryHitColumn(column, key.Keycode, pressTime);
                 AcceptEvent();
             }
         }
@@ -3822,7 +3875,7 @@ public sealed partial class PlayScreen : Screen
             {
                 _downKeys.Remove(key.Keycode);
                 _keyHeld[column] = IsAnyLaneKeyDown(column);
-                RecordInput(column, false, key.Keycode);
+                RecordInput(column, false, key.Keycode, InputSongTime());
                 AcceptEvent();
             }
         }
@@ -3833,24 +3886,25 @@ public sealed partial class PlayScreen : Screen
     /// <summary>本局的所有输入事件（用于保存回放）。</summary>
     private readonly List<ReplayInput> _replayInputs = new();
 
-    /// <summary>记录一次输入事件（时间取当前歌曲时间）。</summary>
-    private void RecordInput(int column, bool down, Key sourceKey = Key.None)
+    /// <summary>记录一次输入事件（时间取当前歌曲时间；传入 pressTime 时使用输入事件补间后的时间）。</summary>
+    private void RecordInput(int column, bool down, Key sourceKey = Key.None, double pressTime = double.NaN)
     {
         // 自动回放 / 变节拍回放都不录（没有真实输入），且只在开始后记录
         if (IsReplayMode || _finished) return;
-        _replayInputs.Add(new ReplayInput(_songTime, column, down));
+        if (double.IsNaN(pressTime)) pressTime = _songTime;
+        _replayInputs.Add(new ReplayInput(pressTime, column, down));
 
         // 按键统计：供 KPS 组件、震动 Mod、全局按键统计共用
         if (down)
         {
             _songPressCount++;
-            _pressTimes.Add(_songTime);
+            _pressTimes.Add(pressTime);
             if (_pressTimes.Count > 1024) _pressTimes.RemoveRange(0, _pressTimes.Count - 1024);
 
             if (column >= 0 && column < _lanePressTimes.Length)
             {
                 var lane = _lanePressTimes[column] ??= new List<double>();
-                lane.Add(_songTime);
+                lane.Add(pressTime);
             }
 
             StatsStore.RecordPress(sourceKey != Key.None
@@ -3965,13 +4019,14 @@ public sealed partial class PlayScreen : Screen
             if (mb.Pressed)
             {
                 _mouseColumn = column;
-                RecordInput(column, true);
-                TryHitColumn(column);
+                double pressTime = InputSongTime();
+                RecordInput(column, true, Key.None, pressTime);
+                TryHitColumn(column, Key.None, pressTime);
             }
             else if (_mouseColumn == column)
             {
                 _mouseColumn = -1;
-                RecordInput(column, false);
+                RecordInput(column, false, Key.None, InputSongTime());
             }
 
             AcceptEvent();
