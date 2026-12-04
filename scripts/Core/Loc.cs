@@ -505,8 +505,8 @@ public static class Loc
             "Late: if still unpressed when the \"{0}\" late window ends, judged \"{1}\"."),
         ["range.explainLateOff"] = ("偏晚：关闭，note 直到最后一个判定区间的毫秒结束才关闭判定窗口。",
             "Late: off, notes stay judgeable until the last judgement window ends."),
-        ["range.explainHold"] = ("长条：头、尾分别应用上述范围；偏晚关窗时整根长条按落判直接结算。",
-            "Holds: the range applies to head and tail separately; a late cutoff settles the whole hold at the fallback result."),
+        ["range.explainHold"] = ("长条：偏早/偏晚截止应用于面头；面尾使用「普通窗口 × 面尾乘数」独立判定，不套用普通 note 的偏晚截止。",
+            "Holds: early/late cutoffs apply to the head; the tail uses its own window × tail multiplier and is not cut off by the normal-note late cutoff."),
 
         // 长条判定机制（每个判定集各有一份）
         ["hold.section"] = ("长条判定机制", "Hold Mechanic"),

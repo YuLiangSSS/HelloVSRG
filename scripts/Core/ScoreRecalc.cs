@@ -73,8 +73,9 @@ public static class ScoreRecalc
         if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody && v.SeparateTail)
         {
             int judge = JudgeTailV2(js, mech!, v.Tail);
-            judge = js.Range.ApplyToOffset(js, v.Tail, judge);
-            // 「断面身影响尾判上限」开启（默认）时，续接后的尾判按上限降级
+            // 面尾使用自己的「窗口 × 乘数」，不套用普通 note 的偏晚截止；
+            // 偏晚截止只约束面头，避免按到底后的正常晚松手被硬判 Miss。
+            // 断面身续接后的上限仍然适用。
             if (v.Rebounded && mech != null)
                 judge = mech.CapRejoinedJudge(judge, js.WorstIndex);
 
@@ -112,11 +113,10 @@ public static class ScoreRecalc
         return JudgeHold(js, v.Head, v.Tail, v.Dropped, v.Overheld, mech);
     }
 
-    /// <summary>把可判定范围的偏早/偏晚限制套到长条的头、尾两个事件上。</summary>
+    /// <summary>把头部的可判定范围限制套到长条判定上；面尾有自己的窗口和乘数，不套普通 note 的偏晚截止。</summary>
     public static int ApplyRangeToHoldJudge(JudgeSet set, double headDelta, double tailDelta, int judge)
     {
         judge = set.Range.ApplyToOffset(set, headDelta, judge);
-        judge = set.Range.ApplyToOffset(set, tailDelta, judge);
         return judge;
     }
 
