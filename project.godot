@@ -21,8 +21,6 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-; 默认关闭垂直同步。实测本机（165Hz）开启后会掉到约 5FPS，
-; 帧率改由设置页的「帧率」选项控制（垂直同步 / 无限制 / 限制到指定 FPS）。
 window/vsync/vsync_mode=0
 
 [dotnet]
@@ -35,6 +33,4 @@ project/assembly_name="HelloVSRG"
 
 [rendering]
 
-; 默认关闭垂直同步：本机 165Hz 下开启 vsync 会让帧时间失配到 ~175ms/帧（约 6FPS）。
-; 帧率由设置页的「帧率」选项控制（垂直同步 / 无限制 / 限制到指定 FPS）。
 rendering_device/driver.windows="d3d12"
