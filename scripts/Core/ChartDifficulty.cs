@@ -130,6 +130,8 @@ public static class ChartDifficulty
         {
             try
             {
+                while (BackgroundLowPriority) System.Threading.Thread.Sleep(50);
+
                 var sources = songs
                     .Select(s => s.SourceFolderPath)
                     .Concat(songs.SelectMany(s => s.Charts).Select(DifficultyDatabase.ResolveSource))
@@ -139,7 +141,11 @@ public static class ChartDifficulty
                     .ToList();
 
                 DifficultyDatabase.MigrateLegacyJson(sources, SettingsSignature);
-                foreach (string source in sources) DifficultyDatabase.LoadSnapshot(source);
+                foreach (string source in sources)
+                {
+                    while (BackgroundLowPriority) System.Threading.Thread.Sleep(50);
+                    DifficultyDatabase.LoadSnapshot(source);
+                }
                 MarkDataChanged();
             }
             catch (Exception e)

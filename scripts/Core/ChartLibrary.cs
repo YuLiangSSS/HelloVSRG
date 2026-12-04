@@ -399,92 +399,183 @@ public static class ChartLibrary
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
 
+        string key;
+        try { key = Path.GetFullPath(path); }
+        catch { key = path; }
+
+        lock (AudioCache)
+        {
+            if (AudioCache.TryGetValue(key, out var cached))
+            {
+                if (cached == null || GodotObject.IsInstanceValid(cached)) return cached;
+                AudioCache.Remove(key);
+                AudioCacheOrder.Remove(key);
+            }
+        }
+
         string ext = Path.GetExtension(path).ToLowerInvariant();
+        AudioStream? stream = null;
         try
         {
             switch (ext)
             {
                 case ".mp3":
-                    return AudioStreamMP3.LoadFromFile(path);
+                    stream = AudioStreamMP3.LoadFromFile(path);
+                    break;
                 case ".ogg":
-                    return AudioStreamOggVorbis.LoadFromFile(path);
+                    stream = AudioStreamOggVorbis.LoadFromFile(path);
+                    break;
                 case ".wav":
-                    return AudioStreamWav.LoadFromFile(path);
+                    stream = AudioStreamWav.LoadFromFile(path);
+                    break;
+                default:
+                    // 无扩展名（lazer 哈希文件）：读魔数决定 loader；直接 LoadFromFile，避免先读整块 byte[]
+                    string magic = ReadFileMagic(path, 12);
+                    if (magic.StartsWith("ID3", StringComparison.Ordinal) || IsMpegAudioFrame(magic))
+                        stream = AudioStreamMP3.LoadFromFile(path);
+                    else if (magic.StartsWith("OggS", StringComparison.Ordinal))
+                        stream = AudioStreamOggVorbis.LoadFromFile(path);
+                    else if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12
+                             && magic.Substring(8, 4) == "WAVE")
+                        stream = AudioStreamWav.LoadFromFile(path);
+                    break;
             }
-
-            // 无扩展名（lazer 哈希文件）：读魔数决定 loader；直接 LoadFromFile，避免先读整块 byte[]
-            string magic = ReadFileMagic(path, 12);
-            if (magic.StartsWith("ID3", StringComparison.Ordinal) || IsMpegAudioFrame(magic))
-                return AudioStreamMP3.LoadFromFile(path);
-            if (magic.StartsWith("OggS", StringComparison.Ordinal))
-                return AudioStreamOggVorbis.LoadFromFile(path);
-            if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12 && magic.Substring(8, 4) == "WAVE")
-                return AudioStreamWav.LoadFromFile(path);
         }
         catch (Exception e)
         {
             GD.PushWarning($"音频加载失败 {path}: {e.Message}");
+            return null;
         }
 
-        return null;
+        if (stream != null) RememberAudio(key, stream);
+        return stream;
+    }
+
+    private const int AudioCacheLimit = 6;
+    private static readonly Dictionary<string, AudioStream?> AudioCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<string> AudioCacheOrder = new();
+
+    private static void RememberAudio(string key, AudioStream stream)
+    {
+        lock (AudioCache)
+        {
+            if (AudioCache.ContainsKey(key)) return;
+            AudioCache[key] = stream;
+            AudioCacheOrder.Add(key);
+            if (AudioCacheOrder.Count <= AudioCacheLimit) return;
+            string oldest = AudioCacheOrder[0];
+            AudioCacheOrder.RemoveAt(0);
+            AudioCache.Remove(oldest);
+        }
     }
 
     /// <summary>
     /// 按运行时路径加载图片纹理。lazer 的背景图同样是无扩展名哈希文件，
     /// 先按文件头选择对应解码器；普通目录里的图片仍走原路径。
+    /// 纹理按完整路径缓存：选歌列表来回切换 / 反复进出游玩时不再重复解码大图，
+    /// 加载失败的结果也缓存，避免坏图每次刷新都打一整套引擎错误堆栈。
     /// </summary>
     public static Texture2D? LoadTexture(string path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
 
+        string key;
+        try { key = Path.GetFullPath(path); }
+        catch { key = path; }
+
+        lock (TextureCache)
+        {
+            if (TextureCache.TryGetValue(key, out var cached))
+            {
+                if (cached == null || GodotObject.IsInstanceValid(cached)) return cached;
+                TextureCache.Remove(key);
+                TextureCacheOrder.Remove(key);
+            }
+        }
+
         try
         {
             Image? image = null;
-            string ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
+            string magic = ReadFileMagic(path, 12);
+            if (magic.StartsWith("\u0089PNG", StringComparison.Ordinal))
             {
-                image = Image.LoadFromFile(path);
+                // 显式走 PNG 解码器：扩展名写错（例如 .jpeg 实际是 PNG）也能正常加载。
+                image = new Image();
+                if (image.LoadPngFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+            }
+            else if (magic.StartsWith("\u00FF\u00D8\u00FF", StringComparison.Ordinal))
+            {
+                image = new Image();
+                if (image.LoadJpgFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+            }
+            else if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12
+                     && magic.Substring(8, 4) == "WEBP")
+            {
+                image = new Image();
+                if (image.LoadWebpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
+            }
+            else if (magic.StartsWith("BM", StringComparison.Ordinal))
+            {
+                image = new Image();
+                if (image.LoadBmpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
             }
             else
             {
-                string magic = ReadFileMagic(path, 12);
-                if (magic.StartsWith("\u0089PNG", StringComparison.Ordinal))
-                {
-                    image = new Image();
-                    if (image.LoadPngFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
-                }
-                else if (magic.StartsWith("\u00FF\u00D8\u00FF", StringComparison.Ordinal))
-                {
-                    image = new Image();
-                    if (image.LoadJpgFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
-                }
-                else if (magic.StartsWith("RIFF", StringComparison.Ordinal) && magic.Length >= 12 && magic.Substring(8, 4) == "WEBP")
-                {
-                    image = new Image();
-                    if (image.LoadWebpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
-                }
-                else if (magic.StartsWith("BM", StringComparison.Ordinal))
-                {
-                    image = new Image();
-                    if (image.LoadBmpFromBuffer(File.ReadAllBytes(path)) != Error.Ok) image = null;
-                }
-                else
-                {
-                    image = Image.LoadFromFile(path);
-                }
+                image = Image.LoadFromFile(path);
             }
 
-            if (image == null) return null;
+            if (image == null)
+            {
+                RememberTexture(key, null);
+                return null;
+            }
 
             // 背景图也可能超尺寸，超了就缩（否则纹理创建失败会连带渲染报错）
             image = ImageUtil.ClampToMaxSize(image);
 
-            return ImageTexture.CreateFromImage(image);
+            var texture = ImageTexture.CreateFromImage(image);
+            RememberTexture(key, texture);
+            return texture;
         }
         catch (Exception e)
         {
+            RememberTexture(key, null);
             GD.PushWarning($"背景图加载失败 {path}: {e.Message}");
             return null;
+        }
+    }
+
+    private const int TextureCacheLimit = 8;
+    private static readonly Dictionary<string, Texture2D?> TextureCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<string> TextureCacheOrder = new();
+
+    private static void RememberTexture(string key, Texture2D? texture)
+    {
+        lock (TextureCache)
+        {
+            if (TextureCache.ContainsKey(key)) return;
+            TextureCache[key] = texture;
+            TextureCacheOrder.Add(key);
+            if (TextureCacheOrder.Count <= TextureCacheLimit) return;
+
+            string oldest = TextureCacheOrder[0];
+            TextureCacheOrder.RemoveAt(0);
+            TextureCache.Remove(oldest);
+        }
+    }
+
+    /// <summary>退出时释放静态缓存持有的 Godot 资源，避免引擎报 ObjectDB 泄漏。</summary>
+    public static void ClearResourceCaches()
+    {
+        lock (TextureCache)
+        {
+            TextureCache.Clear();
+            TextureCacheOrder.Clear();
+        }
+        lock (AudioCache)
+        {
+            AudioCache.Clear();
+            AudioCacheOrder.Clear();
         }
     }
 

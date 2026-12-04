@@ -115,6 +115,11 @@ public static class LazerLibrary
                     return CloneSets(cached.Sets);
             }
 
+            // 游玩期间不解析大 realm / 62MB 级 catalog：后台解析会持续分配并触发进程级 GC，
+            // 在节奏游戏里表现为音符合集处的顿挫。离开游玩后自动继续。
+            while (ChartDifficulty.BackgroundLowPriority)
+                System.Threading.Thread.Sleep(50);
+
             MigrateLegacyCatalog(full);
             var fromDisk = LoadCatalog(full);
             if (fromDisk != null)
@@ -158,6 +163,9 @@ public static class LazerLibrary
 
         var task = Task.Run(() =>
         {
+            try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal; }
+            catch { /* 某些平台不支持 */ }
+
             foreach (string path in paths)
             {
                 try { GetSongs(path); }

@@ -1082,7 +1082,6 @@ public sealed partial class SongSelectScreen : Screen
         int index = sets.FindIndex(s => s.Id == Settings.JudgeSetId);
         if (sets.Count > 0) _judgePicker.Selected = index >= 0 ? index : 0;
 
-        GD.Print($"[judge] 下拉项 {sets.Count}，选中 {(index >= 0 ? index : 0)}，当前 id='{Settings.JudgeSetId}'");
         RefreshJudgePreview();
     }
 

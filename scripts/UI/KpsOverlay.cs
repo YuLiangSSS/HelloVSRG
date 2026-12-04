@@ -23,6 +23,7 @@ public sealed partial class KpsOverlay : Control
     private int _songPresses;
     private float[] _laneKps = Array.Empty<float>();
     private string[] _laneLabels = Array.Empty<string>();
+    private string _totalText = "";
 
     private HudConfig _cfg = new();
     private int _keyCount = 4;
@@ -48,6 +49,7 @@ public sealed partial class KpsOverlay : Control
         _songPresses = songPresses;
         _laneKps = laneKps;
         _laneLabels = laneLabels;
+        _totalText = Loc.T("kps.total", _totalKps, _songPresses);
         Visible = mode > 0 && _cfg.ShowKps;
         QueueRedraw();
     }
@@ -63,7 +65,7 @@ public sealed partial class KpsOverlay : Control
         // ---- 总 KPS 读数 ----
         var chip = KpsLayout.ChipRect(_cfg, Size);
         int fontSize = Mathf.Max(8, (int)(15f * s));
-        string totalText = Loc.T("kps.total", _totalKps, _songPresses);
+        string totalText = _totalText;
         DrawRect(chip, new Color("0d0b08") with { A = 0.78f });
         DrawRect(new Rect2(chip.Position, new Vector2(3f * s, chip.Size.Y)), Ui.Accent);
         DrawString(font, chip.Position + new Vector2(11f * s, 6f * s), totalText,

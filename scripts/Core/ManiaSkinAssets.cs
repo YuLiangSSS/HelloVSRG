@@ -12,6 +12,9 @@ public sealed class SkinTexture
     /// <summary>@2x 图为 2（逻辑尺寸 = 像素尺寸 / 2），普通图为 1。</summary>
     public float ScaleAdjust = 1f;
 
+    /// <summary>纹理像素尺寸缓存：DisplaySize 每帧被大量访问，避免反复走引擎 GetSize()。</summary>
+    public readonly Vector2 PixelSize;
+
     private bool? _fullyTransparent;
     private Rect2I? _opaqueBounds;
 
@@ -107,16 +110,21 @@ public sealed class SkinTexture
     }
 
     /// <summary>osu 语义下的逻辑尺寸（@2x 已除以 2）。</summary>
-    public Vector2 DisplaySize => Texture.GetSize() / ScaleAdjust;
+    public Vector2 DisplaySize => PixelSize / ScaleAdjust;
 
-    public float DisplayWidth => Texture.GetSize().X / ScaleAdjust;
+    public float DisplayWidth => PixelSize.X / ScaleAdjust;
 
-    public float DisplayHeight => Texture.GetSize().Y / ScaleAdjust;
+    public float DisplayHeight => PixelSize.Y / ScaleAdjust;
+
+    public float PixelWidth => PixelSize.X;
+
+    public float PixelHeight => PixelSize.Y;
 
     public SkinTexture(Texture2D texture, float scaleAdjust)
     {
         Texture = texture;
         ScaleAdjust = scaleAdjust;
+        PixelSize = texture.GetSize();
     }
 }
 

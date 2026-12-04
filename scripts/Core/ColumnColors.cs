@@ -39,6 +39,9 @@ public static class ColumnColors
     private static readonly Dictionary<string, string> Overrides =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>解析结果缓存（(键数, 列) → 颜色），避免每帧为每颗音符拼 "8:3" 这种字符串。</summary>
+    private static readonly Dictionary<(int KeyCount, int Column), Color> ResolvedCache = new();
+
     /// <summary>长条是否绘制面尾 note（开启时长条身体到达与它平齐的普通 note 最上方）。</summary>
     private static bool _holdCap = true;
 
@@ -58,6 +61,7 @@ public static class ColumnColors
     {
         _loaded = true;
         Overrides.Clear();
+        ResolvedCache.Clear();
         _holdCap = true;
 
         try
@@ -119,13 +123,25 @@ public static class ColumnColors
     {
         EnsureLoaded();
 
+        // 绝大多数皮肤没有自定义配色：直接走内置数组，避免每帧构造键字符串。
+        if (Overrides.Count == 0) return Builtin[column % Builtin.Length];
+
+        var key = (keyCount, column);
+        if (ResolvedCache.TryGetValue(key, out var cached)) return cached;
+
+        Color result;
         if (Overrides.TryGetValue(KeyOf(keyCount, column), out string? hex))
         {
             var c = ParseHex(hex);
-            if (c.HasValue) return c.Value;
+            result = c ?? Builtin[column % Builtin.Length];
+        }
+        else
+        {
+            result = Builtin[column % Builtin.Length];
         }
 
-        return Builtin[column % Builtin.Length];
+        ResolvedCache[key] = result;
+        return result;
     }
 
     /// <summary>取长条身体颜色：优先身体色，否则退回普通 note 颜色（略降透明度以便区分）。</summary>
@@ -160,11 +176,17 @@ public static class ColumnColors
 
     /// <summary>设置普通 note 颜色。</summary>
     public static void Set(int keyCount, int column, Color color)
-        => Overrides[KeyOf(keyCount, column)] = ToHex(color);
+    {
+        Overrides[KeyOf(keyCount, column)] = ToHex(color);
+        ResolvedCache.Clear();
+    }
 
     /// <summary>设置长条身体颜色。</summary>
     public static void SetBody(int keyCount, int column, Color color)
-        => Overrides[BodyKeyOf(keyCount, column)] = ToHex(color);
+    {
+        Overrides[BodyKeyOf(keyCount, column)] = ToHex(color);
+        ResolvedCache.Clear();
+    }
 
     /// <summary>清除某列的全部覆盖（note 与身体），回到内置色。</summary>
     public static void Clear(int keyCount, int column)
@@ -172,6 +194,7 @@ public static class ColumnColors
         EnsureLoaded();
         Overrides.Remove(KeyOf(keyCount, column));
         Overrides.Remove(BodyKeyOf(keyCount, column));
+        ResolvedCache.Clear();
     }
 
     /// <summary>清除某键数的全部覆盖。</summary>
@@ -184,6 +207,7 @@ public static class ColumnColors
             if (key.StartsWith($"{keyCount}:", StringComparison.Ordinal)) toRemove.Add(key);
         }
         foreach (var key in toRemove) Overrides.Remove(key);
+        ResolvedCache.Clear();
     }
 
     // ---------- 颜色文本 ----------

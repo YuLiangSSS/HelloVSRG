@@ -65,6 +65,14 @@ public sealed partial class Game : Control
 
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
+
+        // 节奏游戏对输入时序敏感：不按帧合并输入事件，保证同一帧内的多次按键也能按原始顺序到达。
+        Input.UseAccumulatedInput = false;
+
+        // 节奏游戏对主线程停顿极敏感：尽量把 .NET 的完整 GC 压到后台，
+        // 减少游玩中途出现 20~50ms 的不可控卡顿。
+        try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; }
+        catch { /* 非工作站 GC 配置下可能不支持 */ }
         // 界面缩放：在 BuildTheme 之前生效，所有字号/内边距按它换算
         Ui.SetScale(Settings.UiScale);
         JudgeSets.Load();
@@ -172,12 +180,17 @@ public sealed partial class Game : Control
 
     public override void _ExitTree()
     {
+        // 先停掉常驻音乐播放器，释放 AudioStreamPlayback，避免退出时残留音频对象
+        Music?.Stop();
+
         // 退出时兜底存一次设置，避免最后几步改动没落盘
         Settings.FlushOnExit();
         KeyBindings.Save();
         ScoreStore.Save();
         StatsStore.Flush();
         ChartDifficulty.SavePersistentCache();
+        ChartLibrary.ClearResourceCaches();
+        SkinLibrary.ClearCaches();
 
         GetWindow().FilesDropped -= OnFilesDropped;
         if (Instance == this) Instance = null;

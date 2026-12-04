@@ -32,6 +32,9 @@ public sealed partial class JudgeOverlay : Control
     private double _sumSqOffset;
     private int _offsetCount;
 
+    /// <summary>散点动画不需要跟随 165Hz 刷新，限制到 30Hz 降低绘制开销。</summary>
+    private double _redrawTimer;
+
     /// <summary>单条散点的存活时间（秒）。</summary>
     private const double EntryLife = 4.0;
 
@@ -113,7 +116,12 @@ public sealed partial class JudgeOverlay : Control
             }
         }
 
-        if (changed || _entries.Count > 0) QueueRedraw();
+        _redrawTimer += delta;
+        if (changed || _redrawTimer >= 1.0 / 30.0)
+        {
+            _redrawTimer = 0;
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()

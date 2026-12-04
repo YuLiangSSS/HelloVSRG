@@ -37,6 +37,17 @@ public static class DifficultyPrefillService
 
     private static readonly GameMods NoMods = new();
 
+    /// <summary>
+    /// 游玩期间完全暂停后台难度计算：这个线程只让出 CPU 还不够，
+    /// 它持续分配对象会触发进程级 GC，在主线程表现为 20~50ms 的音符顿挫。
+    /// 退出游玩后自动继续。
+    /// </summary>
+    private static void WaitWhileGamePlaying()
+    {
+        while (ChartDifficulty.BackgroundLowPriority)
+            Thread.Sleep(50);
+    }
+
     private sealed class FolderJob
     {
         public Task Work = null!;
@@ -62,18 +73,21 @@ public static class DifficultyPrefillService
     private static void FinishProgress(int id, string message, string kind, double life)
     {
         if (id == 0) return;
+        if (Game.Instance == null || !GodotObject.IsInstanceValid(Game.Instance)) return;
         Callable.From(() => Game.Instance?.FinishProgress(id, message, kind, life)).CallDeferred();
     }
 
     /// <summary>后台线程请求主线程创建可停止的进度通知。没有游戏实例时返回 0（静默计算）。</summary>
     private static int BeginProgressThreadSafe(string title, Action? onCancel)
     {
-        if (Game.Instance == null) return 0;
+        if (Game.Instance == null || !GodotObject.IsInstanceValid(Game.Instance)) return 0;
         int id = 0;
         using var signal = new ManualResetEventSlim(false);
         Callable.From(() =>
         {
-            id = Game.Instance?.BeginProgress(title, "info", onCancel) ?? 0;
+            var game = Game.Instance;
+            if (game != null && GodotObject.IsInstanceValid(game))
+                id = game.BeginProgress(title, "info", onCancel);
             signal.Set();
         }).CallDeferred();
         signal.Wait(3000);
@@ -307,6 +321,8 @@ public static class DifficultyPrefillService
                     if (request.Generation != Volatile.Read(ref _selectedGeneration) || token.IsCancellationRequested)
                         throw new OperationCanceledException(token);
 
+                    WaitWhileGamePlaying();
+
                     try
                     {
                         var star = ChartDifficulty.Recompute(chart, request.Mods,
@@ -361,6 +377,7 @@ public static class DifficultyPrefillService
                 var songs = ChartLibrary.Scan();
                 await ChartDifficulty.PreloadAsync(songs);
 
+                if (Game.Instance == null || !GodotObject.IsInstanceValid(Game.Instance)) return;
                 Callable.From(() =>
                 {
                     if (resumeFolders) ResumeInterruptedFolderJobs(songs);
@@ -408,6 +425,11 @@ public static class DifficultyPrefillService
 
         try
         {
+            try { Thread.CurrentThread.Priority = ThreadPriority.BelowNormal; }
+            catch { /* 某些平台不支持 */ }
+
+            WaitWhileGamePlaying();
+
             var groups = GroupBySource(songs);
             var work = new List<(string Source, List<ChartInfo> Charts)>();
             foreach (var (source, all) in groups)
@@ -467,6 +489,8 @@ public static class DifficultyPrefillService
                 for (int i = start; i < charts.Count; i++)
                 {
                     if (token.IsCancellationRequested) { stopped = true; break; }
+
+                    WaitWhileGamePlaying();
 
                     try
                     {

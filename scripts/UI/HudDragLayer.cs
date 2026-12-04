@@ -100,7 +100,6 @@ public sealed partial class HudDragLayer : Control
 
     public override void _GuiInput(InputEvent @event)
     {
-        GD.Print($"[dl] _GuiInput: { @event.GetType().Name } dragMode={ _dragMode }");
         // 拖拽中的移动（Godot 在按住期间会持续投递 motion，即使指针出界）
         if (@event is InputEventMouseMotion motion)
         {
@@ -113,8 +112,6 @@ public sealed partial class HudDragLayer : Control
 
         var pos = mb.Position;
         var sel = RectOf(_selected);
-        GD.Print($"[dl] 按下位置={pos} sel={sel} 命中={sel.HasPoint(pos)}");
-        GD.Print($"[dl] 层Size={Size} 误差条cfg: width={_config.ErrorBarWidth} height={_config.ErrorBarHeight} bottom={_config.ErrorBarBottom}");
 
         if (mb.Pressed)
         {

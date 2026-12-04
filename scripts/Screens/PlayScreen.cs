@@ -353,6 +353,13 @@ public sealed partial class PlayScreen : Screen
     private readonly List<double>?[] _lanePressTimes = new List<double>?[18];
     private int _songPressCount;
 
+    // KPS HUD 缓存：每帧重建数组 / 字符串是之前最主要的常驻分配来源。
+    private float[] _kpsLaneValues = Array.Empty<float>();
+    private string[] _kpsLaneLabels = Array.Empty<string>();
+    private double _kpsRefreshTimer;
+    private int _kpsShownMode = -1;
+    private bool _svHudAccent;
+
     private Label _comboLabel = null!;
     private Label _judgeLabel = null!;
     private Label _accuracyLabel = null!;
@@ -373,7 +380,9 @@ public sealed partial class PlayScreen : Screen
     private RestProgressBar _skipHintBar = null!;
     private Label _skipHintLabel = null!;
     private string _skipKeyLabel = "";
-    private string _lastSkipHintText = "";
+    private int _lastSkipSeconds = -1;
+    private bool _lastSkipIntro;
+    private double _lastSkipNextNote = -1;
     private CanvasLayer _pauseLayer = null!;
 
     /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
@@ -508,6 +517,11 @@ public sealed partial class PlayScreen : Screen
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
         _lastJudge = 0;
+
+        // 预分配高频集合，避免游玩中途因扩容产生大对象与 GC 尖峰。
+        _visual.Capacity = Math.Clamp(_notes.Length, 64, 512);
+        _verdicts.Capacity = Math.Min(_notes.Length, 8192);
+        _hitErrors.Capacity = 512;
 
         // 皮肤：按当前谱面键数解析，默认皮肤不加载任何贴图
         var skinInfo = Settings.ResolveSkin();
@@ -1424,12 +1438,7 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>谱面总时长（毫秒），至少 1 毫秒避免除零。</summary>
-    private double TotalSongMs()
-    {
-        double last = 0;
-        foreach (var n in _notes) last = Math.Max(last, n.EndTime);
-        return Math.Max(1, last);
-    }
+    private double TotalSongMs() => _totalSongMs;
 
     /// <summary>进度条请求跳转到指定比例（0~1）。</summary>
     private void OnSeekBarSeek(double ratio)
@@ -1570,7 +1579,6 @@ public sealed partial class PlayScreen : Screen
 
                 UpdateJudgeLabel(delta);
                 UpdateHud();
-                _hud.Configure(_judgeSet, _judgeCounts, _hudConfig);
                 _area.QueueRedraw();
                 _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
                 UpdateSeekBar();
@@ -1586,7 +1594,7 @@ public sealed partial class PlayScreen : Screen
                 UpdateUnderwater(delta);
                 UpdateRays(delta);
                 UpdateVibration(delta);
-                UpdateKpsHud();
+                UpdateKpsHud(delta);
 
                 if (!_finished && _songTime > _lastNoteTime + 1600) Finish();
             }
@@ -1622,7 +1630,7 @@ public sealed partial class PlayScreen : Screen
         UpdateUnderwater(delta);
         UpdateRays(delta);
         UpdateVibration(delta);
-        UpdateKpsHud();
+        UpdateKpsHud(delta);
 
         // 练习模式：到达段落终点后循环或结算。
         // 多给 250ms 让最后一颗 / 最后一根长条的尾巴能正常落地，但不会再显示终点后的音符。
@@ -1663,11 +1671,15 @@ public sealed partial class PlayScreen : Screen
     /// <summary>最后一个音符的结束时间，进入界面时算一次即可。</summary>
     private double _lastNoteTime;
 
+    /// <summary>谱面总时长（毫秒），进入界面时算一次；避免每帧遍历整张谱。</summary>
+    private double _totalSongMs = 1;
+
     private void ComputeLastNoteTime()
     {
         double last = 0;
         foreach (var n in _notes) last = Math.Max(last, n.EndTime);
         _lastNoteTime = last;
+        _totalSongMs = Math.Max(1, last);
     }
 
     /// <summary>
@@ -1708,7 +1720,9 @@ public sealed partial class PlayScreen : Screen
             }
             else
             {
-                _readyLabel.Text = _songTime > -300 ? "GO!" : Ui.T("play.ready");
+                // 只在文案变化时写 Label：Label.Text 每次赋值都会触发文本重排。
+                string ready = _songTime > -300 ? "GO!" : Ui.T("play.ready");
+                if (_readyLabel.Text != ready) _readyLabel.Text = ready;
             }
             return;
         }
@@ -1716,7 +1730,8 @@ public sealed partial class PlayScreen : Screen
         if (_goTimer > 0)
         {
             _goTimer -= delta;
-            _readyLabel.Text = _goTimer > 0 ? "GO!" : "";
+            string go = _goTimer > 0 ? "GO!" : "";
+            if (_readyLabel.Text != go) _readyLabel.Text = go;
         }
         else if (_readyLabel.Text == "GO!")
         {
@@ -1979,14 +1994,16 @@ public sealed partial class PlayScreen : Screen
             ? Math.Clamp((_songTime - gapStart) / (target - gapStart), 0, 1)
             : 0;
 
-        string what = Ui.T(isIntro ? "play.skipIntroName" : "play.skipRestName");
-        string title = Ui.T("play.restHintTitle", what, TimeLabelMs(nextNote));
-        string keyHint = Ui.T("play.skipHint", _skipKeyLabel, $"{_leadInMs / 1000.0:0.##}");
-        string state = $"{title}|{seconds}|{keyHint}";
-
-        if (state != _lastSkipHintText)
+        // 文本只在秒数 / 段落 / 下一颗音符变化时重建；以前每帧都在拼格式化字符串。
+        if (seconds != _lastSkipSeconds || isIntro != _lastSkipIntro
+            || Math.Abs(nextNote - _lastSkipNextNote) > 0.5)
         {
-            _lastSkipHintText = state;
+            _lastSkipSeconds = seconds;
+            _lastSkipIntro = isIntro;
+            _lastSkipNextNote = nextNote;
+            string what = Ui.T(isIntro ? "play.skipIntroName" : "play.skipRestName");
+            string title = Ui.T("play.restHintTitle", what, TimeLabelMs(nextNote));
+            string keyHint = Ui.T("play.skipHint", _skipKeyLabel, $"{_leadInMs / 1000.0:0.##}");
             _skipHintTitle.Text = title;
             _skipHintSeconds.Text = seconds.ToString();
             _skipHintLabel.Text = keyHint;
@@ -2001,7 +2018,9 @@ public sealed partial class PlayScreen : Screen
         if (_skipHintPanel.Visible) _skipHintPanel.Visible = false;
         if (_skipHintSeconds.Text != "0") _skipHintSeconds.Text = "0";
         _skipHintBar.SetProgress(0);
-        _lastSkipHintText = "";
+        _lastSkipSeconds = -1;
+        _lastSkipIntro = false;
+        _lastSkipNextNote = -1;
     }
 
     /// <summary>
@@ -3586,10 +3605,23 @@ public sealed partial class PlayScreen : Screen
         if (vp != null) vp.CanvasTransform = Transform2D.Identity;
     }
 
-    /// <summary>更新 KPS 组件显示（总 KPS / 分键 KPS）。</summary>
-    private void UpdateKpsHud()
+    /// <summary>更新 KPS 组件显示（总 KPS / 分键 KPS）。最多 10Hz 刷新，数组全部复用。</summary>
+    private void UpdateKpsHud(double delta)
     {
         if (_kps == null) return;
+
+        int mode = (int)Settings.KpsMode;
+        bool show = mode > 0 && _hudConfig.ShowKps;
+        if (!show)
+        {
+            if (_kps.Visible) _kps.Visible = false;
+            return;
+        }
+
+        _kpsRefreshTimer += delta;
+        if (_kpsRefreshTimer < 0.1 && mode == _kpsShownMode) return;
+        _kpsRefreshTimer = 0;
+        _kpsShownMode = mode;
 
         const double window = 1.0;
         while (_pressTimes.Count > 0 && _songTime - _pressTimes[0] > window)
@@ -3597,22 +3629,30 @@ public sealed partial class PlayScreen : Screen
         float total = (float)(_pressTimes.Count / window);
 
         int n = _keyCount;
-        var laneKps = new float[n];
-        var labels = new string[n];
-        var lanes = KeyBindings.GetLanes(n);
+        if (_kpsLaneValues.Length != n)
+        {
+            _kpsLaneValues = new float[n];
+            _kpsLaneLabels = new string[n];
+            var lanes = KeyBindings.GetLanes(n);
+            for (int i = 0; i < n; i++)
+                _kpsLaneLabels[i] = i < lanes.Length ? KeyBindings.KeyName(lanes[i]) : (i + 1).ToString();
+        }
+
         for (int i = 0; i < n; i++)
         {
             var list = _lanePressTimes[i];
-            if (list != null)
+            if (list == null)
             {
-                while (list.Count > 0 && _songTime - list[0] > window)
-                    list.RemoveAt(0);
-                laneKps[i] = list.Count;
+                _kpsLaneValues[i] = 0;
+                continue;
             }
-            labels[i] = i < lanes.Length ? KeyBindings.KeyName(lanes[i]) : (i + 1).ToString();
+
+            while (list.Count > 0 && _songTime - list[0] > window)
+                list.RemoveAt(0);
+            _kpsLaneValues[i] = list.Count;
         }
 
-        _kps.SetData((int)Settings.KpsMode, total, _songPressCount, laneKps, labels);
+        _kps.SetData(mode, total, _songPressCount, _kpsLaneValues, _kpsLaneLabels);
     }
 
     /// <summary>刷新实时 SV 指示（每 0.1% 变化才写 Label）。</summary>
@@ -3624,8 +3664,12 @@ public sealed partial class PlayScreen : Screen
         if (permille == _shownSvPermille) return;
         _shownSvPermille = permille;
         _svHudLabel.Text = $"SV {permille / 1000.0:0.00}x";
-        _svHudLabel.AddThemeColorOverride("font_color",
-            Math.Abs(permille - 1000) > 1 ? Ui.Pink : Ui.AccentDim);
+        bool accent = Math.Abs(permille - 1000) <= 1;
+        if (accent != _svHudAccent)
+        {
+            _svHudAccent = accent;
+            _svHudLabel.AddThemeColorOverride("font_color", accent ? Ui.AccentDim : Ui.Pink);
+        }
     }
 
     /// <summary>刷新 Pacemaker 差值（当前准确率与最佳成绩的差，只在数值变化时写 Label）。</summary>
@@ -4138,7 +4182,7 @@ public sealed partial class PlayScreen : Screen
     private sealed partial class PlayArea : Control
     {
         private readonly PlayScreen _game;
-        private readonly ShaderMaterial _slantMat;
+        private readonly ShaderMaterial? _slantMat;
 
         public PlayArea(PlayScreen game)
         {
@@ -4146,9 +4190,13 @@ public sealed partial class PlayScreen : Screen
             ClipContents = true;
             MouseFilter = MouseFilterEnum.Ignore;
 
-            // 斜轨：用顶点错切材质把整个游玩区域做成伪 3D 斜轨（由设置控制斜率）
-            _slantMat = SlantMaterial.Create();
-            Material = _slantMat;
+            // 斜轨：用顶点错切材质把整个游玩区域做成伪 3D 斜轨（由设置控制斜率）。
+            // 斜率为 0 时完全不创建 shader，省掉首次编译和每帧参数上传。
+            if (Mathf.Abs(game._slantSlope) > 0.00001f)
+            {
+                _slantMat = SlantMaterial.Create();
+                Material = _slantMat;
+            }
         }
 
         /// <summary>
@@ -4205,6 +4253,19 @@ public sealed partial class PlayScreen : Screen
         private ulong _layoutCacheSkin;
         /// <summary>缓存时使用的轨宽缩放（轨宽 Mod 会逐帧改变它）。</summary>
         private float _layoutCacheScale = 1f;
+
+        // 每帧绘制参数缓存：判定线 Y、每毫秒像素、上/下隐高度、滚动方向、列色。
+        // 之前每个音符都会重复算一遍 JudgeYFor / PixelsPerMsFor / CurrentSvMultiplier。
+        private float[] _drawJudgeY = Array.Empty<float>();
+        private float[] _drawPxPerMs = Array.Empty<float>();
+        private float[] _drawCoverDist = Array.Empty<float>();
+        private float[] _drawHideTop = Array.Empty<float>();
+        private float[] _drawHideBottom = Array.Empty<float>();
+        private bool[] _drawUp = Array.Empty<bool>();
+        private Color[] _drawColumnColors = Array.Empty<Color>();
+        private float _drawModScroll = 1f;
+        private string _laneLightColorHex = "";
+        private Color _laneLightColor = Colors.White;
 
         /// <summary>轨道区（所有列）的左边界与总宽度。</summary>
         private float _tracksLeft;
@@ -4353,13 +4414,11 @@ public sealed partial class PlayScreen : Screen
 
         private float NoteY(double time, int column)
         {
-            // 视觉 Mod 可以再叠一层滚动倍率（不影响判定时间）；
-            // 时间用「视觉时间」：卡顿 Mod 下按低帧率离散更新
-            float modScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
-            if (modScroll <= 0.001f) modScroll = 1f;
-            float judge = JudgeYFor(column);
-            float delta = (float)(_game.VisualScrollDistance(_game._visualSongTime, time)) * PixelsPerMsFor(column) * modScroll;
-            return IsUp(column) ? judge + delta : judge - delta;
+            // 视觉 Mod 的滚动倍率、判定线 Y、每毫秒像素都由 _Draw 每帧缓存一次
+            float judge = _drawJudgeY[column];
+            float delta = (float)(_game.VisualScrollDistance(_game._visualSongTime, time))
+                          * _drawPxPerMs[column] * _drawModScroll;
+            return _drawUp[column] ? judge + delta : judge - delta;
         }
 
         // ---------- 上隐 / 下隐（视觉设置，属于皮肤微调） ----------
@@ -4377,7 +4436,9 @@ public sealed partial class PlayScreen : Screen
         /// <summary>
         /// 上隐（进入侧）黑块高度：下滚挡住屏幕顶部，上滚挡住屏幕底部。
         /// </summary>
-        private float HideTopPx(float travel)
+        private float HideTopPx(float travel) => HideTopPx(travel, CurrentSvMultiplier());
+
+        private float HideTopPx(float travel, float svMultiplier)
         {
             var tuning = _game._tuning;
             if (!tuning.SuddenEnabled) return 0;
@@ -4385,7 +4446,7 @@ public sealed partial class PlayScreen : Screen
             travel = Math.Max(1f, travel);
             float ratio = Math.Clamp(tuning.SuddenHeight, 0f, 0.95f);
             float height = travel * ratio;
-            if (tuning.SuddenFollowSv) height *= CurrentSvMultiplier();
+            if (tuning.SuddenFollowSv) height *= svMultiplier;
             return Math.Clamp(height, 0, travel * 0.95f);
         }
 
@@ -4393,14 +4454,16 @@ public sealed partial class PlayScreen : Screen
         /// 下隐（出口端）黑块高度：与上隐镜像——上隐顶边贴屏幕顶往下盖，
         /// 下隐底边贴屏幕底往上盖（下滚），会盖过判定线附近的区域。
         /// </summary>
-        private float HideBottomPx()
+        private float HideBottomPx() => HideBottomPx(CurrentSvMultiplier());
+
+        private float HideBottomPx(float svMultiplier)
         {
             var tuning = _game._tuning;
             if (!tuning.HiddenEnabled) return 0;
 
             float ratio = Math.Clamp(tuning.HiddenHeight, 0f, 0.95f);
             float height = Size.Y * ratio;
-            if (tuning.HiddenFollowSv) height *= CurrentSvMultiplier();
+            if (tuning.HiddenFollowSv) height *= svMultiplier;
             return height;
         }
 
@@ -4478,7 +4541,20 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>列颜色：优先用玩家自定义配色（ColumnColors），否则内置调色板。</summary>
-        private Color ColumnColor(int column) => ColumnColors.Get(_game._keyCount, column);
+        private Color ColumnColor(int column)
+        {
+            if (_drawColumnColors.Length != _game._keyCount) RefreshColumnColors();
+            return column >= 0 && column < _drawColumnColors.Length
+                ? _drawColumnColors[column]
+                : ColumnColors.Get(_game._keyCount, column);
+        }
+
+        private void RefreshColumnColors()
+        {
+            int n = _game._keyCount;
+            _drawColumnColors = new Color[n];
+            for (int i = 0; i < n; i++) _drawColumnColors[i] = ColumnColors.Get(n, i);
+        }
 
         public override void _Draw()
         {
@@ -4487,11 +4563,42 @@ public sealed partial class PlayScreen : Screen
             EnsureLayout();
 
             // 斜轨：更新顶点错切参数（以屏幕中心为错切中心）
-            _slantMat.SetShaderParameter("u_slant", _game._slantSlope);
-            _slantMat.SetShaderParameter("u_pivot_y", Size.Y * 0.5f);
+            if (_slantMat != null)
+            {
+                _slantMat.SetShaderParameter("u_slant", _game._slantSlope);
+                _slantMat.SetShaderParameter("u_pivot_y", Size.Y * 0.5f);
+            }
 
             int keys = _game._keyCount;
             var skin = _game._skin;
+
+            // 每帧只算一次所有列的几何/遮罩参数，音符循环里直接查表。
+            if (_drawJudgeY.Length != keys)
+            {
+                _drawJudgeY = new float[keys];
+                _drawPxPerMs = new float[keys];
+                _drawCoverDist = new float[keys];
+                _drawHideTop = new float[keys];
+                _drawHideBottom = new float[keys];
+                _drawUp = new bool[keys];
+            }
+            if (_drawColumnColors.Length != keys) RefreshColumnColors();
+
+            _drawModScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
+            if (_drawModScroll <= 0.001f) _drawModScroll = 1f;
+            float svMultiplier = CurrentSvMultiplier();
+            for (int c = 0; c < keys; c++)
+            {
+                bool up = IsUp(c);
+                float laneJudge = JudgeYFor(c);
+                float coverDist = up ? Mathf.Max(1f, Size.Y - laneJudge) : Mathf.Max(1f, laneJudge);
+                _drawUp[c] = up;
+                _drawJudgeY[c] = laneJudge;
+                _drawCoverDist[c] = coverDist;
+                _drawPxPerMs[c] = coverDist / Mathf.Max(1f, (float)_game._scrollMs);
+                _drawHideTop[c] = HideTopPx(coverDist, svMultiplier);
+                _drawHideBottom[c] = HideBottomPx(svMultiplier);
+            }
 
             // 有 osu 皮肤时的极简布局：左右两条 mania-stage 夹住纯色轨道，不放额外背板
             if (skin is { HasKeyModeConfig: true })
@@ -4512,8 +4619,8 @@ public sealed partial class PlayScreen : Screen
                 float x = _colLeft[c];
                 float w = _colWidth[c];
                 bool held = _game.IsColumnHeld(c);
-                bool up = IsUp(c);
-                float laneJudge = JudgeYFor(c);
+                bool up = _drawUp[c];
+                float laneJudge = _drawJudgeY[c];
 
                 DrawLane(c, x, w, laneJudge, up, held);
                 DrawKeyArea(c, x, w, laneJudge, up, held);
@@ -4525,7 +4632,7 @@ public sealed partial class PlayScreen : Screen
             {
                 for (int c = 0; c < keys; c++)
                 {
-                    float laneJudge = JudgeYFor(c);
+                    float laneJudge = _drawJudgeY[c];
                     DrawRect(new Rect2(_colLeft[c], laneJudge - 2, _colWidth[c], 4), new Color(1, 1, 1, 0.85f));
                     DrawRect(new Rect2(_colLeft[c], laneJudge - 8, _colWidth[c], 16), new Color(1, 1, 1, 0.06f));
                 }
@@ -4546,12 +4653,12 @@ public sealed partial class PlayScreen : Screen
                 int c = Mathf.Clamp(note.Data.Column, 0, keys - 1);
                 float x = _colLeft[c];
                 float w = _colWidth[c];
-                bool up = IsUp(c);
-                float laneJudge = JudgeYFor(c);
-                float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
+                bool up = _drawUp[c];
+                float laneJudge = _drawJudgeY[c];
+                float coverDist = _drawCoverDist[c];
 
-                float hideTop = HideTopPx(coverDist);
-                float hideBottom = HideBottomPx();
+                float hideTop = _drawHideTop[c];
+                float hideBottom = _drawHideBottom[c];
 
                 // 音符裁到黑块边缘：黑块区域内的部分直接裁掉（防残影），
                 // 渐变带内的部分保持原样，交给画在音符之后的遮罩带盖出渐隐效果
@@ -4685,11 +4792,8 @@ public sealed partial class PlayScreen : Screen
             {
                 for (int c = 0; c < keys; c++)
                 {
-                    bool up = IsUp(c);
-                    float laneJudge = JudgeYFor(c);
-                    float coverDist = up ? ScrollDistanceFor(c) : laneJudge;
-                    DrawCover(c, _colLeft[c], _colWidth[c], laneJudge,
-                        HideTopPx(coverDist), HideBottomPx(), up);
+                    DrawCover(c, _colLeft[c], _colWidth[c], _drawJudgeY[c],
+                        _drawHideTop[c], _drawHideBottom[c], _drawUp[c]);
                 }
             }
 
@@ -4701,7 +4805,9 @@ public sealed partial class PlayScreen : Screen
                 {
                     string text = _keyLabels[c];
                     if (text.Length == 0) continue;
-                    float laneJudge = IsUp(c) ? Mathf.Max(18, JudgeYFor(c) - 96) : JudgeYFor(c) + 96;
+                    float laneJudge = _drawUp[c]
+                        ? Mathf.Max(18, _drawJudgeY[c] - 96)
+                        : _drawJudgeY[c] + 96;
                     DrawString(font, new Vector2(_colLeft[c], laneJudge), text,
                         HorizontalAlignment.Center, _colWidth[c], 16, new Color(1, 1, 1, 0.75f));
                 }
@@ -4774,7 +4880,12 @@ public sealed partial class PlayScreen : Screen
             Color color;
             if (!tuning.LaneLightUseSkinColor && tuning.LaneLightColor.Length >= 6)
             {
-                color = new Color(tuning.LaneLightColor);
+                if (!string.Equals(_laneLightColorHex, tuning.LaneLightColor, StringComparison.Ordinal))
+                {
+                    _laneLightColorHex = tuning.LaneLightColor;
+                    _laneLightColor = new Color(tuning.LaneLightColor);
+                }
+                color = _laneLightColor;
             }
             else
             {
@@ -4992,8 +5103,8 @@ public sealed partial class PlayScreen : Screen
         /// </summary>
         private void DrawSkinBody(SkinTexture texture, Rect2 rect, float alpha, bool shrinkTail)
         {
-            float texH = texture.Texture.GetHeight();
-            float texW = texture.Texture.GetWidth();
+            float texH = texture.PixelHeight;
+            float texW = texture.PixelWidth;
             if (texH <= 0.01f || texW <= 0.01f)
             {
                 DrawTextureRect(texture.Texture, rect, false, NoteTint(alpha));
