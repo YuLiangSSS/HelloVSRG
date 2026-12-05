@@ -77,7 +77,8 @@ if errorlevel 1 (
 echo.
 echo       Copying Release output into the Debug folder Godot reads...
 if not exist "%OUT%\Debug" mkdir "%OUT%\Debug"
-copy /y "%OUT%\Release\HelloVSRG.dll" "%OUT%\Debug\HelloVSRG.dll" >nul
+rem Copy every managed/native DLL so package upgrades also reach Godot's Debug folder.
+copy /y "%OUT%\Release\*.dll" "%OUT%\Debug\" >nul
 if errorlevel 1 (
     echo [ERROR] Copy failed.
     pause
