@@ -1138,6 +1138,7 @@ public static class Loc
         ["notify.diffWarmupTitle"] = ("后台预计算难度", "Precomputing difficulty"),
         ["notify.diffFolderTitle"] = ("重算难度库：{0}", "Rebuilding difficulty DB: {0}"),
         ["notify.diffFound"] = ("发现 {0} 个需要计算的难度", "{0} charts need calculating"),
+        ["notify.diffProgress"] = ("已计算 {0}/{1} 个难度", "Calculated {0}/{1} charts"),
         ["notify.diffUpToDate"] = ("难度缓存已是最新", "Difficulty cache is up to date"),
         ["notify.diffDone"] = ("难度计算完成：{0} 个难度", "Difficulty calculation finished: {0} charts"),
         ["notify.diffDoneWithErrors"] = ("难度计算完成：{0} 个，失败 {1} 个",

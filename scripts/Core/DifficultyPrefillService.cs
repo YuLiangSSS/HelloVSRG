@@ -455,7 +455,7 @@ public static class DifficultyPrefillService
             progressId = notify
                 ? BeginProgressThreadSafe(progressTitle, () => cts.Cancel())
                 : 0;
-            UpdateProgress(progressId, 0f, Loc.T("notify.diffFound", total), progressTitle);
+            UpdateProgress(progressId, 0f, Loc.T("notify.diffProgress", 0, total), progressTitle);
             ChartDifficulty.MarkDataChanged();
 
             // 先标记所有待处理来源为 running，保证在任何位置关掉游戏都知道这里还没完。
@@ -506,7 +506,7 @@ public static class DifficultyPrefillService
                     if (pending.Count >= BatchSize)
                     {
                         FlushBatch(source, checkpointPrefix, pending, forceAll ? charts.Count : 0);
-                        MarkAndUpdate(progressId, (float)processed / total, progressTitle);
+                        MarkAndUpdate(progressId, (float)processed / total, progressTitle, processed, total);
                     }
                     if (ChartDifficulty.BackgroundLowPriority) Thread.Sleep(3);
                 }
@@ -514,7 +514,7 @@ public static class DifficultyPrefillService
                 FlushBatch(source, checkpointPrefix, pending, forceAll ? charts.Count : 0);
                 if (stopped) break;
                 ClearCheckpoint(source, checkpointPrefix);
-                MarkAndUpdate(progressId, (float)processed / total, progressTitle);
+                MarkAndUpdate(progressId, (float)processed / total, progressTitle, processed, total);
             }
 
             ChartDifficulty.MarkDataChanged();
@@ -556,10 +556,11 @@ public static class DifficultyPrefillService
         }
     }
 
-    private static void MarkAndUpdate(int progressId, float ratio, string title)
+    private static void MarkAndUpdate(int progressId, float ratio, string title, int processed, int total)
     {
         ChartDifficulty.MarkDataChanged();
-        UpdateProgress(progressId, Mathf.Clamp(ratio, 0f, 1f), "", title);
+        UpdateProgress(progressId, Mathf.Clamp(ratio, 0f, 1f),
+            Loc.T("notify.diffProgress", processed, total), title);
     }
 
     private static void FlushBatch(string source, string prefix, List<StoredChartStar> pending, int totalAll)
