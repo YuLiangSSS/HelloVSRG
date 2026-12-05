@@ -976,6 +976,19 @@ public sealed partial class SettingsScreen : Screen
         autoplayNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(autoplayNote);
 
+        var replayClearCover = new CheckBox
+        {
+            Text = Ui.T("settings.replayClearCover"),
+            ButtonPressed = Settings.ReplayClearCover,
+            TooltipText = Ui.T("settings.replayClearCoverNote"),
+        };
+        replayClearCover.Toggled += Settings.SetReplayClearCover;
+        box.AddChild(replayClearCover);
+
+        var replayClearCoverNote = Ui.MakeLabel(Ui.T("settings.replayClearCoverNote"), 14, TextDim);
+        replayClearCoverNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(replayClearCoverNote);
+
         box.AddChild(Ui.Spacer(10));
 
         // ---- 音乐播放 ----

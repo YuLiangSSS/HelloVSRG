@@ -578,6 +578,9 @@ public static class Settings
     /// <summary>自动回放是否从选歌界面的预览进度开始（false = 从头开始）。</summary>
     private static bool _autoplayFromPreview = true;
 
+    /// <summary>自动回放时是否强制关闭皮肤的上下隐（回放只看完整轨道）。</summary>
+    private static bool _replayClearCover;
+
     /// <summary>启动时的音乐播放模式。</summary>
     public enum PlayOnLaunchMode
     {
@@ -704,6 +707,7 @@ public static class Settings
 
     /// <summary>自动回放是否接着选歌界面的预览进度开始。</summary>
     public static bool AutoplayFromPreview => _autoplayFromPreview;
+    public static bool ReplayClearCover => _replayClearCover;
 
     public static PlayOnLaunchMode PlayOnLaunch => _playOnLaunch;
 
@@ -842,6 +846,7 @@ public static class Settings
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
         _offsetAffectsGlobal = (bool)config.GetValue(Section, "offset_affects_global", false);
         _autoplayFromPreview = (bool)config.GetValue(Section, "autoplay_from_preview", true);
+        _replayClearCover = (bool)config.GetValue(Section, "replay_clear_cover", false);
         int launchMode = (int)config.GetValue(Section, "play_on_launch", (int)PlayOnLaunchMode.ResumeLast);
         _playOnLaunch = launchMode is >= 0 and <= 1 ? (PlayOnLaunchMode)launchMode : PlayOnLaunchMode.ResumeLast;
         int endMode = (int)config.GetValue(Section, "play_end", (int)PlayEndMode.Sequential);
@@ -996,6 +1001,7 @@ public static class Settings
         _globalOffsetMs = 0;
         _offsetAffectsGlobal = false;
         _autoplayFromPreview = true;
+        _replayClearCover = false;
         _playOnLaunch = PlayOnLaunchMode.ResumeLast;
         _playEnd = PlayEndMode.Sequential;
         _lastSongFolder = "";
@@ -1076,6 +1082,7 @@ public static class Settings
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
         config.SetValue(Section, "offset_affects_global", _offsetAffectsGlobal);
         config.SetValue(Section, "autoplay_from_preview", _autoplayFromPreview);
+        config.SetValue(Section, "replay_clear_cover", _replayClearCover);
         config.SetValue(Section, "play_on_launch", (int)_playOnLaunch);
         config.SetValue(Section, "play_end", (int)_playEnd);
         config.SetValue(Section, "last_song_folder", _lastSongFolder);
@@ -1320,6 +1327,13 @@ public static class Settings
     public static void SetAutoplayFromPreview(bool enabled)
     {
         _autoplayFromPreview = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetReplayClearCover(bool enabled)
+    {
+        _replayClearCover = enabled;
         MarkModified();
         Save();
     }

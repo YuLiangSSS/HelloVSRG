@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace HelloVSRG.Core;
@@ -14,13 +15,13 @@ namespace HelloVSRG.Core;
 public struct ReplayInput
 {
     /// <summary>事件发生时的歌曲时间（毫秒，可为负 = 准备阶段）。</summary>
-    public double Time;
+    public double Time { get; set; }
 
     /// <summary>轨道列（0 基）。</summary>
-    public int Column;
+    public int Column { get; set; }
 
     /// <summary>true = 按下，false = 松开。</summary>
-    public bool Down;
+    public bool Down { get; set; }
 
     public ReplayInput() { }
 
@@ -76,6 +77,13 @@ public static class ReplayStore
 
     private static string AbsDir => ProjectSettings.GlobalizePath(Dir);
 
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        // ReplayInput 历史上用字段存过；IncludeFields 兼容旧版本，同时新版本用属性序列化。
+        IncludeFields = true,
+        WriteIndented = false,
+    };
+
     private static void EnsureDir()
     {
         try
@@ -99,7 +107,7 @@ public static class ReplayStore
         try
         {
             File.WriteAllText(PathOf(data.Id),
-                JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = false }));
+                JsonSerializer.Serialize(data, JsonOptions));
             return data.Id;
         }
         catch (Exception e)
@@ -117,8 +125,16 @@ public static class ReplayStore
         {
             string path = PathOf(id);
             if (!File.Exists(path)) return null;
-            var data = JsonSerializer.Deserialize<ReplayData>(File.ReadAllText(path));
+            var data = JsonSerializer.Deserialize<ReplayData>(File.ReadAllText(path), JsonOptions);
             if (data != null) data.Id = id;
+            // 旧版本把 ReplayInput 的字段漏序列化成 {}；这种回放没有输入可重演，
+            // 继续播放只会全 Miss，直接按损坏文件处理。
+            if (data != null && (data.Inputs.Count == 0
+                || data.Inputs.All(i => i.Time == 0 && i.Column == 0 && !i.Down)))
+            {
+                GD.PushWarning($"旧版回放缺少输入数据：{id}");
+                return null;
+            }
             return data;
         }
         catch (Exception e)

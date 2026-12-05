@@ -836,6 +836,8 @@ public static class Loc
         ["settings.autoplayFromHead"] = ("从头开始", "Start from the beginning"),
         ["settings.autoplayStartNote"] = ("选歌界面点「自动回放」时，从这个位置开始播放。回放界面底部还有可拖动进度条随时跳转。",
             "When you hit Autoplay in song select, playback starts from here. A draggable seek bar at the bottom lets you jump anytime during replay."),
+        ["settings.replayClearCover"] = ("回放自动清除上下隐", "Clear Top/Bottom Cover in Replay"),
+        ["settings.replayClearCoverNote"] = ("勾选后，查看回放时即使当前皮肤开启了上隐或下隐，也会强制显示完整轨道。", "When on, replays show the full lane even if the current skin enables top/bottom cover."),
 
         ["settings.musicSection"] = ("音乐播放", "Music Playback"),
         ["settings.launchModeLabel"] = ("启动时", "On Launch"),

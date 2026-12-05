@@ -596,6 +596,13 @@ public sealed partial class PlayScreen : Screen
         Setup(chart, null, mods);
         _replay = replay;
 
+        // 回放专用：忽略当前皮肤的上下隐，确保能看清整条轨道。
+        if (Settings.ReplayClearCover)
+        {
+            _tuning.SuddenEnabled = false;
+            _tuning.HiddenEnabled = false;
+        }
+
         // 用回放里的落速/偏移/判定集还原当时的手感
         if (replay.ScrollMs > 1) _scrollMs = Math.Clamp(replay.ScrollMs, Settings.MinScrollMs, Settings.MaxScrollMs);
         _offsetMs = replay.OffsetMs;
