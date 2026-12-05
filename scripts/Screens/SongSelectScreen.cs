@@ -21,6 +21,9 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>分组标题折叠状态（按分组 header 名称保存；仅当前选歌界面会话有效）。</summary>
     private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>切换分组方式后，下一次视图应用时自动收起其它分组。</summary>
+    private bool _autoCollapseGroupPending;
+
     /// <summary>最近一次应用的筛选视图，用于折叠/展开分组时重建列表。</summary>
     private LibraryView? _currentView;
 
@@ -224,6 +227,8 @@ public sealed partial class SongSelectScreen : Screen
 
     protected override void Build()
     {
+        // 重新进入选歌界面时，如果记忆的排序是分组模式，首次应用视图也自动收起其它组。
+        _autoCollapseGroupPending = _group != SongGroup.None;
         _mods = Settings.CurrentMods();
         BuildLayout();
         _empty.Visible = false;
@@ -1980,6 +1985,7 @@ public sealed partial class SongSelectScreen : Screen
 
             _collectionMode = Mathf.Clamp((int)index, 0, 999);
             _favoritesOnly = _collectionMode == 1;
+            _collapsedGroups.Clear();
             RequestFilter();
         };
         row1.AddChild(_collectionFilter);
@@ -2001,6 +2007,7 @@ public sealed partial class SongSelectScreen : Screen
             _keyFilter = index <= 0
                 ? 0
                 : KeyBindings.KeyModes[Mathf.Clamp((int)index - 1, 0, KeyBindings.KeyModes.Length - 1)];
+            _collapsedGroups.Clear();
             RequestFilter();
         };
         row2.AddChild(keyOption);
@@ -2022,12 +2029,14 @@ public sealed partial class SongSelectScreen : Screen
         var groupOption = Ui.MakeOption(12);
         groupOption.CustomMinimumSize = new Vector2(Ui.Px(120), Ui.Px(32));
         Ui.FillOption(groupOption,
-            Ui.T("group.none"), Ui.T("group.folder"), Ui.T("group.initial"), Ui.T("group.keyMode"));
+            Ui.T("group.none"), Ui.T("group.folder"), Ui.T("group.initial"),
+            Ui.T("group.artistInitial"), Ui.T("group.keyMode"));
         groupOption.Selected = (int)_group;
         groupOption.ItemSelected += index =>
         {
-            _group = (SongGroup)Mathf.Clamp((int)index, 0, 3);
+            _group = (SongGroup)Mathf.Clamp((int)index, 0, (int)SongGroup.KeyMode);
             _collapsedGroups.Clear();
+            _autoCollapseGroupPending = _group != SongGroup.None;
             RequestFilter();
         };
         row2.AddChild(groupOption);
@@ -2110,6 +2119,8 @@ public sealed partial class SongSelectScreen : Screen
     private void OnSearchTextChanged(string text)
     {
         _query = text;
+        // 搜索时重新展示匹配结果，不沿用上一次搜索/分组留下的折叠状态。
+        if (_group != SongGroup.None) _collapsedGroups.Clear();
 
         if (!Settings.SearchDelayEnabled || Settings.SearchDelaySeconds <= 0.001)
         {
@@ -2190,6 +2201,7 @@ public sealed partial class SongSelectScreen : Screen
     {
         _loadingLabel.Visible = false;
         _currentView = view;
+        ApplyAutoCollapseIfPending(view);
 
         var previous = _song;
 
@@ -2231,6 +2243,12 @@ public sealed partial class SongSelectScreen : Screen
 
         if (_rowEntries.Count == 0)
         {
+            // 开启“保留当前选曲”时，搜索无结果不要把右侧当前曲目清空。
+            if (Settings.KeepSelectionOnFilter && _song != null)
+            {
+                _empty.Visible = false;
+                return;
+            }
             ShowEmptyState();
             return;
         }
@@ -2247,6 +2265,12 @@ public sealed partial class SongSelectScreen : Screen
         // 3) 最近游玩过的歌；4) 持久化的「上次在听」(Settings.LastSongFolder，重开游戏后仍在)；
         // 5) 第一首。这样关掉游戏重开也能回到上次那首，而不是永远回到第一首。
         int index = previous != null ? _visible.IndexOf(previous) : -1;
+        if (index < 0 && Settings.KeepSelectionOnFilter && previous != null)
+        {
+            // 当前歌曲不在筛选/分组结果中：保留右侧信息与当前选曲，不强制切歌。
+            _songList.SelectRow(-1, false);
+            return;
+        }
         if (index < 0)
         {
             foreach (var folder in RestoreFolderCandidates())
@@ -2259,6 +2283,34 @@ public sealed partial class SongSelectScreen : Screen
         }
         if (index < 0) index = 0;
         SelectSong(index);
+    }
+
+    /// <summary>切换分组方式后的首次应用：保留当前选曲所在分组，其它分组自动收起。</summary>
+    private void ApplyAutoCollapseIfPending(LibraryView view)
+    {
+        if (!_autoCollapseGroupPending) return;
+        _autoCollapseGroupPending = false;
+
+        if (_group == SongGroup.None || view.Groups.Count == 0)
+        {
+            _collapsedGroups.Clear();
+            return;
+        }
+
+        string keepHeader = "";
+        if (_song != null)
+            keepHeader = SongFilterEngine.GroupHeaderFor(_song, _group, _keyFilter);
+        bool keepHeaderExists = view.Groups.Any(g =>
+            string.Equals(g.Header, keepHeader, StringComparison.OrdinalIgnoreCase));
+        if (!keepHeaderExists)
+            keepHeader = view.Groups[0].Header;
+
+        _collapsedGroups.Clear();
+        foreach (var (header, _) in view.Groups)
+        {
+            if (header.Length > 0 && !string.Equals(header, keepHeader, StringComparison.OrdinalIgnoreCase))
+                _collapsedGroups.Add(header);
+        }
     }
 
     /// <summary>当前筛选条件的缓存键；任一条件或曲库版本变化都不能复用旧视图。</summary>

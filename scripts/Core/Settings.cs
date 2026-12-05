@@ -111,11 +111,13 @@ public static class Settings
 
     /// <summary>歌曲列表项高度档位。</summary>
     private static SongRowHeight _listRowHeight = SongRowHeight.Medium;
+    private static bool _keepSelectionOnFilter = true;
 
     public static bool ListShowArtist => _listShowArtist;
     public static bool ListShowDuration => _listShowDuration;
     public static bool ListShowKeys => _listShowKeys;
     public static SongRowHeight ListRowHeight => _listRowHeight;
+    public static bool KeepSelectionOnFilter => _keepSelectionOnFilter;
 
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
@@ -880,6 +882,7 @@ public static class Settings
         _listShowKeys = (bool)config.GetValue(Section, "list_show_keys", true);
         int rowH = (int)config.GetValue(Section, "list_row_height", (int)SongRowHeight.Medium);
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
+        _keepSelectionOnFilter = (bool)config.GetValue(Section, "keep_selection_on_filter", true);
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
         _sliderGuard = (bool)config.GetValue(Section, "slider_guard", true);
@@ -1025,6 +1028,7 @@ public static class Settings
         _listShowDuration = true;
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
+        _keepSelectionOnFilter = true;
         _uiScale = 1.0f;
         _sliderGuard = true;
         _uiFont = UiFontKind.Default;
@@ -1106,6 +1110,7 @@ public static class Settings
         config.SetValue(Section, "list_show_duration", _listShowDuration);
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
+        config.SetValue(Section, "keep_selection_on_filter", _keepSelectionOnFilter);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
         config.SetValue(Section, "slider_guard", _sliderGuard);
         config.SetValue(Section, "ui_font", (int)_uiFont);
@@ -1344,6 +1349,7 @@ public static class Settings
     public static void SetListShowDuration(bool on) { _listShowDuration = on; MarkModified(); Save(); }
     public static void SetListShowKeys(bool on) { _listShowKeys = on; MarkModified(); Save(); }
     public static void SetListRowHeight(SongRowHeight h) { _listRowHeight = h; MarkModified(); Save(); }
+    public static void SetKeepSelectionOnFilter(bool on) { _keepSelectionOnFilter = on; MarkModified(); Save(); }
 
     // ---------- 跳段 ----------
 

@@ -14,7 +14,9 @@ public enum SongGroup
     None = 0,
     Folder = 1,
     Initial = 2,
-    KeyMode = 3,
+    /// <summary>按艺术家首字母分组。</summary>
+    ArtistInitial = 3,
+    KeyMode = 4,
 }
 
 /// <summary>排序方式。</summary>
@@ -196,13 +198,7 @@ public sealed class SongFilterEngine : IDisposable
 
         foreach (var song in filtered)
         {
-            string header = group switch
-            {
-                SongGroup.Folder => FolderHeader(song),
-                SongGroup.Initial => song.TitleInitial,
-                SongGroup.KeyMode => KeyModeHeader(song, keyFilter),
-                _ => "",
-            };
+            string header = GroupHeaderFor(song, group, keyFilter);
 
             if (!map.TryGetValue(header, out var list))
             {
@@ -214,7 +210,7 @@ public sealed class SongFilterEngine : IDisposable
 
         if (group == SongGroup.KeyMode)
             order.Sort((a, b) => ParseKeyMode(a).CompareTo(ParseKeyMode(b)));
-        else if (group == SongGroup.Initial)
+        else if (group is SongGroup.Initial or SongGroup.ArtistInitial)
             order.Sort((a, b) =>
             {
                 if (a == "#") return 1;
@@ -269,6 +265,17 @@ public sealed class SongFilterEngine : IDisposable
         }
         return max;
     }
+
+    /// <summary>某首歌在当前分组方式下所属的标题；供选歌界面自动收纳其它分组使用。</summary>
+    public static string GroupHeaderFor(SongSet song, SongGroup group, int keyFilter)
+        => group switch
+        {
+            SongGroup.Folder => FolderHeader(song),
+            SongGroup.Initial => song.TitleInitial,
+            SongGroup.ArtistInitial => song.ArtistInitial,
+            SongGroup.KeyMode => KeyModeHeader(song, keyFilter),
+            _ => "",
+        };
 
     private static int ParseKeyMode(string header)
     {

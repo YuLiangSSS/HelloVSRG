@@ -813,7 +813,8 @@ public static class Loc
         // 分组
         ["group.none"] = ("不分组", "No Group"),
         ["group.folder"] = ("按文件夹", "By Folder"),
-        ["group.initial"] = ("按首字母", "By Initial"),
+        ["group.initial"] = ("按标题首字母", "By Title Initial"),
+        ["group.artistInitial"] = ("按艺术家首字母", "By Artist Initial"),
         ["group.keyMode"] = ("按键数", "By Key Mode"),
 
         // 搜索延迟设置
@@ -974,6 +975,8 @@ public static class Loc
         // 选歌列表显示
         ["settings.interfacePanel"] = ("界面与操作", "Interface & Controls"),
         ["settings.listSection"] = ("选歌列表", "Song List"),
+        ["settings.keepSelectionOnFilter"] = ("筛选/搜索后保留当前选曲", "Keep current song after filtering/searching"),
+        ["settings.keepSelectionOnFilterNote"] = ("开启后，搜索、筛选或分组导致当前歌曲不在列表里时，不强制切换到其它歌曲；右侧信息保持当前选曲。", "When on, if searching/filtering/grouping hides the current song, keep it selected instead of forcing another song."),
         ["settings.interface"] = ("界面", "Interface"),
         ["settings.listApplyNote"] = ("改动会在下次进入选歌界面时生效。", "Changes apply the next time you open Song Select."),
         ["settings.listShowArtist"] = ("显示艺术家", "Show artist"),

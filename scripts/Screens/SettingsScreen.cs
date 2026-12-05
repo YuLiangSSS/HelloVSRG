@@ -1136,6 +1136,19 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeLabel(Ui.T("settings.listNote"), 14, TextDim));
         box.AddChild(Ui.Spacer(4));
 
+        var keepSelectionToggle = new CheckBox
+        {
+            Text = Ui.T("settings.keepSelectionOnFilter"),
+            ButtonPressed = Settings.KeepSelectionOnFilter,
+            TooltipText = Ui.T("settings.keepSelectionOnFilterNote"),
+        };
+        keepSelectionToggle.Toggled += Settings.SetKeepSelectionOnFilter;
+        box.AddChild(keepSelectionToggle);
+
+        var keepSelectionNote = Ui.MakeLabel(Ui.T("settings.keepSelectionOnFilterNote"), 13, TextDim);
+        keepSelectionNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(keepSelectionNote);
+
         // 显示艺术家
         var artistToggle = new CheckBox
         {

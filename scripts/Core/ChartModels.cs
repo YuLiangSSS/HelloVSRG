@@ -149,6 +149,19 @@ public sealed class SongSet
         }
     }
 
+    /// <summary>艺术家首字母（用于按艺术家分组，非字母归到 #）。</summary>
+    public string ArtistInitial
+    {
+        get
+        {
+            string a = Artist.TrimStart();
+            if (a.Length == 0) return "#";
+
+            char c = char.ToUpperInvariant(a[0]);
+            return c >= 'A' && c <= 'Z' ? c.ToString() : "#";
+        }
+    }
+
     /// <summary>该歌里所有难度支持的键数集合。</summary>
     public HashSet<int> KeyModes
     {
