@@ -107,7 +107,14 @@ public static partial class Ui
         theme.SetIcon("arrow", "OptionButton", MakeChevronIcon());
 
         var checkFlat = Style(0, new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 0, Px(2), Px(2));
-        var checkHover = Style(0, new Color(1, 0.96f, 0.89f, 0.035f), new Color(0, 0, 0, 0), 0, 0, Px(6), Px(2));
+        // 所有状态的内容边距必须完全一致：悬浮样式只换底色，不能改变文字/图标的起始位置，
+        // 否则鼠标移上去时 CheckBox 会整体往右推，窄处的最后一个字会被裁掉。
+        var checkHover = Style(0, new Color(1, 0.96f, 0.89f, 0.035f), new Color(0, 0, 0, 0), 0, 0, Px(2), Px(2));
+        var checkFocus = FocusStyle(Accent with { A = 0.65f }, Px(1));
+        checkFocus.ContentMarginLeft = checkFlat.ContentMarginLeft;
+        checkFocus.ContentMarginRight = checkFlat.ContentMarginRight;
+        checkFocus.ContentMarginTop = checkFlat.ContentMarginTop;
+        checkFocus.ContentMarginBottom = checkFlat.ContentMarginBottom;
         var checkOn = MakeCheckIcon(true);
         var checkOff = MakeCheckIcon(false);
 
@@ -116,8 +123,9 @@ public static partial class Ui
             theme.SetStylebox("normal", type, checkFlat);
             theme.SetStylebox("hover", type, checkHover);
             theme.SetStylebox("pressed", type, checkFlat);
+            theme.SetStylebox("hover_pressed", type, checkHover);
             theme.SetStylebox("disabled", type, checkFlat);
-            theme.SetStylebox("focus", type, FocusStyle(Accent with { A = 0.65f }, Px(1)));
+            theme.SetStylebox("focus", type, checkFocus);
             theme.SetColor("font_color", type, Text);
             theme.SetColor("font_hover_color", type, Colors.White);
             theme.SetColor("font_pressed_color", type, Text);
