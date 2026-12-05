@@ -2264,9 +2264,11 @@ public sealed partial class PlayScreen : Screen
     private static bool IsHeadOnlyFamily(HoldMechanicKind kind)
         => kind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
 
-    /// <summary>判定「中途松手」的容差：松手点距长条末端在此范围内视为按完。</summary>
+    /// <summary>判定「中途松手」的容差：松手点距长条末端在此范围内视为按完（面尾窗口乘数生效）。</summary>
     private double HoldReleaseTolerance(JudgeSet js)
-        => js.Windows.Count > 0 ? Math.Max(20.0, js.Windows[0].Late) : 30.0;
+        => js.Windows.Count > 0
+            ? Math.Max(20.0, js.Windows[0].Late * Math.Max(0.01, _mechanics.TailWindowMultiplier))
+            : 30.0;
 
     /// <summary>某时间点所在红线区间的 BPM（无红线时 120）。</summary>
     private double BpmAt(double timeMs)

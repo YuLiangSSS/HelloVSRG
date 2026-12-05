@@ -148,7 +148,8 @@ public static class ScoreRecalc
         {
             if (windows.Count < 2) return worst;
             int fifty = Math.Max(0, worst - 1);
-            double fiftyWindow = windows[fifty].Late;
+            double tailMult = mech?.TailWindowMultiplier ?? 1.0;
+            double fiftyWindow = windows[fifty].Late * tailMult;
             if (releaseDelta < 0 && releaseAbs > fiftyWindow) return worst;
             return fifty;
         }

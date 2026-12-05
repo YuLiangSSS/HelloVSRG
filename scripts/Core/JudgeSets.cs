@@ -141,6 +141,18 @@ public static class JudgeSets
         return set;
     }
 
+    /// <summary>新建一个 osu!mania ScoreV2 模板判定集。</summary>
+    public static JudgeSet CreateScoreV2(double od)
+    {
+        var set = JudgeDefaults.ScoreV2(od);
+        set.Id = "custom_" + Guid.NewGuid().ToString("N")[..8];
+        set.Name = Loc.T("judge.newSetScoreV2", od.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+        set.IsBuiltin = false;
+        Custom.Add(set);
+        Save();
+        return set;
+    }
+
     public static bool Remove(JudgeSet set)
     {
         if (set.IsBuiltin) return false;

@@ -391,6 +391,72 @@ public static class JudgeDefaults
         return set;
     }
 
+    /// <summary>
+    /// osu!mania ScoreV2 模板：6 档（305 / 300 / 200 / 100 / 50 / Miss），
+    /// 面尾独立分判、尾窗口 ×1.5、普通 note 晚于 100 档直接 Miss。
+    /// </summary>
+    public static JudgeSet ScoreV2(double od)
+    {
+        od = Math.Clamp(Math.Round(od, 2), 0, 10);
+
+        static double Lerp(double a, double b, double t) => a + (b - a) * t;
+        double max = od <= 5
+            ? Lerp(22.4, 19.4, od / 5.0)
+            : Lerp(19.4, 13.9, (od - 5.0) / 5.0);
+        double w300 = 64 - 3 * od;
+        double w200 = 97 - 3 * od;
+        double w100 = 127 - 3 * od;
+        double w50 = 151 - 3 * od;
+        double wMiss = 188 - 3 * od;
+
+        var set = new JudgeSet
+        {
+            Id = $"osu_scorev2_od{od:0.00}".Replace('.', '_'),
+            Name = $"osu!mania ScoreV2 (OD {od:0.00})",
+            SourceOd = od,
+            Priority = NotePriority.Earliest,
+            Range = new JudgeRange
+            {
+                // 普通 note：晚于 100 档仍未按下 -> Miss
+                LateCutoffTier = 3,
+                LateFallbackTier = 5,
+            },
+        };
+
+        void Add(string id, string name, double early, double late, double weight, string color, bool breaks = false)
+        {
+            set.Windows.Add(new JudgeWindow
+            {
+                Id = id,
+                Name = name,
+                Early = early,
+                Late = late,
+                Weight = weight,
+                ColorHex = color,
+                BreaksCombo = breaks,
+            });
+        }
+
+        Add("sv2_max", "MAX", -max, max, 1.0, "#f2ede3");
+        Add("sv2_300", "300", -w300, w300, 300.0 / 305.0, "#9dff9d");
+        Add("sv2_200", "200", -w200, w200, 200.0 / 305.0, "#ffd166");
+        Add("sv2_100", "100", -w100, w100, 100.0 / 305.0, "#ff9f6b");
+        Add("sv2_50", "50", -w50, w50, 50.0 / 305.0, "#c78bff");
+        Add("sv2_miss", "MISS", -wMiss, wMiss, 0, "#ff6b6b", true);
+
+        set.HoldMechanics.Kind = HoldMechanicKind.Separate;
+        set.HoldMechanics.TailWindowMultiplier = 1.5;
+        set.HoldMechanics.TailPriority = HoldTailPriority.NoteFirst;
+        set.HoldMechanics.ReboundMaxTier = 4; // 50 档
+        set.HoldMechanics.ReboundCapsTail = true;
+        set.HoldMechanics.OverholdThresholdTier = 3; // 100 档 × 1.5
+        set.HoldMechanics.OverholdJudge = -1; // Miss
+        set.HoldMechanics.OverholdMissMs = Math.Max(0, w100 * 1.5);
+
+        set.Normalize();
+        return set;
+    }
+
     /// <summary>Etterna/Interlude 风格的 SC 判定（J4 附近），6 档。</summary>
     public static JudgeSet Sc(int judge = 4)
     {

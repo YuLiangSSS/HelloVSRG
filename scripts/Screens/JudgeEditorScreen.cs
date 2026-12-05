@@ -68,6 +68,15 @@ public sealed partial class JudgeEditorScreen : Screen
     /// <summary>新建判定集时选择的类型（0 = 绝对，1 = BPM 关联）。</summary>
     private OptionButton _newType = null!;
 
+    /// <summary>新建判定集时选择的模板（0 = 空白，1 = osu!mania ScoreV2）。</summary>
+    private OptionButton _newTemplate = null!;
+
+    /// <summary>ScoreV2 模板的 OD 选择行。</summary>
+    private Control _newOdRow = null!;
+
+    /// <summary>ScoreV2 模板的 OD 值（0.00 ~ 10.00）。</summary>
+    private double _newOd = 8.0;
+
     /// <summary>当前选中的谱面（用于按歌曲 BPM 预览判定窗口）；可为空。</summary>
     public ChartInfo? Chart;
 
@@ -112,6 +121,61 @@ public sealed partial class JudgeEditorScreen : Screen
 
         left.AddChild(Ui.MakeLabel(Ui.T("judge.sets"), 16, TextDim));
 
+        // 模板：空白（两个判定）或 osu!mania ScoreV2（六个判定 + OD 滑条）。
+        var templateRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+        templateRow.AddThemeConstantOverride("separation", 8);
+        var templateLabel = Ui.MakeLabel(Ui.T("judge.template"), 14, TextDim);
+        templateLabel.CustomMinimumSize = new Vector2(42, 0);
+        templateLabel.VerticalAlignment = VerticalAlignment.Center;
+        templateRow.AddChild(templateLabel);
+        _newTemplate = Ui.MakeOption(14);
+        _newTemplate.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Ui.FillOption(_newTemplate,
+            Ui.T("judge.templateBlank"),
+            Ui.T("judge.templateScoreV2"));
+        _newTemplate.Selected = 0;
+        templateRow.AddChild(_newTemplate);
+        left.AddChild(templateRow);
+
+        // OD 滑条：0.00 ~ 10.00，步进 0.01。
+        _newOdRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34), Visible = false };
+        _newOdRow.AddThemeConstantOverride("separation", 8);
+        var odLabel = Ui.MakeLabel(Ui.T("judge.od"), 14, TextDim);
+        odLabel.CustomMinimumSize = new Vector2(42, 0);
+        odLabel.VerticalAlignment = VerticalAlignment.Center;
+        _newOdRow.AddChild(odLabel);
+        var odSlider = new ValueSlider
+        {
+            MinValue = 0,
+            MaxValue = 10,
+            Step = 0.01,
+            CustomMinimumSize = new Vector2(190, 26),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        odSlider.SetValueSilent(_newOd);
+        _newOdRow.AddChild(odSlider);
+        var odValue = Ui.MakeLabel($"{_newOd:0.00}", 14, Accent);
+        odValue.CustomMinimumSize = new Vector2(52, 0);
+        odValue.VerticalAlignment = VerticalAlignment.Center;
+        _newOdRow.AddChild(odValue);
+        odSlider.ValueChanged += v =>
+        {
+            _newOd = Math.Clamp(v, 0, 10);
+            odValue.Text = $"{_newOd:0.00}";
+        };
+        left.AddChild(_newOdRow);
+
+        _newTemplate.ItemSelected += index =>
+        {
+            bool scoreV2 = index == 1;
+            _newOdRow.Visible = scoreV2;
+            if (_newType != null)
+            {
+                _newType.Selected = scoreV2 ? 0 : _newType.Selected;
+                _newType.Disabled = scoreV2;
+            }
+        };
+
         // 新建：先选类型（绝对 / BPM 关联）再创建，避免两种判定混用。
         // 放在列表上方，下拉框有足够空间向下展开，不会顶出屏幕。
         var newRow = new HBoxContainer();
@@ -126,7 +190,9 @@ public sealed partial class JudgeEditorScreen : Screen
 
         var create = Ui.MakeButton(Ui.T("judge.new"), () =>
         {
-            var set = JudgeSets.CreateEmpty(_newType.Selected == 1);
+            var set = _newTemplate.Selected == 1
+                ? JudgeSets.CreateScoreV2(_newOd)
+                : JudgeSets.CreateEmpty(_newType.Selected == 1);
             ReloadSets(set.Id);
             SetStatus(Ui.T("judge.created", set.Name));
         }, 15);
@@ -1392,9 +1458,10 @@ public sealed partial class JudgeEditorScreen : Screen
             var thresholdOption = Ui.MakeOption(15);
             thresholdOption.Name = "overhold_threshold";
             thresholdOption.CustomMinimumSize = new Vector2(280, 28);
+            double thresholdMultiplier = Math.Max(0.01, mech.TailWindowMultiplier);
             for (int i = 0; i <= worst; i++)
                 thresholdOption.AddItem(Ui.T("hold.overholdThresholdItem", set.NameOf(i),
-                    $"{Math.Max(0, set.Windows[i].Late):0.#}"));
+                    $"{Math.Max(0, set.Windows[i].Late * thresholdMultiplier):0.#}"));
             int manualIndex = worst + 1;
             thresholdOption.AddItem(Ui.T("hold.overholdThresholdManual"));
             bool thresholdIsManual = mech.OverholdThresholdTier < 0 || mech.OverholdThresholdTier > worst;
@@ -1415,7 +1482,7 @@ public sealed partial class JudgeEditorScreen : Screen
                 else
                 {
                     mech.OverholdThresholdTier = Math.Clamp(selected, 0, worst);
-                    mech.OverholdMissMs = Math.Max(0, set.Windows[mech.OverholdThresholdTier].Late);
+                    mech.OverholdMissMs = Math.Max(0, set.Windows[mech.OverholdThresholdTier].Late * thresholdMultiplier);
                     if (manualRow != null) manualRow.Visible = false;
                 }
                 SaveEdits();

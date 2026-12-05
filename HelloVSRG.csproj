@@ -42,7 +42,7 @@
   </PropertyGroup>
   <Target Name="CopyRealmNative" AfterTargets="Build;Publish">
     <ItemGroup>
-      <RealmNativeFiles Include="$(RealmPackageRoot)realm/20.1.0/runtimes/win-x64/native/*.dll" />
+      <RealmNativeFiles Include="$(RealmPackageRoot)/realm/20.1.0/runtimes/win-x64/native/*.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(RealmNativeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(RealmNativeFiles)' != ''" />
   </Target>
@@ -50,14 +50,14 @@
   <!-- Microsoft.Data.Sqlite 的 e_sqlite3 原生库同样要放到程序集/exe 同级，导出后才能加载。 -->
   <Target Name="CopySQLiteNative" AfterTargets="Build;Publish">
     <ItemGroup>
-      <SQLiteNativeFiles Include="$(RealmPackageRoot)sqlitepclraw.lib.e_sqlite3/2.1.6/runtimes/win-x64/native/e_sqlite3.dll" />
+      <SQLiteNativeFiles Include="$(RealmPackageRoot)/sqlitepclraw.lib.e_sqlite3/2.1.6/runtimes/win-x64/native/e_sqlite3.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(SQLiteNativeFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(SQLiteNativeFiles)' != ''" />
   </Target>
 
   <Target Name="CopySQLiteNativePublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
     <ItemGroup>
-      <SQLitePublishFiles Include="$(RealmPackageRoot)sqlitepclraw.lib.e_sqlite3/2.1.6/runtimes/win-x64/native/e_sqlite3.dll" />
+      <SQLitePublishFiles Include="$(RealmPackageRoot)/sqlitepclraw.lib.e_sqlite3/2.1.6/runtimes/win-x64/native/e_sqlite3.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(SQLitePublishFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="'@(SQLitePublishFiles)' != ''" />
   </Target>

@@ -309,11 +309,17 @@ public sealed class HoldMechanics
             LayerCombinedEnabled = true;
     }
 
-    /// <summary>解析当前配置下的按住不松阈值；判定集会按音符 BPM 传入实际窗口。</summary>
+    /// <summary>
+    /// 解析当前配置下的按住不松阈值；选择档位时是面尾阈值，需乘面尾窗口乘数，
+    /// 手动毫秒值保持原样。判定集会按音符 BPM 传入实际窗口。
+    /// </summary>
     public double EffectiveOverholdMs(JudgeSet set)
     {
         if (OverholdThresholdTier >= 0 && set.Windows.Count > OverholdThresholdTier)
-            return Math.Max(0, set.Windows[OverholdThresholdTier].Late);
+        {
+            double mult = Math.Max(0.01, TailWindowMultiplier);
+            return Math.Max(0, set.Windows[OverholdThresholdTier].Late * mult);
+        }
         return Math.Max(0, OverholdMissMs);
     }
 }
