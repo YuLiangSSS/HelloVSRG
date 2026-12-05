@@ -9,6 +9,8 @@ namespace HelloVSRG.UI;
 public sealed class SongListRow
 {
     public bool IsHeader;
+    public string HeaderKey = "";
+    public bool HeaderCollapsed;
     public int VisibleIndex = -1; // 歌曲行的 _visible 下标；标题行为 -1
     public string RawText = "";
     public readonly List<(string Text, Color Color)> Segments = new();
@@ -315,6 +317,12 @@ public sealed partial class SongListView : Control
             var row = GetRow(i);
             if (!row.IsHeader)
                 DrawRect(new Rect2(PadX, top + RowHeight - 1, viewW - PadX * 2, 1), RowLine);
+            else
+            {
+                // 分组标题占满整行，作为比普通歌曲行更明显的分类带。
+                DrawRect(new Rect2(0, top, viewW, RowHeight), new Color(1f, 0.35f, 0.22f, 0.035f));
+                DrawRect(new Rect2(0, top, viewW, 1), new Color(1f, 0.35f, 0.22f, 0.12f));
+            }
 
             float baseline = top + (RowHeight - (ascent + descent)) * 0.5f + ascent;
 
@@ -322,7 +330,8 @@ public sealed partial class SongListView : Control
             {
                 var headerFont = Ui.MonoFont ?? font;
                 DrawString(headerFont, new Vector2(PadX, baseline), row.RawText,
-                    HorizontalAlignment.Left, viewW - PadX * 2, Mathf.Max(10, fs - 4), HeaderCol);
+                    HorizontalAlignment.Left, viewW - PadX * 2, Mathf.Max(10, fs - 2),
+                    row.HeaderCollapsed ? Ui.Accent : HeaderCol);
                 continue;
             }
 

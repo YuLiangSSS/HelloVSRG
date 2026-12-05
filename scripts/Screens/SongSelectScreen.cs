@@ -18,6 +18,12 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前筛选/排序结果里可见的歌（列表按这个显示）。</summary>
     private readonly List<SongSet> _visible = new();
 
+    /// <summary>分组标题折叠状态（按分组 header 名称保存；仅当前选歌界面会话有效）。</summary>
+    private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>最近一次应用的筛选视图，用于折叠/展开分组时重建列表。</summary>
+    private LibraryView? _currentView;
+
     /// <summary>列表行的轻量索引：只在绘制可见行时才生成歌词/星级字符串。</summary>
     private readonly List<SongRowEntry> _rowEntries = new();
     private readonly List<int> _visibleRowIndex = new();
@@ -249,6 +255,7 @@ public sealed partial class SongSelectScreen : Screen
 
         // 导入完成后（设置开启时）立即重扫曲库，新歌不用回主页再进就能看到
         ChartLibrary.Imported += OnLibraryImported;
+        SongLibraryCache.Changed += OnLibraryCacheChanged;
 
         _lastDiffRevision = ChartDifficulty.Revision;
         _lastDataRevision = ChartDifficulty.DataRevision;
@@ -270,6 +277,17 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (!IsInstanceValid(this)) return;
         LoadLibraryAsync();
+    }
+
+    /// <summary>曲库快照元数据更新（例如刚打完一局，最近游玩时间变了）。</summary>
+    private void OnLibraryCacheChanged()
+    {
+        if (!IsInstanceValid(this)) return;
+        _cachedView = null;
+        if (_sort == SongSort.RecentlyPlayed)
+            RequestFilter();
+        else
+            RefreshSongItemTexts();
     }
 
     /// <summary>重建「全部 / 收藏 / 各歌单」下拉。</summary>
@@ -296,6 +314,11 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartListScores();
         RefreshRatingLabel();
         RebuildHistoryRows();
+        if (_sort == SongSort.RecentlyPlayed)
+        {
+            _cachedView = null;
+            RequestFilter();
+        }
     }
 
     /// <summary>把难度列表里的「★ 分数」后缀刷成最新成绩。</summary>
@@ -399,6 +422,7 @@ public sealed partial class SongSelectScreen : Screen
         column.AddChild(header);
 
         actions.AddChild(Ui.MakeGhostButton(Ui.T("menu.library"), () => Game.Instance?.ShowLibrary(), Ui.Fs(12)));
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(12)));
         actions.AddChild(Ui.MakeGhostButton(Ui.T("skin.editSkin"), OnEditSkinPressed, Ui.Fs(12)));
         actions.AddChild(Ui.MakeGhostButton(Ui.T("common.openFolder"), OnOpenFolderPressed, Ui.Fs(12)));
         actions.AddChild(Ui.MakeGhostButton(Ui.T("select.playlists"), OnPlaylistsPressed, Ui.Fs(12)));
@@ -574,7 +598,7 @@ public sealed partial class SongSelectScreen : Screen
         chartHead.AddChild(Ui.MakeSectionTitle(Ui.T("select.difficulties"), 15));
         chartHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var historyBtn = Ui.MakeGhostButton(Ui.T("scores.tab"), ToggleHistoryDrawer, Ui.Fs(11));
+        var historyBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(11));
         historyBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
         historyBtn.TooltipText = Ui.T("scores.openResult");
         chartHead.AddChild(historyBtn);
@@ -640,6 +664,11 @@ public sealed partial class SongSelectScreen : Screen
         var autoplayBtn = Ui.MakeGhostButton(Ui.T("select.autoplay"), OnAutoplayPressed, Ui.Fs(11));
         autoplayBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
         previewRow.AddChild(autoplayBtn);
+
+        var previewHistoryBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(11));
+        previewHistoryBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        previewHistoryBtn.TooltipText = Ui.T("scores.openResult");
+        previewRow.AddChild(previewHistoryBtn);
 
         var analysisBtn = Ui.MakeGhostButton(Ui.T("analysis.open"), OnAnalysisPressed, Ui.Fs(11));
         analysisBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
@@ -1392,10 +1421,13 @@ public sealed partial class SongSelectScreen : Screen
         var entry = _rowEntries[index];
         if (entry.Song == null)
         {
+            bool collapsed = _collapsedGroups.Contains(entry.Header);
             return new SongListRow
             {
                 IsHeader = true,
-                RawText = $"— {entry.Header} ({entry.HeaderCount}) —",
+                HeaderKey = entry.Header,
+                HeaderCollapsed = collapsed,
+                RawText = $"{(collapsed ? "▶" : "▼")} {entry.Header}  ({entry.HeaderCount})",
             };
         }
         return BuildSongRow(entry.Song, entry.VisibleIndex);
@@ -1613,11 +1645,30 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongRowSelected(int rowIndex)
     {
+        if (IsHeaderRow(rowIndex))
+        {
+            ToggleGroup(rowIndex);
+            return;
+        }
         int visibleIndex = ItemToVisibleIndex(rowIndex);
         if (visibleIndex < 0) return;   // 点到分组标题
         if (visibleIndex >= _visible.Count) return;
         if (_songList.SelectedIndex != rowIndex) _songList.SelectRow(rowIndex, false);
         SelectSong(visibleIndex);
+    }
+
+    /// <summary>点击分组标题：切换该组的折叠/展开状态。</summary>
+    private void ToggleGroup(int rowIndex)
+    {
+        if (rowIndex < 0 || rowIndex >= _rowEntries.Count) return;
+        var entry = _rowEntries[rowIndex];
+        if (entry.Song != null || string.IsNullOrEmpty(entry.Header)) return;
+
+        if (!_collapsedGroups.Add(entry.Header))
+            _collapsedGroups.Remove(entry.Header);
+
+        var view = _currentView ?? _cachedView;
+        if (view != null) ApplyView(view);
     }
 
     private void OnSongRowActivated(int rowIndex)
@@ -1976,6 +2027,7 @@ public sealed partial class SongSelectScreen : Screen
         groupOption.ItemSelected += index =>
         {
             _group = (SongGroup)Mathf.Clamp((int)index, 0, 3);
+            _collapsedGroups.Clear();
             RequestFilter();
         };
         row2.AddChild(groupOption);
@@ -2137,6 +2189,7 @@ public sealed partial class SongSelectScreen : Screen
     private void ApplyView(LibraryView view)
     {
         _loadingLabel.Visible = false;
+        _currentView = view;
 
         var previous = _song;
 
@@ -2147,14 +2200,18 @@ public sealed partial class SongSelectScreen : Screen
 
         foreach (var (header, list) in view.Groups)
         {
+            bool collapsed = false;
             if (header.Length > 0)
             {
+                collapsed = _collapsedGroups.Contains(header);
                 _rowEntries.Add(new SongRowEntry
                 {
                     Header = header,
                     HeaderCount = list.Count,
                 });
             }
+            if (collapsed) continue;
+
             foreach (var song in list)
             {
                 _visibleRowIndex.Add(_rowEntries.Count);
@@ -2172,9 +2229,16 @@ public sealed partial class SongSelectScreen : Screen
 
         _countLabel.Text = Ui.T("select.countShort", view.TotalSongs, view.TotalCharts);
 
-        if (_visible.Count == 0)
+        if (_rowEntries.Count == 0)
         {
             ShowEmptyState();
+            return;
+        }
+
+        // 全部分组都折叠时，列表仍保留分组行，右侧暂时保留上次选中的曲目。
+        if (_visible.Count == 0)
+        {
+            _empty.Visible = false;
             return;
         }
 
@@ -3699,6 +3763,7 @@ public sealed partial class SongSelectScreen : Screen
         ScoreStore.Changed -= OnScoresChanged;
         Collections.Changed -= OnCollectionsChanged;
         ChartLibrary.Imported -= OnLibraryImported;
+        SongLibraryCache.Changed -= OnLibraryCacheChanged;
         // 难度预计算是全局后台任务：离开选歌仍继续，进入游玩时由 Game 切到低优先级。
         _filter?.Dispose();
         base._ExitTree();

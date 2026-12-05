@@ -154,6 +154,30 @@ public static class SongLibraryCache
         }
     }
 
+    /// <summary>更新某首歌的最近游玩时间（不重扫曲库；用于“最近游玩”排序立即生效）。</summary>
+    public static void MarkLastPlayed(string folderPath, DateTime timeUtc)
+    {
+        if (string.IsNullOrEmpty(folderPath)) return;
+
+        bool changed = false;
+        lock (Gate)
+        {
+            if (_songs == null) return;
+            foreach (var song in _songs)
+            {
+                if (!string.Equals(song.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                song.LastPlayedUtc = timeUtc;
+                _defaultView = null;
+                _version++;
+                changed = true;
+                break;
+            }
+        }
+
+        if (changed) RaiseChanged();
+    }
+
     /// <summary>后台重新扫描并刷新快照（不阻塞调用方）。</summary>
     public static Task RefreshAsync()
     {

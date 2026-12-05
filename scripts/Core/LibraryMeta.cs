@@ -78,8 +78,11 @@ public static class LibraryMeta
     public static void MarkPlayed(string folderPath)
     {
         if (string.IsNullOrEmpty(folderPath)) return;
-        GetOrCreate(folderPath).LastPlayed = DateTime.UtcNow.ToString("O");
+        DateTime now = DateTime.UtcNow;
+        GetOrCreate(folderPath).LastPlayed = now.ToString("O");
         Save();
+        // 曲库快照里的 SongSet 是同一批对象；同步更新时间，避免“最近游玩”继续按旧缓存排序。
+        SongLibraryCache.MarkLastPlayed(folderPath, now);
     }
 
     /// <summary>取最近游玩时间（未玩过返回 DateTime.MinValue）。</summary>

@@ -603,6 +603,8 @@ public sealed partial class PlayScreen : Screen
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
 
+        // 旧回放 / 手工回放文件输入顺序可能不严格；按时间稳定排序后再重演。
+        replay.Inputs.Sort((a, b) => a.Time.CompareTo(b.Time));
         _replayCursor = 0;
     }
 
@@ -622,6 +624,9 @@ public sealed partial class PlayScreen : Screen
             else
             {
                 _keyHeld[ev.Column] = false;
+                // 回放松手也要走精确事件时间：否则回放会在下一帧用 _songTime
+                // 重算尾判，和录制时的实时判定不一致，不利于复盘。
+                HandleHoldRelease(ev.Column, Key.None, ev.Time);
             }
         }
     }
@@ -1625,6 +1630,10 @@ public sealed partial class PlayScreen : Screen
         }
 
         UpdateTime(delta);
+        // 回放先喂入本帧之前的输入，再跑 UpdateNotes：这样松手/按下都按历史时间轴生效，
+        // 不会被上一帧的 _keyHeld 状态抢先判掉。
+        if (_replay != null)
+            AdvanceReplayInputs();
         UpdateStutter();
         UpdateNotes(delta);
         UpdateSkipHint();
@@ -1632,10 +1641,8 @@ public sealed partial class PlayScreen : Screen
         UpdateHud();
         SampleCurves(delta);
 
-        // 变节拍回放：按历史输入时序喂入（须在 UpdateNotes 之后，保证判定落点一致）
         if (_replay != null)
         {
-            AdvanceReplayInputs();
             _seekBar?.SetRatioSilent(_songTime / TotalSongMs());
         }
 

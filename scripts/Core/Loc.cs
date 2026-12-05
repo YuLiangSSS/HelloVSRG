@@ -705,6 +705,7 @@ public static class Loc
         ["select.collections"] = ("收藏夹", "Collections"),
         ["select.scores"] = ("成绩", "Scores"),
         ["scores.title"] = ("成绩历史", "Score History"),
+        ["scores.titleShort"] = ("历史成绩", "History"),
         ["scores.titleCount"] = ("历史成绩（{0}）", "Score History ({0})"),
         ["scores.tab"] = ("历史\n成绩", "History"),
         ["scores.openResult"] = ("点击查看这条成绩的结算（可看回放）", "Click to view this run's result (and watch its replay)"),
