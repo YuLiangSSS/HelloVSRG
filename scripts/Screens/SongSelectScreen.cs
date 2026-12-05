@@ -200,8 +200,24 @@ public sealed partial class SongSelectScreen : Screen
     private PanelContainer? _historyPanel;
     private VBoxContainer? _historyRows;
     private Label? _historyTitle;
+    private OptionButton? _historySortOption;
+    private OptionButton? _historyOrderOption;
     private float _historyOpenT; // 0 = 收起，1 = 展开
     private bool _historyOpenTarget;
+
+    /// <summary>历史成绩排序方式。</summary>
+    private enum HistorySortMode
+    {
+        PlayTime = 0,
+        Accuracy = 1,
+        MaxCombo = 2,
+        Grade = 3,
+        TopJudge = 4,
+        BottomJudge = 5,
+    }
+
+    private HistorySortMode _historySortMode = HistorySortMode.PlayTime;
+    private bool _historySortAscending = true;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -3126,6 +3142,43 @@ public sealed partial class SongSelectScreen : Screen
         drawerClose.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(30));
         head.AddChild(drawerClose);
 
+        // 排序条：排序字段 + 正序/逆序。
+        var sortRow = new HBoxContainer();
+        sortRow.AddThemeConstantOverride("separation", 6);
+        box.AddChild(sortRow);
+
+        var sortLabel = Ui.MakeMonoLabel(Ui.T("scores.sortBy"), Ui.Fs(10), TextDim);
+        sortLabel.VerticalAlignment = VerticalAlignment.Center;
+        sortRow.AddChild(sortLabel);
+
+        _historySortOption = Ui.MakeOption(12);
+        _historySortOption.CustomMinimumSize = new Vector2(Ui.Px(190), Ui.Px(30));
+        Ui.FillOption(_historySortOption,
+            Ui.T("scores.sortTime"), Ui.T("scores.sortAcc"), Ui.T("scores.sortCombo"),
+            Ui.T("scores.sortGrade"), Ui.T("scores.sortTopJudge"), Ui.T("scores.sortBottomJudge"));
+        _historySortOption.Selected = (int)_historySortMode;
+        _historySortOption.ItemSelected += index =>
+        {
+            _historySortMode = (HistorySortMode)Mathf.Clamp((int)index, 0, 5);
+            _historySortAscending = DefaultHistoryAscending(_historySortMode);
+            if (_historyOrderOption != null)
+                _historyOrderOption.Selected = _historySortAscending ? 0 : 1;
+            RebuildHistoryRows();
+        };
+        sortRow.AddChild(_historySortOption);
+        sortRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _historyOrderOption = Ui.MakeOption(12);
+        _historyOrderOption.CustomMinimumSize = new Vector2(Ui.Px(82), Ui.Px(30));
+        Ui.FillOption(_historyOrderOption, Ui.T("scores.sortAsc"), Ui.T("scores.sortDesc"));
+        _historyOrderOption.Selected = _historySortAscending ? 0 : 1;
+        _historyOrderOption.ItemSelected += index =>
+        {
+            _historySortAscending = index == 0;
+            RebuildHistoryRows();
+        };
+        sortRow.AddChild(_historyOrderOption);
+
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
@@ -3181,6 +3234,50 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>重建消息记录卡片（最新在上）。</summary>
+    /// <summary>历史成绩排序字段切换时的默认方向。</summary>
+    private static bool DefaultHistoryAscending(HistorySortMode mode)
+        => mode is HistorySortMode.PlayTime or HistorySortMode.Grade or HistorySortMode.BottomJudge;
+
+    /// <summary>历史成绩按当前字段排序；同分时第二级按 Accuracy，方向跟随正序/逆序。</summary>
+    private int CompareHistoryRecords(ScoreRecord a, ScoreRecord b, JudgeSet gradeSet)
+    {
+        int cmp = _historySortMode switch
+        {
+            HistorySortMode.PlayTime => a.AtUtc.CompareTo(b.AtUtc),
+            HistorySortMode.Accuracy => a.Accuracy.CompareTo(b.Accuracy),
+            HistorySortMode.MaxCombo => a.MaxCombo.CompareTo(b.MaxCombo),
+            HistorySortMode.Grade => HistoryGradeRank(a, gradeSet).CompareTo(HistoryGradeRank(b, gradeSet)),
+            HistorySortMode.TopJudge => HistoryJudgeCount(a, 0).CompareTo(HistoryJudgeCount(b, 0)),
+            HistorySortMode.BottomJudge => HistoryJudgeCount(a, a.JudgeCounts.Length - 1)
+                .CompareTo(HistoryJudgeCount(b, b.JudgeCounts.Length - 1)),
+            _ => 0,
+        };
+
+        if (!_historySortAscending) cmp = -cmp;
+        if (cmp != 0) return cmp;
+
+        // 第二级固定按 Accuracy；正序/逆序跟随主排序。
+        int acc = a.Accuracy.CompareTo(b.Accuracy);
+        if (!_historySortAscending) acc = -acc;
+        if (acc != 0) return acc;
+        int timeCmp = a.AtUtc.CompareTo(b.AtUtc);
+        return _historySortAscending ? timeCmp : -timeCmp;
+    }
+
+    private static int HistoryJudgeCount(ScoreRecord rec, int index)
+        => rec.JudgeCounts is { Length: > 0 } counts && index >= 0 && index < counts.Length
+            ? counts[index] : 0;
+
+    private static int HistoryGradeRank(ScoreRecord rec, JudgeSet set)
+    {
+        if (set.Grades.Rules.Count == 0) return int.MaxValue;
+        bool fullCombo = rec.NoteCount > 0 && rec.MaxCombo >= rec.NoteCount;
+        var rule = set.Grades.Resolve(rec.Accuracy * 100.0, fullCombo);
+        int index = set.Grades.Rules.FindIndex(r =>
+            ReferenceEquals(r, rule) || string.Equals(r.Name, rule.Name, StringComparison.Ordinal));
+        return index < 0 ? int.MaxValue : index;
+    }
+
     /// <summary>重建右侧历史成绩列表（当前难度的历史）。</summary>
     private void RebuildHistoryRows()
     {
@@ -3207,11 +3304,16 @@ public sealed partial class SongSelectScreen : Screen
         ChartInfo? chartRef = _song != null && _song.Charts.Count > 0
             ? _song.Charts[Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1)]
             : null;
+        var gradeSet = JudgeSets.Resolve(CurrentChartOd());
+
+        var entries = new List<(ScoreRecord Raw, ScoreRecord Display)>(history.Count);
+        foreach (var rawRec in history)
+            entries.Add((rawRec, ScoreRecalc.ConvertToGlobal(rawRec)));
+        entries.Sort((a, b) => CompareHistoryRecords(a.Display, b.Display, gradeSet));
 
         int rank = 0;
-        foreach (var rawRec in history)
+        foreach (var (rawRec, rec) in entries)
         {
-            var rec = ScoreRecalc.ConvertToGlobal(rawRec); // 按全局判定换算显示
             rank++;
             var rawRef = rawRec;
             var chart = chartRef;
@@ -3251,6 +3353,12 @@ public sealed partial class SongSelectScreen : Screen
             var bottom = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             bottom.AddThemeConstantOverride("separation", 10);
             vb.AddChild(bottom);
+
+            var gradeRule = gradeSet.Grades.Resolve(rec.Accuracy * 100.0,
+                rec.NoteCount > 0 && rec.MaxCombo >= rec.NoteCount);
+            var grade = Ui.MakeLabel(gradeRule.Name, 12, gradeRule.Color);
+            grade.MouseFilter = MouseFilterEnum.Ignore;
+            bottom.AddChild(grade);
 
             var acc = Ui.MakeLabel($"{rec.Accuracy * 100:0.00}%", 12, Ui.Text);
             acc.MouseFilter = MouseFilterEnum.Ignore;
