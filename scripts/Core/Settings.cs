@@ -113,11 +113,15 @@ public static class Settings
     private static SongRowHeight _listRowHeight = SongRowHeight.Medium;
     private static bool _keepSelectionOnFilter = true;
 
+    /// <summary>是否把选歌界面的搜索/筛选/分组条件写入本地，退出游戏后再回来仍保留。</summary>
+    private static bool _rememberSongSelectFilters;
+
     public static bool ListShowArtist => _listShowArtist;
     public static bool ListShowDuration => _listShowDuration;
     public static bool ListShowKeys => _listShowKeys;
     public static SongRowHeight ListRowHeight => _listRowHeight;
     public static bool KeepSelectionOnFilter => _keepSelectionOnFilter;
+    public static bool RememberSongSelectFilters => _rememberSongSelectFilters;
 
     /// <summary>界面缩放比例（0.75 ~ 1.5）。1.0 = 标准。</summary>
     private static float _uiScale = 1.0f;
@@ -883,6 +887,7 @@ public static class Settings
         int rowH = (int)config.GetValue(Section, "list_row_height", (int)SongRowHeight.Medium);
         _listRowHeight = rowH is >= 0 and <= 2 ? (SongRowHeight)rowH : SongRowHeight.Medium;
         _keepSelectionOnFilter = (bool)config.GetValue(Section, "keep_selection_on_filter", true);
+        _rememberSongSelectFilters = (bool)config.GetValue(Section, "remember_song_select_filters", false);
 
         _uiScale = Math.Clamp((float)(double)config.GetValue(Section, "ui_scale", 1.0), 0.75f, 1.5f);
         _sliderGuard = (bool)config.GetValue(Section, "slider_guard", true);
@@ -1029,6 +1034,7 @@ public static class Settings
         _listShowKeys = true;
         _listRowHeight = SongRowHeight.Medium;
         _keepSelectionOnFilter = true;
+        _rememberSongSelectFilters = false;
         _uiScale = 1.0f;
         _sliderGuard = true;
         _uiFont = UiFontKind.Default;
@@ -1111,6 +1117,7 @@ public static class Settings
         config.SetValue(Section, "list_show_keys", _listShowKeys);
         config.SetValue(Section, "list_row_height", (int)_listRowHeight);
         config.SetValue(Section, "keep_selection_on_filter", _keepSelectionOnFilter);
+        config.SetValue(Section, "remember_song_select_filters", _rememberSongSelectFilters);
         config.SetValue(Section, "ui_scale", (double)_uiScale);
         config.SetValue(Section, "slider_guard", _sliderGuard);
         config.SetValue(Section, "ui_font", (int)_uiFont);
@@ -1350,6 +1357,15 @@ public static class Settings
     public static void SetListShowKeys(bool on) { _listShowKeys = on; MarkModified(); Save(); }
     public static void SetListRowHeight(SongRowHeight h) { _listRowHeight = h; MarkModified(); Save(); }
     public static void SetKeepSelectionOnFilter(bool on) { _keepSelectionOnFilter = on; MarkModified(); Save(); }
+
+    public static void SetRememberSongSelectFilters(bool on)
+    {
+        if (_rememberSongSelectFilters == on) return;
+        _rememberSongSelectFilters = on;
+        if (!on) SongSelectStateStore.Delete();
+        MarkModified();
+        Save();
+    }
 
     // ---------- 跳段 ----------
 

@@ -395,6 +395,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.kpsDisplay"] = new[] { "kps", "keys per second", "按键速度" },
         ["settings.kpsHoverWindow"] = new[] { "kps", "hover", "tooltip", "curve", "graph", "密度", "悬浮", "曲线" },
         ["settings.searchDelayEnabled"] = new[] { "search", "delay", "搜索", "延迟" },
+        ["settings.rememberSongSelectFilters"] = new[] { "search", "filter", "remember", "persist", "搜索", "筛选", "记住", "持久化" },
         ["settings.listRowHeight"] = new[] { "row", "height", "list", "行高", "列表" },
         ["settings.modPanelShowAll"] = new[] { "mod", "panel", "mod面板" },
         ["settings.oszTarget"] = new[] { "import", "osz", "target", "导入", "曲库" },
@@ -1167,6 +1168,19 @@ public sealed partial class SettingsScreen : Screen
         var keepSelectionNote = Ui.MakeLabel(Ui.T("settings.keepSelectionOnFilterNote"), 13, TextDim);
         keepSelectionNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(keepSelectionNote);
+
+        var rememberFiltersToggle = new CheckBox
+        {
+            Text = Ui.T("settings.rememberSongSelectFilters"),
+            ButtonPressed = Settings.RememberSongSelectFilters,
+            TooltipText = Ui.T("settings.rememberSongSelectFiltersNote"),
+        };
+        rememberFiltersToggle.Toggled += Settings.SetRememberSongSelectFilters;
+        box.AddChild(rememberFiltersToggle);
+
+        var rememberFiltersNote = Ui.MakeLabel(Ui.T("settings.rememberSongSelectFiltersNote"), 13, TextDim);
+        rememberFiltersNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(rememberFiltersNote);
 
         // 显示艺术家
         var artistToggle = new CheckBox

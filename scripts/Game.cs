@@ -188,6 +188,7 @@ public sealed partial class Game : Control
         Music?.Stop();
 
         // 退出时兜底存一次设置，避免最后几步改动没落盘
+        SongSelectScreen.PersistSessionStateOnExit();
         Settings.FlushOnExit();
         KeyBindings.Save();
         ScoreStore.Save();
@@ -240,9 +241,11 @@ public sealed partial class Game : Control
             Music?.Stop();
             if (Music != null) Music.PreviewMode = false;
         }
-        else if (_current is SongSelectScreen && next is not SongSelectScreen)
+        else if (_current is SongSelectScreen && next is not SongSelectScreen
+                 && next is not ChartPreviewScreen)
         {
-            // 离开选歌但音乐还在放：切到「全局播放」语境，之后播完按全局切歌方式（从头）切歌
+            // 离开选歌但音乐还在放：切到「全局播放」语境，之后播完按全局切歌方式（从头）切歌。
+            // 谱面预览只是选歌的临时查看页，应继承选歌界面的预览循环语境，不能在这里改掉。
             if (Music != null) Music.PreviewMode = false;
         }
 

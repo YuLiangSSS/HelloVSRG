@@ -986,6 +986,8 @@ public static class Loc
         ["settings.listSection"] = ("选歌列表", "Song List"),
         ["settings.keepSelectionOnFilter"] = ("筛选/搜索后保留当前选曲", "Keep current song after filtering/searching"),
         ["settings.keepSelectionOnFilterNote"] = ("开启后，搜索、筛选或分组导致当前歌曲不在列表里时，不强制切换到其它歌曲；右侧信息保持当前选曲。", "When on, if searching/filtering/grouping hides the current song, keep it selected instead of forcing another song."),
+        ["settings.rememberSongSelectFilters"] = ("记住选歌搜索/筛选条件", "Remember Song Select filters"),
+        ["settings.rememberSongSelectFiltersNote"] = ("开启后，搜索文本、键数、排序、分组和收藏夹筛选会写入本地，退出游戏后再次打开仍保留。关闭时这些条件只在本次运行内保留。", "When on, search text, key mode, sorting, grouping and collection filters are saved locally and restored after restarting the game. When off, they are kept only for this run."),
         ["settings.interface"] = ("界面", "Interface"),
         ["settings.listApplyNote"] = ("改动会在下次进入选歌界面时生效。", "Changes apply the next time you open Song Select."),
         ["settings.listShowArtist"] = ("显示艺术家", "Show artist"),

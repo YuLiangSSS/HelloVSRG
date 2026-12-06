@@ -18,8 +18,8 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>当前筛选/排序结果里可见的歌（列表按这个显示）。</summary>
     private readonly List<SongSet> _visible = new();
 
-    /// <summary>分组标题折叠状态（按分组 header 名称保存；仅当前选歌界面会话有效）。</summary>
-    private readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>分组标题折叠状态（按分组 header 名称保存；跨界面切换保留）。</summary>
+    private static readonly HashSet<string> _collapsedGroups = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>切换分组方式后，下一次视图应用时自动收起其它分组。</summary>
     private bool _autoCollapseGroupPending;
@@ -44,9 +44,8 @@ public sealed partial class SongSelectScreen : Screen
     private bool _libraryLoading;
     private int _lazerVersionSeen;
 
-    /// <summary>搜索/筛选参数。</summary>
     /// <summary>搜索/筛选参数。用 static 记住上次选择，跨界面返回时不丢。</summary>
-    private string _query = "";
+    private static string _query = "";
     private static int _keyFilter;
     private static SongSort _sort = SongSort.Title;
     private static SongGroup _group;
@@ -109,8 +108,8 @@ public sealed partial class SongSelectScreen : Screen
     private TransportButton _ppPlay = null!;
     private CheckBox _listenToggle = null!;
 
-    /// <summary>临时把选歌界面当听歌界面（播完按全局切歌方式、从头播放）。每次进界面默认关闭。</summary>
-    private bool _listenAsPlayer;
+    /// <summary>临时把选歌界面当听歌界面（播完按全局切歌方式、从头播放）。</summary>
+    private static bool _listenAsPlayer;
 
     private SongSet? _song;
 
@@ -216,8 +215,8 @@ public sealed partial class SongSelectScreen : Screen
         BottomJudge = 5,
     }
 
-    private HistorySortMode _historySortMode = HistorySortMode.PlayTime;
-    private bool _historySortAscending = true;
+    private static HistorySortMode _historySortMode = HistorySortMode.PlayTime;
+    private static bool _historySortAscending = true;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -239,12 +238,70 @@ public sealed partial class SongSelectScreen : Screen
     /// 手动选中没音频的歌时音乐还停在上一首，只有播放的歌真的切了才跟随。</summary>
     private string _followedSongFolder = "";
 
+    /// <summary>本次运行是否已经从本地读取过选歌条件（只读一次，之后以 static 字段为准）。</summary>
+    private static bool _stateLoadedFromDisk;
+
     private static readonly Vector2 JacketSize = new(150, 150);
+
+    /// <summary>从本地恢复上次退出游戏时的选歌条件（只在本次运行第一次打开选歌界面时读一次）。</summary>
+    private static void EnsureSessionStateLoaded()
+    {
+        if (_stateLoadedFromDisk) return;
+        _stateLoadedFromDisk = true;
+        if (!Settings.RememberSongSelectFilters) return;
+
+        var state = SongSelectStateStore.Load();
+        if (state == null) return;
+
+        _query = state.Query ?? "";
+        _keyFilter = Math.Max(0, state.KeyFilter);
+        _sort = (SongSort)Math.Clamp(state.Sort, 0, (int)SongSort.Rating);
+        _group = (SongGroup)Math.Clamp(state.Group, 0, (int)SongGroup.KeyMode);
+        _chartSort = (ChartSortMode)Math.Clamp(state.ChartSort, 0, (int)ChartSortMode.Stars);
+        _collectionMode = Math.Max(0, state.CollectionMode);
+        _favoritesOnly = state.FavoritesOnly;
+        _listenAsPlayer = state.ListenAsPlayer;
+        _historySortMode = (HistorySortMode)Math.Clamp(state.HistorySort, 0, 5);
+        _historySortAscending = state.HistorySortAscending;
+
+        _collapsedGroups.Clear();
+        if (state.CollapsedGroups != null)
+        {
+            foreach (string header in state.CollapsedGroups)
+                if (!string.IsNullOrEmpty(header)) _collapsedGroups.Add(header);
+        }
+    }
+
+    private static SongSelectStateData CaptureSessionState() => new()
+    {
+        Query = _query,
+        KeyFilter = _keyFilter,
+        Sort = (int)_sort,
+        Group = (int)_group,
+        ChartSort = (int)_chartSort,
+        CollectionMode = _collectionMode,
+        FavoritesOnly = _favoritesOnly,
+        ListenAsPlayer = _listenAsPlayer,
+        HistorySort = (int)_historySortMode,
+        HistorySortAscending = _historySortAscending,
+        CollapsedGroups = new List<string>(_collapsedGroups),
+    };
+
+    private static void SaveSessionStateIfEnabled()
+    {
+        if (!Settings.RememberSongSelectFilters) return;
+        SongSelectStateStore.Save(CaptureSessionState());
+    }
+
+    /// <summary>退出游戏时由 Game 调用，补一次同步保存，避免最后几次修改没落盘。</summary>
+    public static void PersistSessionStateOnExit() => SaveSessionStateIfEnabled();
 
     protected override void Build()
     {
-        // 重新进入选歌界面时，如果记忆的排序是分组模式，首次应用视图也自动收起其它组。
-        _autoCollapseGroupPending = _group != SongGroup.None;
+        EnsureSessionStateLoaded();
+
+        // 分组自动收起只在用户本次主动切换分组时触发；重新进入界面保留之前的展开状态。
+        _autoCollapseGroupPending = false;
         _mods = Settings.CurrentMods();
         BuildLayout();
         _empty.Visible = false;
@@ -323,8 +380,12 @@ public sealed partial class SongSelectScreen : Screen
         foreach (var name in Collections.PlaylistNames) _collectionFilter.AddItem($"♪ {name}");
         _collectionFilter.AddItem(Ui.T("collections.manage"));
 
-        // 选中项不能落到最后的「管理收藏夹…」
-        if (_collectionMode >= _collectionFilter.ItemCount - 1) _collectionMode = 0;
+        // 选中项不能落到最后的「管理收藏夹…」；歌单被删后同时清掉收藏过滤标记。
+        if (_collectionMode >= _collectionFilter.ItemCount - 1)
+        {
+            _collectionMode = 0;
+            _favoritesOnly = false;
+        }
         _collectionFilter.Selected = _collectionMode;
     }
 
@@ -1067,6 +1128,11 @@ public sealed partial class SongSelectScreen : Screen
         int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
         var chart = _song.Charts[index];
         var mods = _mods.Clone();
+
+        // 预览页继承选歌界面的试听语境：默认循环当前预览，勾了「当听歌界面」才按全局切歌。
+        if (Game.Instance?.Music is { } music)
+            music.PreviewMode = !_listenAsPlayer;
+
         Game.Instance?.ShowChartPreview(chart,
             (start, end, loop) => StartPractice(chart, mods, start, end, loop),
             openPracticeMode: openPracticeMode);
@@ -3942,6 +4008,7 @@ public sealed partial class SongSelectScreen : Screen
 
     public override void _ExitTree()
     {
+        SaveSessionStateIfEnabled();
         ScoreStore.Changed -= OnScoresChanged;
         Collections.Changed -= OnCollectionsChanged;
         ChartLibrary.Imported -= OnLibraryImported;
