@@ -8,35 +8,25 @@ using HelloVSRG.Core;
 namespace HelloVSRG.Play;
 
 /// <summary>
-/// 自动回放：按谱面音符时间自动"按键"，并驱动一个可跳转的歌曲时间。
-///
-/// 用途：
-/// 1. HUD 编辑器的实时背景（编辑时能看到真实游玩画面在动）
-/// 2. 选歌界面点「自动回放」直接观看谱面
-///
-/// 时间由本类主动推进（可 seek），音频跟随时间播放，
-/// 判定完全按当前判定集计算，因此 HUD 上的判定/连击/准确率都是真实的。
+/// 自动回放：按谱面音符时间自动“按键”，并驱动一个可跳转的歌曲时间。
+/// HUD 编辑器预览和选歌界面的自动回放共用此逻辑。
 /// </summary>
 public sealed class Autoplay
 {
-    private readonly ChartInfo _chart;
-    private readonly JudgeSet _judgeSet;
-
-    /// <summary>各列的按住状态（供渲染层读）。</summary>
-    private readonly bool[] _held;
-
-    /// <summary>每个音符的回放状态。</summary>
     private sealed class NoteState
     {
         public ChartNote Data;
         public bool HeadJudged;
         public bool TailJudged;
-        public bool Holding;
-        public bool Done;
     }
 
+    private readonly JudgeSet _judgeSet;
+    private readonly record struct TimelineEvent(double Time, int NoteIndex, bool IsTail);
+
     private readonly List<NoteState> _states = new();
-    private int _cursor;
+    private readonly List<TimelineEvent> _timeline = new();
+    private readonly int[] _heldCounts;
+    private int _eventCursor;
 
     /// <summary>回放歌曲时间（毫秒）。</summary>
     public double Time { get; private set; }
@@ -44,13 +34,13 @@ public sealed class Autoplay
     /// <summary>是否正在播放。</summary>
     public bool Playing;
 
-    /// <summary>回放速率（1.0 = 原速）。</summary>
+    /// <summary>回放速率，1.0 为原速。</summary>
     public double Rate = 1.0;
 
-    /// <summary>各档命中计数（HUD 用）。</summary>
+    /// <summary>各档命中计数，供 HUD 使用。</summary>
     public int[] JudgeCounts { get; }
 
-    /// <summary>最近命中的误差（HUD 散点条用）。</summary>
+    /// <summary>最近命中的误差，供 HUD 散点条使用。</summary>
     public readonly List<(double Offset, int Judge)> Errors = new();
 
     /// <summary>最近一次判定档位。</summary>
@@ -69,31 +59,44 @@ public sealed class Autoplay
 
     /// <summary>各列按住状态（只读）。</summary>
     public bool IsHeld(int column)
-        => column >= 0 && column < _held.Length && _held[column];
+        => column >= 0 && column < _heldCounts.Length && _heldCounts[column] > 0;
 
     public Autoplay(ChartInfo chart, JudgeSet judgeSet, int keyCount, ChartNote[]? notes = null)
     {
-        _chart = chart;
         _judgeSet = judgeSet;
-        _held = new bool[keyCount];
+        _heldCounts = new int[Math.Max(1, keyCount)];
         JudgeCounts = new int[judgeSet.Windows.Count];
 
-        foreach (var n in notes ?? chart.Notes)
+        foreach (var note in notes ?? chart.Notes)
+            _states.Add(new NoteState { Data = note });
+
+        // Mod 应用可能重排输出。游标事件按时间排序后，可正确推进任意重叠的音符。
+        for (int i = 0; i < _states.Count; i++)
         {
-            _states.Add(new NoteState { Data = n });
+            var note = _states[i].Data;
+            _timeline.Add(new TimelineEvent(note.Time, i, IsTail: false));
+            if (note.IsHold)
+                _timeline.Add(new TimelineEvent(Math.Max(note.Time, note.EndTime), i, IsTail: true));
         }
+
+        bool tailFirst = judgeSet.HoldMechanics?.TailPriority == HoldTailPriority.TailFirst;
+        _timeline.Sort((a, b) =>
+        {
+            int byTime = a.Time.CompareTo(b.Time);
+            if (byTime != 0) return byTime;
+            if (a.IsTail == b.IsTail) return a.NoteIndex.CompareTo(b.NoteIndex);
+            return a.IsTail == tailFirst ? -1 : 1;
+        });
     }
 
     /// <summary>
-    /// 跳转到指定时间（毫秒）。从零开始按顺序重放 [0, Time] 区间的判定，
-    /// 保证跳转后的连击/准确率/各档计数与「从头一路播过来」完全一致，
-    /// 回滚时长条也不会被误判为断开——处于中间的长条会被重建为「正在按住」。
+    /// 跳转到指定时间（毫秒）。从头重建 [0, Time] 区间的判定状态，
+    /// 使跳转后的统计与从头播放到目标位置一致，并保留目标位置上正在按住的长条。
     /// </summary>
     public void Seek(double timeMs)
     {
         Time = Math.Max(0, timeMs);
 
-        // 1. 清空所有累计统计，准备从头重放
         Array.Clear(JudgeCounts, 0, JudgeCounts.Length);
         Errors.Clear();
         LastJudge = -1;
@@ -102,109 +105,102 @@ public sealed class Autoplay
         Accuracy = 1.0;
         _accSum = 0;
         _accCount = 0;
-        // 2. 重置每颗音符的状态，再从头重放一遍到 Time 为止。
-        //    这里把所有音符都遍历一遍（不靠 _cursor 提前跳出），
-        //    避免被「正在按住的长条」卡住而漏算其后的重叠音符。
-        _held.AsSpan().Fill(false);
-        foreach (var s in _states)
+        Array.Clear(_heldCounts, 0, _heldCounts.Length);
+
+        foreach (var state in _states)
         {
-            s.HeadJudged = false;
-            s.TailJudged = false;
-            s.Holding = false;
-            s.Done = false;
+            state.HeadJudged = false;
+            state.TailJudged = false;
         }
 
-        int firstUnfinished = _states.Count;
-        for (int i = 0; i < _states.Count; i++)
-        {
-            var s = _states[i];
-            if (s.Data.Time > Time) { if (firstUnfinished == _states.Count) firstUnfinished = i; break; }
-
-            // 头已到：判定
-            s.HeadJudged = true;
-            RegisterJudge(0, 0);
-
-            if (!s.Data.IsHold)
-            {
-                s.Done = true;
-                continue;
-            }
-
-            if (s.Data.EndTime <= Time)
-            {
-                // 长条尾也越过：结算尾巴
-                s.TailJudged = true;
-                RegisterJudge(0, 0);
-                s.Done = true;
-                continue;
-            }
-
-            // 长条正被按住：保持 holding（回滚不断条），并把光标停在这颗上，
-            // 让 Advance 之后继续推进它的尾巴。
-            s.Holding = true;
-            _held[s.Data.Column] = true;
-            if (i < firstUnfinished) firstUnfinished = i;
-        }
-
-        _cursor = firstUnfinished;
+        _eventCursor = 0;
+        ProcessEventsThrough(Time);
     }
 
-    /// <summary>推进回放。delta 为真实秒数。</summary>
+    /// <summary>推进回放，delta 为真实秒数。</summary>
     public void Advance(double delta)
     {
         if (!Playing) return;
 
-        double advanceMs = delta * 1000.0 * Rate;
-        double target = Time + advanceMs;
-
-        // 逐音符检查这段时间内该发生什么
-        while (_cursor < _states.Count)
-        {
-            var s = _states[_cursor];
-
-            // 已结算完的音符（跳转重放时可能提前结算过重叠音符）直接跳过
-            if (s.Done) { _cursor++; continue; }
-
-            // 头：时间到了就"按下"
-            if (!s.HeadJudged && s.Data.Time <= target)
-            {
-                s.HeadJudged = true;
-                s.Holding = s.Data.IsHold;
-                _held[s.Data.Column] = s.Data.IsHold;
-
-                // 回放采用"完美判定"（这是自动回放的常见做法）
-                int judge = 0;
-                RegisterJudge(judge, 0);
-
-                if (!s.Data.IsHold)
-                {
-                    s.Done = true;
-                    _held[s.Data.Column] = false;
-                    _cursor++;
-                    continue;
-                }
-            }
-
-            // 尾：松开
-            if (s.Data.IsHold && s.HeadJudged && !s.TailJudged && s.Data.EndTime <= target)
-            {
-                s.TailJudged = true;
-                s.Holding = false;
-                _held[s.Data.Column] = false;
-                RegisterJudge(0, 0);
-                s.Done = true;
-                _cursor++;
-                continue;
-            }
-
-            // 这个音符还没到时间
-            break;
-        }
-
+        double target = Time + delta * 1000.0 * Rate;
+        ProcessEventsThrough(target);
         Time = target;
     }
 
-    private void RegisterJudge(int judge, double offset)
+    private void ProcessEventsThrough(double target)
+    {
+        while (_eventCursor < _timeline.Count && _timeline[_eventCursor].Time <= target)
+        {
+            var ev = _timeline[_eventCursor++];
+            var state = _states[ev.NoteIndex];
+
+            if (ev.IsTail)
+            {
+                // 零长度或异常长条在同一时刻结束时，确保先模拟按下再模拟松开。
+                if (!state.HeadJudged) ProcessHead(state);
+                ProcessTail(state);
+            }
+            else
+            {
+                ProcessHead(state);
+            }
+        }
+    }
+
+    private void ProcessHead(NoteState state)
+    {
+        if (state.HeadJudged) return;
+        state.HeadJudged = true;
+
+        if (!state.Data.IsHold)
+        {
+            RegisterJudge(0, 0, new NoteVerdict { Judge = 0, Hit = true });
+            return;
+        }
+
+        if (state.Data.Column >= 0 && state.Data.Column < _heldCounts.Length)
+            _heldCounts[state.Data.Column]++;
+
+        var kind = HoldKind;
+        if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+            RegisterJudge(0, 0, CreateHoldVerdict(separateHead: true));
+    }
+
+    private void ProcessTail(NoteState state)
+    {
+        if (state.TailJudged || !state.Data.IsHold) return;
+
+        state.TailJudged = true;
+        if (state.Data.Column >= 0 && state.Data.Column < _heldCounts.Length)
+            _heldCounts[state.Data.Column] = Math.Max(0, _heldCounts[state.Data.Column] - 1);
+
+        var kind = HoldKind;
+        if (kind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody)
+            RegisterJudge(0, 0, CreateHoldVerdict(separateTail: true));
+        else if (kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+            or HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly)
+            RegisterJudge(0, 0, CreateHoldVerdict());
+    }
+
+    private HoldMechanicKind HoldKind
+        => _judgeSet.HoldMechanics?.Kind ?? HoldMechanicKind.DoubleCombined;
+
+    private NoteVerdict CreateHoldVerdict(bool separateHead = false, bool separateTail = false)
+    {
+        bool separate = HoldKind is HoldMechanicKind.Separate or HoldMechanicKind.BreakBody;
+        bool headOnly = HoldKind is HoldMechanicKind.NoTailCombo or HoldMechanicKind.BodyNoCombo or HoldMechanicKind.HeadOnly;
+        return new NoteVerdict
+        {
+            Hold = true,
+            Hit = true,
+            SeparateHead = separate && separateHead,
+            SeparateTail = separate && separateTail,
+            CombinedMean = !separate && !headOnly,
+            Judge = 0,
+        };
+    }
+
+    private void RegisterJudge(int judge, double offset, NoteVerdict verdict)
     {
         if (judge < 0 || judge >= JudgeCounts.Length) return;
 
@@ -213,13 +209,14 @@ public sealed class Autoplay
         Errors.Add((offset, judge));
         if (Errors.Count > 256) Errors.RemoveAt(0);
 
-        var w = _judgeSet.Windows[judge];
-        _accSum += w.Weight;
+        var window = _judgeSet.Windows[judge];
+        _accSum += window.Weight;
         _accCount++;
-        Accuracy = _accCount == 0 ? 1.0 : _accSum / _accCount;
+        Accuracy = _accSum / _accCount;
 
-        if (_judgeSet.BreaksCombo(judge)) Combo = 0;
-        else Combo++;
+        int comboDelta = ScoreRecalc.ComboDelta(_judgeSet, verdict, judge);
+        if (comboDelta < 0) Combo = 0;
+        else if (comboDelta > 0) Combo++;
         _maxCombo = Math.Max(_maxCombo, Combo);
     }
 }
