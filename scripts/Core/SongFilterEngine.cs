@@ -228,11 +228,11 @@ public sealed class SongFilterEngine : IDisposable
 
     private static Comparison<SongSet> Comparator(SongSort sort) => sort switch
     {
-        SongSort.Title => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+        SongSort.Title => (a, b) => string.Compare(a.GroupTitle, b.GroupTitle, StringComparison.OrdinalIgnoreCase),
         SongSort.Artist => (a, b) =>
         {
-            int r = string.Compare(a.Artist, b.Artist, StringComparison.OrdinalIgnoreCase);
-            return r != 0 ? r : string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
+            int r = string.Compare(a.GroupArtist, b.GroupArtist, StringComparison.OrdinalIgnoreCase);
+            return r != 0 ? r : string.Compare(a.GroupTitle, b.GroupTitle, StringComparison.OrdinalIgnoreCase);
         },
         SongSort.RecentlyPlayed => (a, b) => b.LastPlayedUtc.CompareTo(a.LastPlayedUtc),
         SongSort.RecentlyAdded => (a, b) => b.AddedUtc.CompareTo(a.AddedUtc),
@@ -241,7 +241,7 @@ public sealed class SongFilterEngine : IDisposable
             int ka = a.Charts.Count > 0 ? a.Charts[0].KeyCount : 0;
             int kb = b.Charts.Count > 0 ? b.Charts[0].KeyCount : 0;
             int r = ka.CompareTo(kb);
-            return r != 0 ? r : string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase);
+            return r != 0 ? r : string.Compare(a.GroupTitle, b.GroupTitle, StringComparison.OrdinalIgnoreCase);
         },
         SongSort.Duration => (a, b) =>
         {
@@ -251,7 +251,7 @@ public sealed class SongFilterEngine : IDisposable
         },
         SongSort.Rating => (a, b) => SongMaxLevel(b).CompareTo(SongMaxLevel(a)),
         SongSort.Level => (a, b) => SongMaxLevel(a).CompareTo(SongMaxLevel(b)),
-        _ => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+        _ => (a, b) => string.Compare(a.GroupTitle, b.GroupTitle, StringComparison.OrdinalIgnoreCase),
     };
 
     /// <summary>一首歌里最难难度的 osu 星级（无缓存返回 0）。</summary>
@@ -301,8 +301,8 @@ public sealed class SongFilterEngine : IDisposable
 
     private static bool Matches(SongSet song, string query)
     {
-        if (song.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-        if (song.Artist.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (song.GroupTitle.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+        if (song.GroupArtist.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
         if (song.FolderName.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
 
         foreach (var c in song.Charts)

@@ -135,12 +135,36 @@ public sealed class SongSet
 
     public string DisplayName => string.IsNullOrEmpty(Artist) ? Title : $"{Artist} - {Title}";
 
+    /// <summary>
+    /// 曲名/艺术家优先取谱面文件里的原始元数据；某些合辑或旧文件夹会把
+    /// SongSet.Title 改成文件夹名，不能拿它做首字母分组。
+    /// </summary>
+    public string GroupTitle
+    {
+        get
+        {
+            foreach (var chart in Charts)
+                if (!string.IsNullOrWhiteSpace(chart.Title)) return chart.Title.Trim();
+            return Title;
+        }
+    }
+
+    public string GroupArtist
+    {
+        get
+        {
+            foreach (var chart in Charts)
+                if (!string.IsNullOrWhiteSpace(chart.Artist)) return chart.Artist.Trim();
+            return Artist;
+        }
+    }
+
     /// <summary>标题首字母（用于按字母分组，非字母归到 #）。</summary>
     public string TitleInitial
     {
         get
         {
-            string t = Title.TrimStart();
+            string t = GroupTitle.TrimStart();
             if (t.Length == 0) return "#";
 
             char c = char.ToUpperInvariant(t[0]);
@@ -154,7 +178,7 @@ public sealed class SongSet
     {
         get
         {
-            string a = Artist.TrimStart();
+            string a = GroupArtist.TrimStart();
             if (a.Length == 0) return "#";
 
             char c = char.ToUpperInvariant(a[0]);
