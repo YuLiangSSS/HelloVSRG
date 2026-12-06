@@ -149,9 +149,18 @@ public static class OszImporter
                 {
                     var files = CollectGroupFiles(entries, group);
                     string folder = CreateSongFolder(group, targetRoot);
-                    ExtractFiles(files, folder, summary);
-                    summary.Songs++;
-                    summary.Charts += group.Count;
+                    var extracted = ExtractFiles(files, folder, summary);
+                    int importedCharts = 0;
+                    foreach (var chart in group)
+                    {
+                        if (extracted.Contains(chart.EntryName)) importedCharts++;
+                    }
+
+                    if (importedCharts > 0)
+                    {
+                        summary.Songs++;
+                        summary.Charts += importedCharts;
+                    }
                 }
                 catch (Exception e)
                 {
@@ -265,30 +274,71 @@ public static class OszImporter
         return false;
     }
 
-    private static void ExtractFiles(List<ZipArchiveEntry> files, string folder, ImportSummary summary)
+    private static HashSet<string> ExtractFiles(List<ZipArchiveEntry> files, string folder, ImportSummary summary)
     {
+        var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string fullFolder = Path.GetFullPath(folder);
+        string folderPrefix = fullFolder.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+            ? fullFolder
+            : fullFolder + Path.DirectorySeparatorChar;
+
         foreach (var entry in files)
         {
             if (SkippedExtensions.Contains(Path.GetExtension(entry.FullName))) continue;
 
             string relative = NormalizeZipPath(entry.FullName);
-            string dest = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (!IsSafeZipPath(relative))
+            {
+                summary.Errors.Add($"{entry.FullName}: {Loc.T("import.invalidPath")}");
+                continue;
+            }
+
+            string dest;
+            try
+            {
+                dest = Path.GetFullPath(Path.Combine(fullFolder, relative.Replace('/', Path.DirectorySeparatorChar)));
+            }
+            catch (Exception e)
+            {
+                summary.Errors.Add($"{entry.FullName}: {Loc.T("import.invalidPath")} ({e.Message})");
+                continue;
+            }
+
+            if (!dest.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                summary.Errors.Add($"{entry.FullName}: {Loc.T("import.pathEscapesFolder")}");
+                continue;
+            }
 
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                if (!File.Exists(dest) || new FileInfo(dest).Length != entry.Length)
-                    entry.ExtractToFile(dest, true);
+                entry.ExtractToFile(dest, true);
+                extracted.Add(entry.FullName);
             }
             catch (Exception e)
             {
                 summary.Errors.Add($"{entry.FullName}: 解包失败（{e.Message}）");
             }
         }
+
+        return extracted;
     }
 
     private static string NormalizeZipPath(string path)
-        => path.Replace('\\', '/').Trim().TrimStart('/');
+        => path.Replace('\\', '/').Trim();
+
+    private static bool IsSafeZipPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path)) return false;
+
+        foreach (string segment in path.Split('/'))
+        {
+            if (segment.Length == 0 || segment == "." || segment == ".." || segment.Contains(':')) return false;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// 谱面包内分组：按 Title 分组。同一个谱包里 Title 一致的难度合并成一首歌

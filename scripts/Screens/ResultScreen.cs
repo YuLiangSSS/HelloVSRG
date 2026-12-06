@@ -100,8 +100,9 @@ public sealed partial class ResultScreen : Screen
 
     private GradeRule ResolveGradeRule()
     {
-        int misses = LastJudgeCount();
-        bool fullCombo = misses == 0;
+        // 全连必须按判定集的断连规则计算：有的规则集 GOOD 甚至更低档就会断连，
+        // 只数 Miss 会把「断过连但没 Miss」的成绩误判成全连。
+        bool fullCombo = ScoreRecalc.IsFullCombo(_record, _viewSet);
         return _viewSet.Grades.Resolve(_dAcc * 100, fullCombo);
     }
 
@@ -120,9 +121,6 @@ public sealed partial class ResultScreen : Screen
         }
         return ResolveGradeRule().Color;
     }
-
-    private int LastJudgeCount()
-        => _dCounts.Length == 0 ? 0 : _dCounts[^1];
 
     protected override void Build()
     {
@@ -240,7 +238,7 @@ public sealed partial class ResultScreen : Screen
 
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
 
-        var retry = Ui.MakePrimaryButton(Ui.T("result.retry"), () => Game.Instance?.StartPlay(_chart), Ui.Fs(15));
+        var retry = Ui.MakePrimaryButton(Ui.T("result.retry"), RetryRecordedPlay, Ui.Fs(15));
         retry.CustomMinimumSize = new Vector2(0, Ui.Px(50));
         box.AddChild(retry);
 
@@ -322,6 +320,40 @@ public sealed partial class ResultScreen : Screen
             }
         }
         return card;
+    }
+
+    private void RetryRecordedPlay()
+    {
+        var mods = GameMods.FromStorage(_record.ModsStorage);
+        if (string.IsNullOrWhiteSpace(_record.ModsStorage))
+        {
+            mods.Rate = Math.Clamp(_record.Rate, GameMods.MinRate, GameMods.MaxRate);
+            mods.Mirror = _record.Mirrored;
+            mods.Random = _record.Randomized;
+            mods.FreezeRandomSeeds();
+        }
+
+        PracticeSettings? practice = null;
+        if (_record.Practice)
+        {
+            practice = new PracticeSettings
+            {
+                Enabled = true,
+                StartMs = _record.PracticeStartMs,
+                EndMs = _record.PracticeEndMs,
+                Loop = _record.PracticeLoop,
+            };
+        }
+
+        // 旧版成绩没有保存落速 / 偏移参数（RetryParametersVersion = 0），
+        // 直接用默认值会覆盖玩家当前设置；这类成绩保持当前手感即可。
+        if (_record.RetryParametersVersion >= 1)
+        {
+            Settings.SetScrollMs(_record.ScrollMs);
+            Settings.SetGlobalOffsetMs(_record.GlobalOffsetMs);
+            Settings.SetChartOffset(_chart.ChartPath, _record.ChartOffsetMs);
+        }
+        Game.Instance?.StartPlay(_chart, mods, practice);
     }
 
     private Control BuildSessionCard()
@@ -809,7 +841,7 @@ public sealed partial class ResultScreen : Screen
             || (key.Keycode == Key.KpEnter && KeyBindings.IsEnabled(BindAction.ResultRetry));
         if (retry)
         {
-            Game.Instance?.StartPlay(_chart);
+            RetryRecordedPlay();
             AcceptEvent();
         }
         else if (KeyBindings.Matches(key, BindAction.ResultBack))

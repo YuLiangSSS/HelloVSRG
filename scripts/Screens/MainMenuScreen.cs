@@ -330,10 +330,10 @@ public sealed partial class MainMenuScreen : Screen
         var meta = new VBoxContainer();
         meta.AddThemeConstantOverride("separation", Ui.Px(2));
         box.AddChild(meta);
-        var titleLabel = Ui.MakeDisplayLabel(song.Title, Ui.Fs(24), Colors.White);
+        var titleLabel = Ui.MakeDisplayLabel(song.DisplayTitle, Ui.Fs(24), Colors.White);
         titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         meta.AddChild(titleLabel);
-        meta.AddChild(Ui.MakeLabel(song.Artist, Ui.Fs(13), Ui.Accent));
+        meta.AddChild(Ui.MakeLabel(song.DisplayArtist, Ui.Fs(13), Ui.Accent));
 
         var chips = new HBoxContainer();
         chips.AddThemeConstantOverride("separation", Ui.Px(6));

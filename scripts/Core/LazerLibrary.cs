@@ -21,7 +21,8 @@ namespace HelloVSRG.Core;
 public static class LazerLibrary
 {
     private static readonly object Gate = new();
-    private const int CatalogGroupingVersion = 2;
+    // Version 3 invalidates catalogs that may have been written from partial Realm reads.
+    private const int CatalogGroupingVersion = 3;
     private static readonly Dictionary<string, CatalogEntry> Memory = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, object> PathLocks = new(StringComparer.OrdinalIgnoreCase);
     private static Task? _warmupTask;
@@ -147,7 +148,7 @@ public static class LazerLibrary
 
             // 没有磁盘缓存：读取 realm。调用方（预热任务/导入任务）保证不在 UI 主线程。
             var summary = LazerImporter.Read(full, false, null);
-            Store(full, summary.Sets);
+            if (summary.Errors.Count == 0) Store(full, summary.Sets);
             return CloneSets(summary.Sets);
         }
     }
@@ -248,6 +249,8 @@ public static class LazerLibrary
                 FolderName = s.FolderName,
                 Artist = s.Artist,
                 Title = s.Title,
+                DisplayTitleOverride = s.DisplayTitleOverride,
+                DisplayArtistOverride = s.DisplayArtistOverride,
                 BackgroundPath = s.BackgroundPath,
                 Charts = new List<ChartInfo>(s.Charts),
                 LastPlayedUtc = s.LastPlayedUtc,
@@ -328,6 +331,8 @@ public static class LazerLibrary
                     FolderName = s.FolderName,
                     Artist = s.Artist,
                     Title = s.Title,
+                    DisplayTitleOverride = s.DisplayTitleOverride,
+                    DisplayArtistOverride = s.DisplayArtistOverride,
                     BackgroundPath = s.BackgroundPath,
                     LastPlayedUtc = s.LastPlayedUtc,
                     AddedUtc = s.AddedUtc,
@@ -391,6 +396,8 @@ public static class LazerLibrary
                     FolderName = s.FolderName,
                     Artist = s.Artist,
                     Title = s.Title,
+                    DisplayTitleOverride = s.DisplayTitleOverride,
+                    DisplayArtistOverride = s.DisplayArtistOverride,
                     BackgroundPath = s.BackgroundPath,
                     LastPlayedUtc = s.LastPlayedUtc,
                     AddedUtc = s.AddedUtc,
@@ -442,6 +449,8 @@ public static class LazerLibrary
         public string FolderName { get; set; } = "";
         public string Artist { get; set; } = "";
         public string Title { get; set; } = "";
+        public string? DisplayTitleOverride { get; set; }
+        public string? DisplayArtistOverride { get; set; }
         public string BackgroundPath { get; set; } = "";
         public DateTime LastPlayedUtc { get; set; }
         public DateTime AddedUtc { get; set; }

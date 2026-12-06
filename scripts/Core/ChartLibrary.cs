@@ -170,7 +170,7 @@ public static class ChartLibrary
                 var song = LoadSong(folder);
                 if (song != null && song.Charts.Count > 0)
                 {
-                    song.SourceRoot = root;
+                    song.SourceRoot = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                     TagSource(song, root);
                     songs.Add(song);
                 }
@@ -189,7 +189,7 @@ public static class ChartLibrary
                 // 只读已预热的内存缓存；首次 1GB+ realm 的读取放到后台预热，避免卡主线程
                 foreach (var virtualSong in LazerLibrary.TryGetSongs(reg.Path))
                 {
-                    virtualSong.SourceRoot = reg.DisplayName;
+                    virtualSong.SourceRoot = SourceDisplayName(reg);
                     TagSource(virtualSong, reg.Path);
                     songs.Add(virtualSong);
                 }
@@ -199,7 +199,7 @@ public static class ChartLibrary
             if (!SongFolders.IsSupported(reg.Type)) continue;
             if (!Directory.Exists(reg.Path)) continue;
 
-            ScanExternal(songs, reg.Path, reg.Type, reg.DisplayName, reg.Path);
+            ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
         }
 
         DisambiguateNames(songs);
@@ -279,6 +279,13 @@ public static class ChartLibrary
             chart.SourceFolderPath = sourceFolder;
     }
 
+    private static string SourceDisplayName(SongFolder folder)
+    {
+        if (!string.IsNullOrWhiteSpace(folder.Name)) return folder.Name;
+        string leaf = Path.GetFileName(folder.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return leaf.Length > 0 ? leaf : folder.Path;
+    }
+
     /// <summary>
     /// 合辑类 osz 里所有谱面的 Artist/Title 都写成包名，直接显示会是一串重名。
     /// 显示名撞车时改用文件夹名（导入时按真实曲名生成）。
@@ -292,8 +299,8 @@ public static class ChartLibrary
         foreach (var song in songs)
         {
             if (counts[song.DisplayName] <= 1) continue;
-            song.Title = song.FolderName;
-            song.Artist = "";
+            song.DisplayTitleOverride = song.FolderName;
+            song.DisplayArtistOverride = "";
         }
     }
 

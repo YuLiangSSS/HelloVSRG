@@ -184,8 +184,10 @@ public static class LazerImportJob
                 }
             });
 
-            // 只缓存元数据；歌曲音频仍从 lazer files 哈希库按需读取
-            LazerLibrary.Store(realmPath, summary.Sets);
+            // 只缓存完整解析结果，避免临时文件缺失或单个谱包失败导致缺歌状态被持久化。
+            // 读取收藏夹不会改变歌曲集合，同样可以安全落盘，避免下次启动重复解析大 realm。
+            if (summary.Errors.Count == 0)
+                LazerLibrary.Store(realmPath, summary.Sets);
         }
         catch (Exception e)
         {

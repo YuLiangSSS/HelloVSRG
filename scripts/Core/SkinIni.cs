@@ -55,7 +55,8 @@ public sealed class SkinIni
         foreach (var name in fileNames)
         {
             string lower = name.Replace('\\', '/').ToLowerInvariant();
-            if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg"))
+            if (lower.EndsWith(".png") || lower.EndsWith(".jpg") || lower.EndsWith(".jpeg")
+                || lower.EndsWith(".webp") || lower.EndsWith(".bmp"))
                 lower = lower[..lower.LastIndexOf('.')];
             if (lower.Length == 0) continue;
             skin.Files[lower] = name;

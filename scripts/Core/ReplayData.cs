@@ -23,6 +23,9 @@ public struct ReplayInput
     /// <summary>true = 按下，false = 松开。</summary>
     public bool Down { get; set; }
 
+    /// <summary>触发事件的物理键码。旧回放和鼠标输入保持 0。</summary>
+    public int KeyCode { get; set; }
+
     public ReplayInput() { }
 
     public ReplayInput(double time, int column, bool down)
@@ -30,6 +33,15 @@ public struct ReplayInput
         Time = time;
         Column = column;
         Down = down;
+        KeyCode = 0;
+    }
+
+    public ReplayInput(double time, int column, bool down, int keyCode)
+    {
+        Time = time;
+        Column = column;
+        Down = down;
+        KeyCode = keyCode;
     }
 }
 
@@ -62,6 +74,15 @@ public sealed class ReplayData
 
     /// <summary>是否练习模式对局。</summary>
     public bool Practice { get; set; }
+
+    /// <summary>练习区间起点（毫秒）；非练习回放为 0。</summary>
+    public double PracticeStartMs { get; set; }
+
+    /// <summary>练习区间终点（毫秒）；0 = 练到曲终。</summary>
+    public double PracticeEndMs { get; set; }
+
+    /// <summary>练习区间是否循环。</summary>
+    public bool PracticeLoop { get; set; }
 
     /// <summary>完整输入序列（按 Time 升序）。</summary>
     public List<ReplayInput> Inputs { get; set; } = new();

@@ -311,8 +311,8 @@ public sealed partial class ListeningScreen : Screen
             return;
         }
 
-        _title.Text = song.Title;
-        _artist.Text = song.Artist;
+        _title.Text = song.DisplayTitle;
+        _artist.Text = song.DisplayArtist;
         _art.Label = "";
         if (!string.Equals(_lastFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
         {

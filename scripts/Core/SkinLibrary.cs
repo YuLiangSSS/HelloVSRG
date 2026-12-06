@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace HelloVSRG.Core;
@@ -63,6 +64,10 @@ public static class SkinLibrary
 
         foreach (var folder in Directory.GetDirectories(root))
         {
+            // 导入事务的暂存目录不是皮肤；上次异常退出残留时也不能出现在皮肤列表里。
+            if (Path.GetFileName(folder).StartsWith(".import-", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var skin = LoadSkin(folder);
             if (skin != null) list.Add(skin);
         }
@@ -169,27 +174,12 @@ public static class SkinLibrary
             string root = SkinPath;
             Directory.CreateDirectory(root);
 
-            string folder = Path.Combine(root, folderName);
-
-            // 重复导入同一个皮肤：复用已有文件夹，但先清掉旧内容，
-            // 否则上次按旧规则留下的无关文件会一直堆着。
-            bool reuse = Directory.Exists(folder) && LooksLikeSameSkin(folder, baseName, entries);
-
-            if (reuse)
-            {
-                ClearDirectory(folder);
-            }
-            else
-            {
-                int n = 2;
-                while (Directory.Exists(folder))
-                    folder = Path.Combine(root, $"{folderName} ({n++})");
-            }
-
-            Directory.CreateDirectory(folder);
+            string stagingFolder = Path.Combine(root, $".import-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(stagingFolder);
 
             int extracted = 0;
             int skipped = 0;
+            bool extractionFailed = false;
 
             // 先解析 skin.ini 里引用的素材名，自定义命名的图片（如 NoteImage5T: lnBody）
             // 也必须保留，否则皮肤里引用的图片会被过滤掉。
@@ -198,7 +188,7 @@ public static class SkinLibrary
 
             foreach (var entry in entries)
             {
-                string relative = entry.FullName.Replace('\\', '/').TrimStart('/');
+                string relative = entry.FullName.Replace('\\', '/').Trim();
 
                 // 只取游玩界面真正用得到的东西：skin.ini + 被引用的素材 + mania 约定贴图。
                 // 其余（UI 按钮、字体、cursor、音效、视频等）一律不落地。
@@ -208,7 +198,25 @@ public static class SkinLibrary
                     continue;
                 }
 
-                string dest = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+                if (!IsSafeArchivePath(relative))
+                {
+                    skipped++;
+                    GD.PushWarning($"皮肤压缩包包含无效路径，已跳过 {entry.FullName}");
+                    continue;
+                }
+
+                string fullFolder = Path.GetFullPath(stagingFolder);
+                string dest = Path.GetFullPath(Path.Combine(fullFolder,
+                    relative.Replace('/', Path.DirectorySeparatorChar)));
+                string folderPrefix = fullFolder.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+                    ? fullFolder
+                    : fullFolder + Path.DirectorySeparatorChar;
+                if (!dest.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    skipped++;
+                    GD.PushWarning($"皮肤压缩包路径超出目标目录，已跳过 {entry.FullName}");
+                    continue;
+                }
 
                 try
                 {
@@ -218,8 +226,39 @@ public static class SkinLibrary
                 }
                 catch (Exception e)
                 {
+                    extractionFailed = true;
                     GD.PushWarning($"皮肤文件解包失败 {entry.FullName}: {e.Message}");
                 }
+            }
+
+            if (extractionFailed || extracted == 0)
+            {
+                Directory.Delete(stagingFolder, true);
+                result.Message = Loc.T("skin.extractionFailed");
+                return result;
+            }
+
+            string folder = Path.Combine(root, folderName);
+            if (Directory.Exists(folder))
+            {
+                if (LooksLikeSameSkin(folder, stagingFolder))
+                {
+                    Directory.Delete(stagingFolder, true);
+                }
+                else
+                {
+                    int n = 2;
+                    do
+                    {
+                        folder = Path.Combine(root, $"{folderName} ({n++})");
+                    } while (Directory.Exists(folder));
+
+                    Directory.Move(stagingFolder, folder);
+                }
+            }
+            else
+            {
+                Directory.Move(stagingFolder, folder);
             }
 
             ExistsCache.Clear();
@@ -235,6 +274,16 @@ public static class SkinLibrary
             result.Message = Loc.T("skin.badArchive", e.Message);
             return result;
         }
+    }
+
+    private static bool IsSafeArchivePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path)) return false;
+        foreach (string segment in path.Split('/'))
+        {
+            if (segment.Length == 0 || segment == "." || segment == ".." || segment.Contains(':')) return false;
+        }
+        return true;
     }
 
     /// <summary>游玩界面用得到的贴图名前缀（mania 专用 + 打击光）。</summary>
@@ -341,41 +390,40 @@ public static class SkinLibrary
            || key.StartsWith("WarningArrow", StringComparison.OrdinalIgnoreCase)
            || key.StartsWith("ComboPrefix", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>清空目录内容（保留目录本身）。</summary>
-    private static void ClearDirectory(string folder)
-    {
-        try
-        {
-            foreach (var file in Directory.GetFiles(folder))
-                File.Delete(file);
-
-            foreach (var dir in Directory.GetDirectories(folder))
-                Directory.Delete(dir, true);
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"清空旧皮肤目录失败 {folder}: {e.Message}");
-        }
-    }
-
     /// <summary>
     /// 目标文件夹里已经有同名贴图时，认定是同一个皮肤的重复导入。
     /// </summary>
-    private static bool LooksLikeSameSkin(string folder, string baseName,
-        List<ZipArchiveEntry> entries)
+    private static bool LooksLikeSameSkin(string existingFolder, string stagingFolder)
     {
-        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
-            existing.Add(Path.GetFileName(file));
+        return string.Equals(
+            ComputePackageSignature(existingFolder),
+            ComputePackageSignature(stagingFolder),
+            StringComparison.Ordinal);
+    }
 
-        foreach (var entry in entries)
+    private static string ComputePackageSignature(string folder)
+    {
+        var files = new List<string>(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+        files.Sort((a, b) => string.Compare(
+            Path.GetRelativePath(folder, a).Replace('\\', '/'),
+            Path.GetRelativePath(folder, b).Replace('\\', '/'),
+            StringComparison.OrdinalIgnoreCase));
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[81920];
+        foreach (string file in files)
         {
-            string name = Path.GetFileName(entry.FullName);
-            if (name.Length > 0 && existing.Contains(name)) return true;
+            string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
+            hash.AppendData(Encoding.UTF8.GetBytes(relative.ToLowerInvariant()));
+            hash.AppendData(new byte[] { 0 });
+
+            using var stream = File.OpenRead(file);
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                hash.AppendData(buffer, 0, read);
         }
 
-        // 没有重合文件时，文件夹名就等于包名也视为同一个
-        return string.Equals(Path.GetFileName(folder), baseName, StringComparison.OrdinalIgnoreCase);
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static string Sanitize(string name)

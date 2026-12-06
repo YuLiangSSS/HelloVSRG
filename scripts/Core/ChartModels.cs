@@ -118,6 +118,10 @@ public sealed class SongSet
     public string FolderName = "";
     public string Artist = "";
     public string Title = "";
+    /// <summary>可选的曲库展示名覆盖。保留谱面原始元数据供判定和编辑功能使用。</summary>
+    public string? DisplayTitleOverride;
+    /// <summary>null 表示使用原始艺术家，空字符串表示展示时隐藏艺术家。</summary>
+    public string? DisplayArtistOverride;
     public string BackgroundPath = "";
     public List<ChartInfo> Charts = new();
 
@@ -133,7 +137,14 @@ public sealed class SongSet
     /// <summary>来源歌曲文件夹的绝对路径（难度 SQLite 分库用；不是单曲文件夹）。</summary>
     public string SourceFolderPath = "";
 
-    public string DisplayName => string.IsNullOrEmpty(Artist) ? Title : $"{Artist} - {Title}";
+    /// <summary>列表 / 标题栏实际显示的曲名（可被合辑去重覆盖）。</summary>
+    public string DisplayTitle => DisplayTitleOverride ?? Title;
+
+    /// <summary>列表 / 标题栏实际显示的艺术家（空串表示隐藏）。</summary>
+    public string DisplayArtist => DisplayArtistOverride ?? Artist;
+
+    public string DisplayName
+        => string.IsNullOrEmpty(DisplayArtist) ? DisplayTitle : $"{DisplayArtist} - {DisplayTitle}";
 
     /// <summary>
     /// 曲名/艺术家优先取谱面文件里的原始元数据；某些合辑或旧文件夹会把
@@ -143,6 +154,7 @@ public sealed class SongSet
     {
         get
         {
+            if (DisplayTitleOverride != null) return DisplayTitleOverride;
             foreach (var chart in Charts)
                 if (!string.IsNullOrWhiteSpace(chart.Title)) return chart.Title.Trim();
             return Title;
@@ -153,6 +165,7 @@ public sealed class SongSet
     {
         get
         {
+            if (DisplayArtistOverride != null) return DisplayArtistOverride;
             foreach (var chart in Charts)
                 if (!string.IsNullOrWhiteSpace(chart.Artist)) return chart.Artist.Trim();
             return Artist;

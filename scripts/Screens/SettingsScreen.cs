@@ -38,6 +38,7 @@ public sealed partial class SettingsScreen : Screen
     public Action? OnBack { get; set; }
 
     private Section _section = Section.Display;
+    private string _initialQuery = "";
 
     private VBoxContainer _content = null!;
     private ScrollContainer _scroll = null!;
@@ -144,6 +145,24 @@ public sealed partial class SettingsScreen : Screen
         rightSide.AddChild(_scroll);
 
         ShowSection(_section);
+        if (_initialQuery.Length > 0)
+        {
+            _suppressSearch = true;
+            _searchEdit.Text = _initialQuery;
+            _suppressSearch = false;
+            _pendingQuery = _initialQuery;
+            ShowSearchResults(_initialQuery);
+        }
+    }
+
+    internal SettingsScreen CreateRefresh()
+    {
+        return new SettingsScreen
+        {
+            OnBack = OnBack,
+            _section = _section,
+            _initialQuery = _searchEdit?.Text ?? _pendingQuery,
+        };
     }
 
     private void AddNav(VBoxContainer nav, Section section, string labelKey, string index)
@@ -1997,6 +2016,13 @@ public sealed partial class SettingsScreen : Screen
 
         if (key.Keycode == Key.Escape)
         {
+            if (_searchEdit?.HasFocus() == true)
+            {
+                _searchEdit.ReleaseFocus();
+                AcceptEvent();
+                return;
+            }
+
             OnBackPressed();
             AcceptEvent();
         }

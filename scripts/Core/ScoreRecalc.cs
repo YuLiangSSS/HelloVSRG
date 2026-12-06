@@ -38,6 +38,64 @@ public readonly struct RecalcResult
 /// </summary>
 public static class ScoreRecalc
 {
+    /// <summary>按指定判定集判断成绩是否曾经断连。</summary>
+    public static bool BrokeCombo(IReadOnlyList<NoteVerdict> verdicts, JudgeSet set, bool sameSet)
+    {
+        if (verdicts == null || set == null || set.Windows.Count == 0) return false;
+
+        foreach (var verdict in verdicts)
+        {
+            if (verdict.ComboReset)
+            {
+                var kind = set.HoldMechanics?.Kind ?? HoldMechanicKind.DoubleCombined;
+                if (kind is HoldMechanicKind.Combined or HoldMechanicKind.DoubleCombined
+                        or HoldMechanicKind.Separate or HoldMechanicKind.BreakBody
+                    && set.HoldMechanics?.BodyBreakBreaksCombo == true)
+                    return true;
+                continue;
+            }
+
+            int judge = sameSet && verdict.Judge >= 0 && verdict.Judge < set.Windows.Count
+                ? verdict.Judge
+                : Math.Clamp(Rejudge(set, verdict), 0, set.Windows.Count - 1);
+            if (ComboDelta(set, verdict, judge) < 0) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 判断一条成绩在指定判定集下是否算全连。
+    /// 优先用逐音符原料按该判定集的断连规则重算；旧成绩没有原料时，
+    /// 回退到「没有命中任何断连档」的近似判断，避免只数 Miss 造成误判。
+    /// </summary>
+    public static bool IsFullCombo(ScoreRecord record, JudgeSet set)
+    {
+        if (record == null) return false;
+
+        if (record.NoteVerdicts is { Count: > 0 } && set != null && set.Windows.Count > 0)
+        {
+            bool sameSet = string.Equals(set.Id, record.JudgeSetId, StringComparison.Ordinal);
+            return !BrokeCombo(record.NoteVerdicts, set, sameSet);
+        }
+
+        if (record.BrokeCombo) return false;
+
+        // 旧成绩：计数与判定集一一对应，任何断连档有命中都算断连。
+        if (record.JudgeCounts is { Length: > 0 } counts && set != null)
+        {
+            int count = Math.Min(counts.Length, set.Windows.Count);
+            for (int i = 0; i < count; i++)
+                if (counts[i] > 0 && set.BreaksCombo(i)) return false;
+        }
+        else if (record.JudgeCounts is { Length: > 0 } legacyCounts && legacyCounts[^1] > 0)
+        {
+            return false;
+        }
+
+        return record.MaxCombo > 0 || record.NoteCount == 0;
+    }
+
     /// <summary>按某个判定集重新判定一个音符，返回档位索引。（BPM 关联集会按该音符 BPM 解析窗口）</summary>
     public static int Rejudge(JudgeSet set, NoteVerdict v)
     {

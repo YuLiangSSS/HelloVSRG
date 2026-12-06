@@ -106,6 +106,33 @@ public sealed class ScoreRecord
     /// <summary>是否练习模式（练习成绩不计入最佳）。</summary>
     public bool Practice { get; set; }
 
+    /// <summary>本局是否出现过会重置连击的判定事件。</summary>
+    public bool BrokeCombo { get; set; }
+
+    /// <summary>本局实际使用的滚速，供重试恢复。</summary>
+    public double ScrollMs { get; set; } = 700;
+
+    /// <summary>本局实际使用的总偏移，供重试恢复。</summary>
+    public double OffsetMs { get; set; }
+
+    /// <summary>本局使用的全局偏移，供重试精确恢复独立的全局和单曲设置。</summary>
+    public double GlobalOffsetMs { get; set; }
+
+    /// <summary>本局使用的单曲偏移，供重试精确恢复独立的全局和单曲设置。</summary>
+    public double ChartOffsetMs { get; set; }
+
+    /// <summary>重试参数版本，便于区分缺少拆分偏移字段的旧成绩。</summary>
+    public int RetryParametersVersion { get; set; }
+
+    /// <summary>练习模式重试所用区间起点。</summary>
+    public double PracticeStartMs { get; set; }
+
+    /// <summary>练习模式重试所用区间终点。</summary>
+    public double PracticeEndMs { get; set; }
+
+    /// <summary>练习模式重试是否循环区间。</summary>
+    public bool PracticeLoop { get; set; }
+
     /// <summary>游玩时的谱面评级（等级），用于统计与成绩展示。</summary>
     public double ChartLevel { get; set; }
 
@@ -190,8 +217,9 @@ public static class ScoreStore
     /// 读取到旧版本时整体清空（连同旧回放），用户从新版本重新开始记录。
     /// 升到 2：每条成绩带 ReplayId。
     /// 升到 3：清理遗留历史（含旧 AUTO 记录）；AUTO 之后默认不入库。
+    /// 升到 4：增加对局重试所需参数。
     /// </summary>
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
 
     /// <summary>每个谱面保留多少条历史（防止无限增长）。</summary>
     private const int MaxHistory = 30;
@@ -231,7 +259,7 @@ public static class ScoreStore
 
             // 先读版本号。旧版本（≤1 / 缺字段）不兼容回放功能：整体清空并删掉旧回放。
             int version = ReadVersion(json);
-            if (version < SchemaVersion)
+            if (version < 3)
             {
                 GD.Print($"[ScoreStore] 旧版成绩文件（v{version}）不兼容回放，已清空。");
                 try { File.Delete(abs); } catch { /* 忽略 */ }
@@ -297,6 +325,27 @@ public static class ScoreStore
         if (string.IsNullOrEmpty(chartPath)) return false;
         // 自动回放（AUTO）默认不记成绩：既不进历史，也不参与最佳
         if (record == null || record.Autoplay) return false;
+        if (string.IsNullOrWhiteSpace(record.ModsStorage))
+        {
+            var legacyMods = new GameMods
+            {
+                Rate = Math.Clamp(record.Rate, GameMods.MinRate, GameMods.MaxRate),
+                Mirror = record.Mirrored,
+                Random = record.Randomized,
+            };
+            legacyMods.FreezeRandomSeeds();
+            record.ModsStorage = legacyMods.StorageLabel();
+        }
+        if (!double.IsFinite(record.ScrollMs) || record.ScrollMs <= 0)
+            record.ScrollMs = Settings.ScrollMs;
+        record.ScrollMs = Math.Clamp(record.ScrollMs, Settings.MinScrollMs, Settings.MaxScrollMs);
+        if (!double.IsFinite(record.OffsetMs)) record.OffsetMs = 0;
+        record.OffsetMs = Math.Clamp(record.OffsetMs, Settings.MinOffsetMs * 2, Settings.MaxOffsetMs * 2);
+        if (!double.IsFinite(record.GlobalOffsetMs)) record.GlobalOffsetMs = 0;
+        record.GlobalOffsetMs = Math.Clamp(record.GlobalOffsetMs, Settings.MinOffsetMs, Settings.MaxOffsetMs);
+        if (!double.IsFinite(record.ChartOffsetMs)) record.ChartOffsetMs = 0;
+        record.ChartOffsetMs = Math.Clamp(record.ChartOffsetMs, Settings.MinOffsetMs, Settings.MaxOffsetMs);
+        if (record.RetryParametersVersion < 0) record.RetryParametersVersion = 0;
         Load();
 
         if (!Data.TryGetValue(chartPath, out var entry))

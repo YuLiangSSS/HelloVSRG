@@ -356,7 +356,13 @@ public sealed partial class Game : Control
 
     /// <summary>打开设置。</summary>
     public void ShowSettings(Action? onBack = null)
-        => Swap(new SettingsScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+    {
+        var currentSettings = _current as SettingsScreen;
+        var screen = currentSettings?.CreateRefresh()
+            ?? new SettingsScreen { OnBack = onBack ?? GoBack };
+        if (onBack != null) screen.OnBack = onBack;
+        Swap(screen, pushHistory: currentSettings == null);
+    }
 
     /// <summary>重建设置主题（字体/配色变化后应用到整棵树）。</summary>
     public void ApplyTheme() => Theme = Ui.BuildTheme();
@@ -413,6 +419,7 @@ public sealed partial class Game : Control
 
         var effective = (mods ?? Settings.CurrentMods()).Clone();
         effective.Autoplay = true;
+        effective.FreezeRandomSeeds();
         if (effective.IsActive("glitch")) GlitchSnapshot.Capture(GetViewport());
 
         // 先算一次转谱结果，让 Autoplay 与 PlayScreen 使用同一份音符（避免随机 Mod 两次结果不同）

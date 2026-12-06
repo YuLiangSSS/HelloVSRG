@@ -359,6 +359,28 @@ public sealed class GameMods
         return System.Random.Shared.Next();
     }
 
+    /// <summary>将启用的随机型 Mod 的空种子固定为本局种子，供重试和回放复用。</summary>
+    public void FreezeRandomSeeds()
+    {
+        foreach (string id in _active)
+        {
+            var definition = ModRegistry.Find(id);
+            if (definition == null) continue;
+
+            bool hasSeedOption = false;
+            foreach (var option in definition.Options)
+            {
+                if (!string.Equals(option.Id, "seed", StringComparison.OrdinalIgnoreCase)) continue;
+                hasSeedOption = true;
+                break;
+            }
+
+            if (hasSeedOption && string.IsNullOrWhiteSpace(GetText(id, "seed", "")))
+                SetText(id, "seed", System.Random.Shared.Next().ToString(
+                    System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
     public bool IsVanilla => Math.Abs(Rate - 1.0) < 0.0001 && _active.Count == 0;
 
     public bool HasAnyVisualMod

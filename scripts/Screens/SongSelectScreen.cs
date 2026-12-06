@@ -345,7 +345,7 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>把难度列表里的「★ 分数」后缀刷成最新成绩。</summary>
     private void RefreshChartListScores()
     {
-        if (_song == null) return;
+        if (_song == null || _chartList == null) return;
         int selected = SelectedChartIndex();
         _updatingChartList = true;
         try
@@ -1009,6 +1009,8 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         RefreshBestScore();
+        // 最佳成绩按速率区分：切换速率后难度列表里的成绩后缀也要跟着刷新。
+        RefreshChartListScores();
         _starDirty = true;
         _starDebounceTimer = 0.15;
     }
@@ -1314,8 +1316,7 @@ public sealed partial class SongSelectScreen : Screen
         _chartOffsetValue.Text = $"{offset:+0;-0;0} ms";
     }
 
-    private static string SongLine(SongSet song)
-        => string.IsNullOrEmpty(song.Artist) ? song.Title : $"{song.Artist} - {song.Title}";
+    private static string SongLine(SongSet song) => song.DisplayName;
 
     /// <summary>按设置拼出一条列表项文字：星级区间 / 键数 / 曲名 / 艺术家 / 时长。</summary>
     private string BuildSongLine(SongSet song)
@@ -1336,10 +1337,10 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         // 曲名始终显示
-        parts.Add(song.Title);
+        parts.Add(song.DisplayTitle);
 
-        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.Artist))
-            parts.Add(song.Artist);
+        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.DisplayArtist))
+            parts.Add(song.DisplayArtist);
 
         if (Settings.ListShowDuration)
         {
@@ -1427,8 +1428,8 @@ public sealed partial class SongSelectScreen : Screen
             string keys = KeyTagText(song);
             if (keys.Length > 0) parts.Add(keys);
         }
-        parts.Add(song.Title);
-        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.Artist)) parts.Add(song.Artist);
+        parts.Add(song.DisplayTitle);
+        if (Settings.ListShowArtist && !string.IsNullOrEmpty(song.DisplayArtist)) parts.Add(song.DisplayArtist);
         if (Settings.ListShowDuration)
         {
             double len = SongDurationSec(song);
@@ -2070,7 +2071,9 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>推荐一首：优先挑难度接近当前曲目的（±3 级），没有就退回全随机。</summary>
     private void OnSuggestPressed()
     {
-        if (_visible.Count == 0) return;
+        var candidatesInView = _currentView?.Groups.SelectMany(group => group.Songs).ToList()
+            ?? new List<SongSet>();
+        if (candidatesInView.Count == 0) return;
 
         double currentLevel = _song == null ? 0 : SongLevel(_song);
         if (currentLevel <= 0.001 && _song != null)
@@ -2082,13 +2085,13 @@ public sealed partial class SongSelectScreen : Screen
                 if (cached != null) currentLevel = Math.Max(currentLevel, cached.Osu);
             }
         }
-        var candidates = new List<int>();
-        for (int i = 0; i < _visible.Count; i++)
+        var candidates = new List<SongSet>();
+        foreach (var song in candidatesInView)
         {
-            if (_visible[i] == _song) continue;
-            double lv = SongLevel(_visible[i]);
+            if (song == _song) continue;
+            double lv = SongLevel(song);
             if (currentLevel > 0 && lv > 0 && Math.Abs(lv - currentLevel) <= 2.0)
-                candidates.Add(i);
+                candidates.Add(song);
         }
 
         if (candidates.Count == 0)
@@ -2097,9 +2100,9 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        int pick = candidates[(int)(GD.Randi() % (uint)candidates.Count)];
-        SelectSong(pick);
-        Game.Instance?.Notify(Ui.T("select.suggestPicked", _visible[pick].DisplayName), "info", 2.5);
+        var picked = candidates[(int)(GD.Randi() % (uint)candidates.Count)];
+        SelectFilteredSong(picked);
+        Game.Instance?.Notify(Ui.T("select.suggestPicked", picked.DisplayName), "info", 2.5);
     }
 
     private double SongLevel(SongSet? song)
@@ -2117,18 +2120,37 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>在当前筛选结果里随机选一首歌。</summary>
     private void OnRandomPressed()
     {
-        if (_visible.Count == 0) return;
-        int current = _song == null ? -1 : _visible.IndexOf(_song);
-        if (_visible.Count == 1) { SelectSong(0); return; }
+        var candidates = _currentView?.Groups.SelectMany(group => group.Songs).ToList()
+            ?? new List<SongSet>();
+        if (candidates.Count == 0) return;
 
-        int pick;
-        int guard = 0;
-        do
+        candidates.RemoveAll(song => song == _song);
+        var allFilteredSongs = _currentView!.Groups.SelectMany(group => group.Songs);
+        var picked = candidates.Count == 0
+            ? allFilteredSongs.First()
+            : candidates[(int)(GD.Randi() % (uint)candidates.Count)];
+        SelectFilteredSong(picked);
+    }
+
+    private void SelectFilteredSong(SongSet song)
+    {
+        if (_currentView == null) return;
+
+        int visibleIndex = _visible.IndexOf(song);
+        if (visibleIndex < 0)
         {
-            pick = (int)(GD.Randi() % (uint)_visible.Count);
-        } while (pick == current && ++guard < 12);
+            int groupIndex = _currentView.Groups.FindIndex(item => item.Songs.Contains(song));
+            if (groupIndex < 0) return;
+            string header = _currentView.Groups[groupIndex].Header;
+            if (header.Length == 0) return;
 
-        SelectSong(pick);
+            _collapsedGroups.Remove(header);
+            _song = song;
+            ApplyView(_currentView);
+            visibleIndex = _visible.IndexOf(song);
+        }
+
+        if (visibleIndex >= 0 && _song != song) SelectSong(visibleIndex);
     }
 
     /// <summary>搜索框输入：按设置延迟触发刷新，避免大数据量下每字符都重算。</summary>
@@ -2498,8 +2520,8 @@ public sealed partial class SongSelectScreen : Screen
         _chartSection.Visible = true;
         if (_judgePanel != null) _judgePanel.Visible = true;
 
-        _title.Text = _song.Title;
-        _artist.Text = _song.Artist;
+        _title.Text = _song.DisplayTitle;
+        _artist.Text = _song.DisplayArtist;
         _meta.Text = _song.Charts.Count == 1
             ? Ui.T("select.chartCountOne", _song.Charts.Count)
             : Ui.T("select.chartCount", _song.Charts.Count);
@@ -3271,7 +3293,7 @@ public sealed partial class SongSelectScreen : Screen
     private static int HistoryGradeRank(ScoreRecord rec, JudgeSet set)
     {
         if (set.Grades.Rules.Count == 0) return int.MaxValue;
-        bool fullCombo = rec.NoteCount > 0 && rec.MaxCombo >= rec.NoteCount;
+        bool fullCombo = ScoreRecalc.IsFullCombo(rec, set);
         var rule = set.Grades.Resolve(rec.Accuracy * 100.0, fullCombo);
         int index = set.Grades.Rules.FindIndex(r =>
             ReferenceEquals(r, rule) || string.Equals(r.Name, rule.Name, StringComparison.Ordinal));
@@ -3355,7 +3377,7 @@ public sealed partial class SongSelectScreen : Screen
             vb.AddChild(bottom);
 
             var gradeRule = gradeSet.Grades.Resolve(rec.Accuracy * 100.0,
-                rec.NoteCount > 0 && rec.MaxCombo >= rec.NoteCount);
+                ScoreRecalc.IsFullCombo(rec, gradeSet));
             var grade = Ui.MakeLabel(gradeRule.Name, 12, gradeRule.Color);
             grade.MouseFilter = MouseFilterEnum.Ignore;
             bottom.AddChild(grade);

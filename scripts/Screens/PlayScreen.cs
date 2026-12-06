@@ -122,6 +122,7 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>回放模式当前已喂到第几条输入。</summary>
     private int _replayCursor;
+    private bool _replaySeeking;
 
     /// <summary>是否处于任何回放模式（自动回放或变节拍回放）。</summary>
     private bool IsReplayMode => _autoplay != null || _replay != null;
@@ -477,6 +478,7 @@ public sealed partial class PlayScreen : Screen
 
         // Mod 在解析音符后统一应用（镜像/随机只改列，不改时间；转谱 Mod 可改变键数）
         _mods = (mods ?? new GameMods()).Clone();
+        _mods.FreezeRandomSeeds();
         _practice = (practice ?? new PracticeSettings()).Clone();
 
         if (presetNotes != null)
@@ -593,7 +595,18 @@ public sealed partial class PlayScreen : Screen
         // 回放时按当时的 mod 还原列映射，否则镜像/随机局会完全对不上
         var mods = GameMods.FromStorage(replay.ModsLabel);
         mods.Autoplay = false;
-        Setup(chart, null, mods);
+
+        // 练习回放只包含练习区间内的输入；必须在 Setup 过滤音符前还原区间，
+        // 否则整谱都会参与判定，练习段以外的音符会被当成大量 Miss。
+        var practice = new PracticeSettings
+        {
+            Enabled = replay.Practice,
+            StartMs = replay.PracticeStartMs,
+            EndMs = replay.PracticeEndMs,
+            // 观看回放只重演录下的最后一遍，不重新进入循环。
+            Loop = false,
+        };
+        Setup(chart, null, mods, practice);
         _replay = replay;
 
         // 回放专用：忽略当前皮肤的上下隐，确保能看清整条轨道。
@@ -609,10 +622,24 @@ public sealed partial class PlayScreen : Screen
         _judgeSet = JudgeSets.ResolveById(replay.JudgeSetId, chart.OverallDifficulty);
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
+        _startDelay = ReplayStartDelay();
+        _songTime = Math.Min(-_startDelay, AudioStartSongTime());
+        _smoothSongTime = _songTime;
+        _visualSongTime = _songTime;
+        _visualHoldUntil = _songTime + _stutterInterval;
 
         // 旧回放 / 手工回放文件输入顺序可能不严格；按时间稳定排序后再重演。
+        replay.Inputs.RemoveAll(input => !double.IsFinite(input.Time)
+            || input.Column < 0 || input.Column >= _keyCount);
         replay.Inputs.Sort((a, b) => a.Time.CompareTo(b.Time));
         _replayCursor = 0;
+    }
+
+    private double ReplayStartDelay()
+    {
+        double firstNoteTime = double.IsFinite(_firstNoteTime) ? _firstNoteTime : 0;
+        double preRollExtra = Math.Max(0, Math.Max(0, Settings.PreRollMs) - firstNoteTime);
+        return _scrollMs + preRollExtra;
     }
 
     /// <summary>重放模式下，按时间轴喂入玩家的历史输入。</summary>
@@ -623,18 +650,32 @@ public sealed partial class PlayScreen : Screen
         while (_replayCursor < inputs.Count && inputs[_replayCursor].Time <= _songTime)
         {
             var ev = inputs[_replayCursor++];
-            if (ev.Down)
-            {
-                _keyHeld[ev.Column] = true;
-                TryHitColumn(ev.Column, Key.None, ev.Time);
-            }
-            else
-            {
-                _keyHeld[ev.Column] = false;
-                // 回放松手也要走精确事件时间：否则回放会在下一帧用 _songTime
-                // 重算尾判，和录制时的实时判定不一致，不利于复盘。
-                HandleHoldRelease(ev.Column, Key.None, ev.Time);
-            }
+            ApplyReplayInput(ev);
+        }
+    }
+
+    private void ApplyReplayInput(ReplayInput ev)
+    {
+        if (!double.IsFinite(ev.Time) || ev.Column < 0 || ev.Column >= _keyCount
+            || ev.Column >= _keyHeld.Length) return;
+
+        Key sourceKey = Enum.IsDefined(typeof(Key), ev.KeyCode) ? (Key)ev.KeyCode : Key.None;
+
+        if (ev.Down)
+        {
+            if (sourceKey != Key.None) _downKeys.Add(sourceKey);
+            _keyHeld[ev.Column] = true;
+            TryTransferHoldOwner(ev.Column, sourceKey, ev.Time);
+            TryHitColumn(ev.Column, sourceKey, ev.Time);
+        }
+        else
+        {
+            if (sourceKey != Key.None) _downKeys.Remove(sourceKey);
+            _keyHeld[ev.Column] = sourceKey != Key.None
+                ? IsAnyLaneKeyDown(ev.Column)
+                : false;
+            // 用事件原始时间处理松手，保持回放判定与录制时一致。
+            HandleHoldRelease(ev.Column, sourceKey, ev.Time);
         }
     }
 
@@ -997,12 +1038,7 @@ public sealed partial class PlayScreen : Screen
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
         // 才补足差值——给足「完整下落 + 空段落」的准备时间；本来就有长前奏的谱面不额外加空白。
         // 起始 songTime 从负值推进到 0 才播音频，所以音频与音符是同步延后的。
-        double firstNoteMs = _firstNoteTime;
-
-        double prepTarget = Math.Max(0, Settings.PreRollMs);
-        double preRollExtra = Math.Max(0, prepTarget - firstNoteMs);
-
-        _startDelay = _scrollMs + preRollExtra;
+        _startDelay = ReplayStartDelay();
         // 倒计时至少要从音频时钟的起点之前开始，否则极短的准备时间 + 大偏移会在第一帧就向后校正。
         _songTime = Math.Min(-_startDelay, AudioStartSongTime());
         _started = false;
@@ -1310,7 +1346,7 @@ public sealed partial class PlayScreen : Screen
         resume.CustomMinimumSize = new Vector2(0, Ui.Px(52));
         inner.AddChild(resume);
 
-        var retry = Ui.MakeGhostButton(Ui.T("play.retry"), () => Game.Instance?.StartPlay(_chart), Ui.Fs(14));
+        var retry = Ui.MakeGhostButton(Ui.T("play.retry"), RetryCurrentPlay, Ui.Fs(14));
         retry.CustomMinimumSize = new Vector2(0, Ui.Px(44));
         inner.AddChild(retry);
 
@@ -1395,10 +1431,7 @@ public sealed partial class PlayScreen : Screen
         }
         if (offset != 0)
         {
-            if (Settings.OffsetAffectsGlobal)
-                Settings.SetGlobalOffsetMs(Settings.GlobalOffsetMs + offset);
-            else
-                Settings.SetChartOffset(_chart.ChartPath, Settings.GetChartOffset(_chart.ChartPath) + offset);
+            ChangeOffset(offset);
         }
         RefreshPauseInfo();
     }
@@ -1485,30 +1518,74 @@ public sealed partial class PlayScreen : Screen
         double total = TotalSongMs();
         targetMs = Math.Clamp(targetMs, 0, total);
 
-        // 重置全部判定状态
-        Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
-        _combo = 0;
-        _maxCombo = 0;
-        _accuracySum = 0;
-        _accuracyCount = 0;
-        _visual.Clear();
-        _nextIndex = 0;
-        Array.Clear(_keyHeld, 0, _keyHeld.Length);
-        _downKeys.Clear();
-        _replayCursor = 0;
-        _verdicts.Clear();
+        // 向前拖动时沿用已重演状态，倒退时才从头重建。
+        if (targetMs < _songTime)
+        {
+            Array.Clear(_judgeCounts, 0, _judgeCounts.Length);
+            _combo = 0;
+            _maxCombo = 0;
+            _accuracySum = 0;
+            _accuracyCount = 0;
+            Array.Clear(_hitHistogram, 0, _hitHistogram.Length);
+            _hitErrors.Clear();
+            _accSamples.Clear();
+            _comboSamples.Clear();
+            _curveSampleTimer = 0;
+            _curveTotalMs = 0;
+            _visual.Clear();
+            _nextIndex = 0;
+            Array.Clear(_keyHeld, 0, _keyHeld.Length);
+            _downKeys.Clear();
+            _mouseColumn = -1;
+            _replayCursor = 0;
+            _verdicts.Clear();
 
-        // 静默重演：把 [0, target] 区间内的输入依次喂进去，直接得到目标状态
-        _songTime = targetMs;
-        _visualSongTime = targetMs;
-        _visualHoldUntil = targetMs + _stutterInterval;
-        UpdateNotes(0);          // 把该时间窗内的音符放进可视区
-        AdvanceReplayInputs();
+            double firstInputTime = _replay.Inputs.Count > 0 ? _replay.Inputs[0].Time : targetMs;
+            _songTime = Math.Min(-_startDelay, Math.Min(0, firstInputTime));
+            _started = true;
+            _startDelay = 0;
+            _goTimer = 0;
+            _finished = false;
+        }
+
+        // 按播放时间顺序推进音符和输入，确保早期输入能在判定超时前命中。
+        // 按时间事件推进，保持松键判定精确，拖动耗时也与时间跨度无关。
+        _replaySeeking = true;
+        try
+        {
+            _visualSongTime = _songTime;
+            _visualHoldUntil = _songTime + _stutterInterval;
+            while (_replayCursor < _replay.Inputs.Count
+                   && _replay.Inputs[_replayCursor].Time <= targetMs)
+            {
+                double eventTime = Math.Max(_songTime, _replay.Inputs[_replayCursor].Time);
+                _songTime = eventTime;
+                _visualSongTime = _songTime;
+                _visualHoldUntil = _songTime + _stutterInterval;
+                UpdateNotes(0);
+                while (_replayCursor < _replay.Inputs.Count
+                       && _replay.Inputs[_replayCursor].Time <= eventTime)
+                {
+                    ApplyReplayInput(_replay.Inputs[_replayCursor++]);
+                }
+                UpdateNotes(0);
+            }
+
+            _songTime = targetMs;
+            _visualSongTime = targetMs;
+            _visualHoldUntil = targetMs + _stutterInterval;
+            UpdateNotes(0);
+        }
+        finally
+        {
+            _replaySeeking = false;
+        }
 
         // 音频跳到目标时间
         if (_audio.Stream != null)
         {
-            float sec = (float)(targetMs / 1000.0);
+            float sec = (float)Math.Max(0,
+                (targetMs + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
             double cur = _audio.GetPlaybackPosition();
             if (Math.Abs(cur - sec) > 0.05)
             {
@@ -1517,7 +1594,15 @@ public sealed partial class PlayScreen : Screen
             }
         }
 
+        // 回放拖动后必须处于「已开始」状态：否则下一帧会按倒计时逻辑把时间拉回 0，
+        // 第一次拖动（尤其在准备阶段拖动）就会失效。
+        _started = true;
+        _startDelay = 0;
+        _goTimer = 0;
         _finished = false;
+        _audioClockValid = false;
+        _smoothSongTime = targetMs;
+        _songTimeStampUsec = Time.GetTicksUsec();
         UpdateHud();
         _area.QueueRedraw();
         _seekBar?.SetRatioSilent(total <= 0 ? 0 : targetMs / total);
@@ -1548,7 +1633,8 @@ public sealed partial class PlayScreen : Screen
         // 音频跳到目标时间（避免和旧位置错位）
         if (_audio.Stream != null)
         {
-            float sec = (float)(targetMs / 1000.0);
+            float sec = (float)Math.Max(0,
+                (targetMs + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
             if (Math.Abs(_audio.GetPlaybackPosition() - sec) > 0.05)
             {
                 _audio.Seek(sec);
@@ -1670,24 +1756,18 @@ public sealed partial class PlayScreen : Screen
         UpdateKpsHud(delta);
 
         // 练习模式：到达段落终点后循环或结算。
-        // 多给 250ms 让最后一颗 / 最后一根长条的尾巴能正常落地，但不会再显示终点后的音符。
-        if (_practice.Enabled && _started && !_finished)
+        // 不能只等固定 250ms：最后一根长条可能仍在判定中（尤其按住不松 / 面尾窗口较大时），
+        // 必须等区间内的音符全部完成尾判后再收尾，否则会把还在按的长条直接截断。
+        if (_practice.Enabled && _started && !_finished && _practice.EndMs > 0
+            && _songTime >= _practice.EndMs && PracticeSegmentSettled())
         {
-            double end = _practice.EndMs > 0 ? _practice.EndMs : _lastNoteTime + 1600;
-            double finishAt = _practice.EndMs > 0 ? end + 250.0 : end;
-            if (_songTime >= finishAt)
+            if (_practice.Loop && _replay == null)
             {
-                if (_practice.Loop)
-                {
-                    RestartPracticeSegment();
-                    return;
-                }
-                if (_practice.EndMs > 0)
-                {
-                    Finish();
-                    return;
-                }
+                RestartPracticeSegment();
+                return;
             }
+            Finish();
+            return;
         }
 
         // 垂直同步在某些机器上会掉到个位数帧率，检测到就自动降级并提示
@@ -1816,7 +1896,9 @@ public sealed partial class PlayScreen : Screen
     {
         if (_audio.Stream == null) return;
 
-        double targetSec = _autoplay!.Time / 1000.0;
+        // 与真实游玩共用同一套时间换算：音频位置 = 歌曲时间 + 输出延迟 + 偏移。
+        double targetSec = Math.Max(0, (_autoplay!.Time
+            + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
         // 音频落后或超前超过 0.15s 就 seek，否则微调播放速度即可忽略
         double current = _audio.GetPlaybackPosition();
         if (Math.Abs(current - targetSec) > 0.15)
@@ -2142,10 +2224,10 @@ public sealed partial class PlayScreen : Screen
         var chart = _chart;
         bool alsoGlobal = Settings.OffsetAffectsGlobal;
 
+        // 全局与谱面偏移是相加关系：同时调全局时只能改全局，否则一次按键会变成双倍偏移。
         if (alsoGlobal)
         {
             Settings.SetGlobalOffsetMs(Settings.GlobalOffsetMs + deltaMs);
-            Settings.SetChartOffset(chart.ChartPath, Settings.GetChartOffset(chart.ChartPath) + deltaMs);
         }
         else
         {
@@ -2154,9 +2236,12 @@ public sealed partial class PlayScreen : Screen
 
         _offsetMs = Settings.EffectiveOffset(chart.ChartPath);
 
-        string title = alsoGlobal ? Ui.T("toast.offsetBoth") : Ui.T("toast.offsetChart");
-        _toast.Show($"{title}  {Settings.GetChartOffset(chart.ChartPath):+0;-0;0} ms",
-            $"{Ui.T("toast.offsetGlobal")}  {Settings.GlobalOffsetMs:+0;-0;0} ms   ·   {Ui.T("toast.offsetTotal")} {_offsetMs:+0;-0;0} ms");
+        string title = alsoGlobal ? Ui.T("toast.offsetGlobal") : Ui.T("toast.offsetChart");
+        string value = alsoGlobal
+            ? $"{Settings.GlobalOffsetMs:+0;-0;0} ms"
+            : $"{Settings.GetChartOffset(chart.ChartPath):+0;-0;0} ms";
+        _toast.Show($"{title}  {value}",
+            $"{Ui.T("toast.offsetGlobal")}  {Settings.GlobalOffsetMs:+0;-0;0} ms   ·   {Ui.T("toast.offsetChart")}  {Settings.GetChartOffset(chart.ChartPath):+0;-0;0} ms   ·   {Ui.T("toast.offsetTotal")} {_offsetMs:+0;-0;0} ms");
     }
 
     // ---------- 音符处理 ----------
@@ -2307,7 +2392,8 @@ public sealed partial class PlayScreen : Screen
     {
         // 进入可视区：按「SV 加权后的滚动距离」判断，SV 变速时才不会提前/延后出现
         while (_nextIndex < _notes.Length
-               && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= EffectiveScrollMs * 1.15)
+               && ((_replaySeeking && _notes[_nextIndex].Time <= _songTime)
+                   || VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= EffectiveScrollMs * 1.15))
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
@@ -2836,7 +2922,7 @@ public sealed partial class PlayScreen : Screen
                 note.Missed = false;
                 note.OwnerKey = sourceKey != Key.None ? sourceKey : ChooseOwnerKey(column);
                 note.HeadHitTime = pressTime;
-                _sfx.Play(1f + column * 0.03f);
+                if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
                 return;
             }
         }
@@ -2900,13 +2986,13 @@ public sealed partial class PlayScreen : Screen
                 ShowJudgeText(judge);
             }
 
-            _sfx.Play(1f + column * 0.03f);
+            if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
             return;
         }
 
         AddJudgement(judge, target);
         target.JudgeDone = true;   // 米判定完毕：按「米消失方式」决定何时移除
-        _sfx.Play(1f + column * 0.03f);
+        if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
     }
 
     /// <summary>只更新判定文字显示，不改变统计（长条头命中预览用）。</summary>
@@ -3946,7 +4032,7 @@ public sealed partial class PlayScreen : Screen
         // 自动回放 / 变节拍回放都不录（没有真实输入），且只在开始后记录
         if (IsReplayMode || _finished) return;
         if (double.IsNaN(pressTime)) pressTime = _songTime;
-        _replayInputs.Add(new ReplayInput(pressTime, column, down));
+        _replayInputs.Add(new ReplayInput(pressTime, column, down, (int)sourceKey));
 
         // 按键统计：供 KPS 组件、震动 Mod、全局按键统计共用
         if (down)
@@ -3996,7 +4082,7 @@ public sealed partial class PlayScreen : Screen
 
         if (MatchesCombo(evt, BindAction.Retry))
         {
-            Game.Instance?.StartPlay(_chart);
+            RetryCurrentPlay();
             return true;
         }
 
@@ -4016,6 +4102,17 @@ public sealed partial class PlayScreen : Screen
         }
 
         return false;
+    }
+
+    private void RetryCurrentPlay()
+    {
+        if (_autoplay != null)
+        {
+            Game.Instance?.StartAutoplay(_chart, 0, _mods.Clone());
+            return;
+        }
+
+        Game.Instance?.StartPlay(_chart, _mods.Clone(), _practice.Clone());
     }
 
     /// <summary>这个按键事件是否命中某个动作的绑定（主键相同且修饰键完全一致）。</summary>
@@ -4068,21 +4165,22 @@ public sealed partial class PlayScreen : Screen
         {
             if (mb.ButtonIndex != MouseButton.Left) return;
             int column = _area.ColumnAt(mb.Position);
-            if (column < 0) return;
 
             if (mb.Pressed)
             {
+                if (column < 0) return;
                 _mouseColumn = column;
                 double pressTime = InputSongTime();
                 RecordInput(column, true, Key.None, pressTime);
                 TryHitColumn(column, Key.None, pressTime);
             }
-            else if (_mouseColumn == column)
+            else if (_mouseColumn >= 0)
             {
+                int releasedColumn = _mouseColumn;
                 _mouseColumn = -1;
                 double releaseTime = InputSongTime();
-                HandleHoldRelease(column, Key.None, releaseTime);
-                RecordInput(column, false, Key.None, releaseTime);
+                HandleHoldRelease(releasedColumn, Key.None, releaseTime);
+                RecordInput(releasedColumn, false, Key.None, releaseTime);
             }
 
             AcceptEvent();
@@ -4160,6 +4258,22 @@ public sealed partial class PlayScreen : Screen
         sec = Mathf.Max(0, sec);
         _audio.Seek(sec);
         if (forcePlay && !_audio.Playing) _audio.Play();
+    }
+
+    /// <summary>
+    /// 练习区间是否已全部落判：所有已进入画面区的音符都完成了头判 / 尾判 / Miss。
+    /// 练习终点不再用固定延时强行结算，避免截断仍在进行的长条。
+    /// </summary>
+    private bool PracticeSegmentSettled()
+    {
+        foreach (var note in _visual)
+            if (!note.JudgeDone) return false;
+
+        // 终点前（含边界）的音符此时必然都已进入 _visual；仍有未生成的说明还没到判定时机。
+        for (int i = _nextIndex; i < _notes.Length; i++)
+            if (_notes[i].Time <= _practice.EndMs + 0.5) return false;
+
+        return true;
     }
 
     /// <summary>练习循环：回到「段落起点 - 前摇」并清空本段成绩状态。</summary>
@@ -4246,6 +4360,15 @@ public sealed partial class PlayScreen : Screen
             Mirrored = _mods.Mirror,
             Randomized = _mods.Random,
             Practice = _practice.Enabled,
+            BrokeCombo = ScoreRecalc.BrokeCombo(_verdicts, _judgeSet, sameSet: true),
+            ScrollMs = _scrollMs,
+            OffsetMs = _offsetMs,
+            GlobalOffsetMs = Settings.GlobalOffsetMs,
+            ChartOffsetMs = Settings.GetChartOffset(_chart.ChartPath),
+            RetryParametersVersion = 1,
+            PracticeStartMs = _practice.StartMs,
+            PracticeEndMs = _practice.EndMs,
+            PracticeLoop = _practice.Loop,
             ChartLevel = Math.Round(finishStar.Osu),
             ChartOd = _chart.OverallDifficulty,
             NoteCount = _notes.Length,
@@ -4270,6 +4393,9 @@ public sealed partial class PlayScreen : Screen
                 Autoplay = false,
                 ModsLabel = _mods.StorageLabel(),
                 Practice = _practice.Enabled,
+                PracticeStartMs = _practice.StartMs,
+                PracticeEndMs = _practice.EndMs,
+                PracticeLoop = _practice.Loop,
                 Inputs = new List<ReplayInput>(_replayInputs),
             };
             record.ReplayId = ReplayStore.Save(replay);

@@ -287,9 +287,7 @@ public sealed class SongFilterEngine : IDisposable
     {
         string root = song.SourceRoot;
         if (string.IsNullOrEmpty(root)) return "?";
-
-        string name = System.IO.Path.GetFileName(root.TrimEnd('/', '\\'));
-        return name.Length > 0 ? name : root;
+        return root;
     }
 
     private static string KeyModeHeader(SongSet song, int keyFilter)

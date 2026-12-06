@@ -172,6 +172,7 @@ public static class LazerImporter
         public string Title = "";
         public string Artist = "";
         public string SetHash = "";
+        public DateTime AddedUtc;
         public readonly List<ChartEntry> Charts = new();
     }
 
@@ -231,6 +232,7 @@ public static class LazerImporter
                     // 曲名/艺术家优先用谱包级元数据，避免某个倍速难度的标题污染左侧歌名。
                     string setTitle = SafeObjStr(set, "Metadata", "Title");
                     string setArtist = SafeObjStr(set, "Metadata", "Artist");
+                    DateTime setAddedUtc = SafeDateTimeUtc(set, "DateAdded");
                     SongGroup? setGroup = null;
 
                     foreach (var map in set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps"))
@@ -305,6 +307,7 @@ public static class LazerImporter
                                 Title = FirstNonEmpty(setTitle, info.Title),
                                 Artist = FirstNonEmpty(setArtist, info.Artist),
                                 SetHash = setHash,
+                                AddedUtc = setAddedUtc,
                             };
                         }
                         setGroup.Charts.Add(entry);
@@ -423,7 +426,9 @@ public static class LazerImporter
             Artist = group.Artist,
             SourceRoot = LazerSourceLabel(realmPath),
             LastPlayedUtc = LibraryMeta.GetLastPlayed(virtualPath),
-            AddedUtc = LibraryMeta.GetAdded(virtualPath),
+            AddedUtc = group.AddedUtc != DateTime.MinValue
+                ? group.AddedUtc
+                : LibraryMeta.GetAdded(virtualPath),
         };
 
         foreach (var chart in group.Charts)
@@ -542,5 +547,23 @@ public static class LazerImporter
             try { return Convert.ToDouble(obj.DynamicApi.Get<RealmValue>(prop).As<double>()); }
             catch { return 0; }
         }
+    }
+
+    private static DateTime SafeDateTimeUtc(IRealmObjectBase? obj, string prop)
+    {
+        if (obj == null) return DateTime.MinValue;
+
+        try { return obj.DynamicApi.Get<DateTimeOffset>(prop).UtcDateTime; }
+        catch { }
+
+        try
+        {
+            DateTime value = obj.DynamicApi.Get<DateTime>(prop);
+            return value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
+        }
+        catch { }
+
+        try { return obj.DynamicApi.Get<RealmValue>(prop).As<DateTimeOffset>().UtcDateTime; }
+        catch { return DateTime.MinValue; }
     }
 }

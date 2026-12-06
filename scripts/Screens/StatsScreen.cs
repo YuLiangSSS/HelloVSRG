@@ -82,7 +82,7 @@ public sealed partial class StatsScreen : Screen
                 {
                     best = ScoreRecalc.ConvertToGlobal(best);
                     bestAcc = Math.Max(bestAcc, best.Accuracy);
-                    if (best.JudgeCounts is { Length: > 0 } && best.JudgeCounts[^1] == 0) fullCombos++;
+                    if (ScoreRecalc.IsFullCombo(best, JudgeSets.Resolve(best.ChartOd))) fullCombos++;
 
                     double level = ChartDifficulty.GetPersisted(chart)?.Osu ?? 0;
                     double perf = level * (0.5 + 0.5 * Math.Clamp(best.Accuracy, 0, 1));
