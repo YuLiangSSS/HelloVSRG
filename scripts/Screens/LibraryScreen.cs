@@ -17,6 +17,9 @@ public sealed partial class LibraryScreen : Screen
 {
     private Label _status = null!;
     private Label _log = null!;
+    private Label _songCount = null!;
+    private Label _chartCount = null!;
+    private Label _skinCount = null!;
     private ProgressBar _progress = null!;
     private Button _pickButton = null!;
     private Button _lazerButton = null!;
@@ -172,16 +175,12 @@ public sealed partial class LibraryScreen : Screen
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(head);
 
-        var songs = ChartLibrary.Scan();
-        int charts = 0;
-        foreach (var song in songs) charts += song.Charts.Count;
-        int skins = SkinLibrary.Scan().Count;
-
         var stats = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(62)) };
         stats.AddThemeConstantOverride("separation", Ui.Px(14));
-        stats.AddChild(Metric(Ui.T("library.songs"), songs.Count.ToString("000"), Ui.Accent));
-        stats.AddChild(Metric(Ui.T("library.charts"), charts.ToString("000"), Ui.Pink));
-        stats.AddChild(Metric(Ui.T("library.skins"), skins.ToString("000"), Ui.Success));
+        stats.AddChild(Metric(Ui.T("library.songs"), Ui.Accent, out _songCount));
+        stats.AddChild(Metric(Ui.T("library.charts"), Ui.Pink, out _chartCount));
+        stats.AddChild(Metric(Ui.T("library.skins"), Ui.Success, out _skinCount));
+        RefreshOverviewStats();
         box.AddChild(stats);
 
         box.AddChild(Ui.MakeDivider());
@@ -197,13 +196,27 @@ public sealed partial class LibraryScreen : Screen
         return card;
     }
 
-    private static Control Metric(string label, string value, Color color)
+    private static Control Metric(string label, Color color, out Label valueLabel)
     {
         var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddThemeConstantOverride("separation", 0);
         box.AddChild(Ui.MakeMonoLabel(label, Ui.Fs(9), Ui.TextDim));
-        box.AddChild(Ui.MakeMonoLabel(value, Ui.Fs(25), color));
+        valueLabel = Ui.MakeMonoLabel("000", Ui.Fs(25), color);
+        box.AddChild(valueLabel);
         return box;
+    }
+
+    private void RefreshOverviewStats(List<SongSet>? songs = null)
+    {
+        if (_songCount == null || _chartCount == null || _skinCount == null) return;
+
+        songs ??= ChartLibrary.Scan();
+        int charts = 0;
+        foreach (var song in songs) charts += song.Charts.Count;
+
+        _songCount.Text = songs.Count.ToString("000");
+        _chartCount.Text = charts.ToString("000");
+        _skinCount.Text = SkinLibrary.Scan().Count.ToString("000");
     }
 
     private static Control PathLine(string text, string tooltip)
@@ -299,6 +312,7 @@ public sealed partial class LibraryScreen : Screen
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;
         _status.Text = Ui.T("library.library", songs.Count, charts);
+        RefreshOverviewStats(songs);
     }
 
     // ---------- lazer 数据导入 ----------
@@ -444,6 +458,7 @@ public sealed partial class LibraryScreen : Screen
                 : Ui.T("library.done", summary.Songs, summary.Charts);
             // 读取完成后目标目录已注册，刷新歌曲文件夹列表
             RefreshFolderList();
+            RefreshOverviewStats();
         }
         else if (!string.IsNullOrWhiteSpace(state.Status))
         {
@@ -582,6 +597,7 @@ public sealed partial class LibraryScreen : Screen
         // 同时后台为新导入的谱面补难度 SQLite，任务完成会弹右上角通知。
         ChartLibrary.InvalidateCache();
         SongLibraryCache.Invalidate();
+        RefreshOverviewStats();
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
         DifficultyPrefillService.ScheduleImportedWarmup();
     }
@@ -886,6 +902,7 @@ public sealed partial class LibraryScreen : Screen
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;
         _status.Text = Ui.T("library.library", songs.Count, charts);
+        RefreshOverviewStats(songs);
     }
 
     private void AppendLog(string line)
