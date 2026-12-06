@@ -29,6 +29,7 @@ public sealed partial class CalibrationScreen : Screen
     private Label _statusLabel = null!;
     private Label _resultLabel = null!;
     private Label _sampleLabel = null!;
+    private PanelContainer _currentOffsetChip = null!;
     private Button _startButton = null!;
     private Button _applyButton = null!;
     private BeatDot _beatDot = null!;
@@ -49,9 +50,9 @@ public sealed partial class CalibrationScreen : Screen
             out var trailing, "HELLOVSRG / LATENCY LAB", 30);
         column.AddChild(header);
 
-        var current = Ui.MakeChip(Ui.T("calib.currentOffset", Settings.GlobalOffsetMs), Ui.Accent, 10);
-        current.TooltipText = Ui.T("calib.currentOffsetTip");
-        trailing.AddChild(current);
+        _currentOffsetChip = Ui.MakeChip(CurrentOffsetText(), Ui.Accent, 10);
+        _currentOffsetChip.TooltipText = Ui.T("calib.currentOffsetTip");
+        trailing.AddChild(_currentOffsetChip);
 
         var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         body.AddThemeConstantOverride("separation", Ui.Px(12));
@@ -269,8 +270,13 @@ public sealed partial class CalibrationScreen : Screen
         double next = Math.Clamp(Settings.GlobalOffsetMs + suggested, Settings.MinOffsetMs, Settings.MaxOffsetMs);
         Settings.SetGlobalOffsetMs(next);
         _offsetLabel.Text = $"{Settings.GlobalOffsetMs:+0.0;-0.0;0.0} ms";
+        if (_currentOffsetChip.GetChildCount() > 0 && _currentOffsetChip.GetChild(0) is Label chipLabel)
+            chipLabel.Text = CurrentOffsetText();
         Game.Instance?.Notify(Ui.T("calib.applied", suggested), "success", 4.0);
     }
+
+    private static string CurrentOffsetText()
+        => Ui.T("calib.currentOffset", Settings.GlobalOffsetMs);
 
     public override void _Process(double delta)
     {
