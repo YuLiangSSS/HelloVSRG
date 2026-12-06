@@ -50,10 +50,16 @@ public static class LazerLibrary
         try { full = Path.GetFullPath(realmPath); }
         catch { return Array.Empty<SongSet>(); }
 
+        string signature = ComputeSignature(full);
+
         lock (Gate)
         {
             if (Memory.TryGetValue(full, out var cached))
-                return CloneSets(cached.Sets);
+            {
+                if (cached.Signature == signature) return CloneSets(cached.Sets);
+                Memory.Remove(full);
+                _version++;
+            }
         }
         return Array.Empty<SongSet>();
     }
@@ -109,10 +115,16 @@ public static class LazerLibrary
 
         lock (pathLock)
         {
+            string signature = ComputeSignature(full);
+
             lock (Gate)
             {
                 if (Memory.TryGetValue(full, out var cached))
-                    return CloneSets(cached.Sets);
+                {
+                    if (cached.Signature == signature) return CloneSets(cached.Sets);
+                    Memory.Remove(full);
+                    _version++;
+                }
             }
 
             // 游玩期间不解析大 realm / 62MB 级 catalog：后台解析会持续分配并触发进程级 GC，
@@ -122,7 +134,7 @@ public static class LazerLibrary
 
             MigrateLegacyCatalog(full);
             var fromDisk = LoadCatalog(full);
-            if (fromDisk != null)
+            if (fromDisk != null && fromDisk.Signature == ComputeSignature(full))
             {
                 lock (Gate)
                 {
@@ -151,7 +163,7 @@ public static class LazerLibrary
 
         if (paths.Length == 0) return Task.CompletedTask;
 
-        string key = string.Join("|", paths);
+        string key = string.Join("|", paths.Select(path => $"{path}:{ComputeSignature(path)}"));
         lock (Gate)
         {
             if (_warmupKey == key)

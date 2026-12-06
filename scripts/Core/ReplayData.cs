@@ -97,16 +97,21 @@ public static class ReplayStore
         }
     }
 
-    private static string PathOf(string id) => Path.Combine(AbsDir, id + ".json");
+    private static string? PathOf(string id)
+    {
+        if (id.Length != 32 || !Guid.TryParseExact(id, "N", out _)) return null;
+        return Path.Combine(AbsDir, id + ".json");
+    }
 
     /// <summary>保存一份回放，返回其 id（失败返回空串）。</summary>
     public static string Save(ReplayData data)
     {
         if (string.IsNullOrEmpty(data.Id)) data.Id = ReplayData.NewId();
+        if (PathOf(data.Id) == null) return "";
         EnsureDir();
         try
         {
-            File.WriteAllText(PathOf(data.Id),
+            File.WriteAllText(PathOf(data.Id)!,
                 JsonSerializer.Serialize(data, JsonOptions));
             return data.Id;
         }
@@ -123,7 +128,8 @@ public static class ReplayStore
         if (string.IsNullOrEmpty(id)) return null;
         try
         {
-            string path = PathOf(id);
+            string? path = PathOf(id);
+            if (path == null) return null;
             if (!File.Exists(path)) return null;
             var data = JsonSerializer.Deserialize<ReplayData>(File.ReadAllText(path), JsonOptions);
             if (data != null) data.Id = id;
@@ -150,7 +156,8 @@ public static class ReplayStore
         if (string.IsNullOrEmpty(id)) return;
         try
         {
-            string path = PathOf(id);
+            string? path = PathOf(id);
+            if (path == null) return;
             if (File.Exists(path)) File.Delete(path);
         }
         catch (Exception e)
@@ -159,7 +166,11 @@ public static class ReplayStore
         }
     }
 
-    public static bool Exists(string id) => !string.IsNullOrEmpty(id) && File.Exists(PathOf(id));
+    public static bool Exists(string id)
+    {
+        string? path = PathOf(id);
+        return path != null && File.Exists(path);
+    }
 
     /// <summary>清空全部回放（清除成绩时用）。</summary>
     public static void DeleteAll()
