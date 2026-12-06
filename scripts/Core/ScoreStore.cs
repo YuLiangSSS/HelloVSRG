@@ -323,8 +323,9 @@ public static class ScoreStore
     public static bool Submit(string chartPath, ScoreRecord record)
     {
         if (string.IsNullOrEmpty(chartPath)) return false;
-        // 自动回放（AUTO）默认不记成绩：既不进历史，也不参与最佳
-        if (record == null || record.Autoplay) return false;
+        // 自动回放（AUTO）默认不记成绩：既不进历史，也不参与最佳。
+        // ModsStorage 里的 A 是同一信息的兜底，防止自动演示被误走 StartPlay 后混入排名。
+        if (record == null || record.Autoplay || HasAutoplayFlag(record.ModsStorage)) return false;
         if (string.IsNullOrWhiteSpace(record.ModsStorage))
         {
             var legacyMods = new GameMods
@@ -389,6 +390,14 @@ public static class ScoreStore
         bool improved = record.Ranked && (before == null || after == record);
         Changed?.Invoke();
         return improved;
+    }
+
+    private static bool HasAutoplayFlag(string? storage)
+    {
+        if (string.IsNullOrEmpty(storage)) return false;
+        foreach (string part in storage.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (string.Equals(part.Trim(), "A", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     /// <summary>

@@ -333,6 +333,14 @@ public sealed partial class ResultScreen : Screen
             mods.FreezeRandomSeeds();
         }
 
+        // AUTO 结算页的“重试”应重开自动演示；直接 StartPlay 会把 AUTO 当成普通对局，
+        // 甚至让没有输入的自动结算变成可排名成绩。
+        if (_record.Autoplay)
+        {
+            Game.Instance?.StartAutoplay(_chart, 0, mods);
+            return;
+        }
+
         PracticeSettings? practice = null;
         if (_record.Practice)
         {

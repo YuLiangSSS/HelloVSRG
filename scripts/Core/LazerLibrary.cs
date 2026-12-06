@@ -147,8 +147,10 @@ public static class LazerLibrary
             }
 
             // 没有磁盘缓存：读取 realm。调用方（预热任务/导入任务）保证不在 UI 主线程。
+            // 即使有个别谱面损坏，也把成功解析出的歌放进内存，避免整库在当前会话里不可见；
+            // 只有完整无错的解析结果才写磁盘，防止把缺歌状态持久化。
             var summary = LazerImporter.Read(full, false, null);
-            if (summary.Errors.Count == 0) Store(full, summary.Sets);
+            Store(full, summary.Sets, persist: summary.Errors.Count == 0);
             return CloneSets(summary.Sets);
         }
     }
@@ -194,7 +196,11 @@ public static class LazerLibrary
         return task;
     }
 
-    public static void Store(string realmPath, List<SongSet> sets)
+    /// <summary>
+    /// 把解析结果放进内存缓存；persist 为 true 时同时写磁盘目录。
+    /// 部分失败（仍有可用歌曲）时只进内存，避免缺歌状态被持久化。
+    /// </summary>
+    public static void Store(string realmPath, List<SongSet> sets, bool persist = true)
     {
         if (string.IsNullOrWhiteSpace(realmPath)) return;
 
@@ -213,7 +219,7 @@ public static class LazerLibrary
             Memory[full] = entry;
             _version++;
         }
-        SaveCatalog(full, entry);
+        if (persist) SaveCatalog(full, entry);
         ChartLibrary.InvalidateCache();
     }
 

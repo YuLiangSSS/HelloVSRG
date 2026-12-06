@@ -622,12 +622,8 @@ public sealed partial class PlayScreen : Screen
         _judgeSet = JudgeSets.ResolveById(replay.JudgeSetId, chart.OverallDifficulty);
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
-        _startDelay = ReplayStartDelay();
-        _songTime = Math.Min(-_startDelay, AudioStartSongTime());
-        _smoothSongTime = _songTime;
-        _visualSongTime = _songTime;
-        _visualHoldUntil = _songTime + _stutterInterval;
 
+        // 起始时间在 Build() 里初始化：那时 _audio 才创建好，能正确读取输出延迟与偏移。
         // 旧回放 / 手工回放文件输入顺序可能不严格；按时间稳定排序后再重演。
         replay.Inputs.RemoveAll(input => !double.IsFinite(input.Time)
             || input.Column < 0 || input.Column >= _keyCount);
@@ -4109,6 +4105,13 @@ public sealed partial class PlayScreen : Screen
         if (_autoplay != null)
         {
             Game.Instance?.StartAutoplay(_chart, 0, _mods.Clone());
+            return;
+        }
+
+        // 回放中的重试是“重新看一遍回放”，不能把回放变成真实对局。
+        if (_replay != null)
+        {
+            Game.Instance?.ShowReplay(_chart, _replay);
             return;
         }
 

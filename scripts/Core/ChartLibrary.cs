@@ -167,6 +167,10 @@ public static class ChartLibrary
         {
             foreach (var folder in Directory.GetDirectories(root))
             {
+                // 导入事务的暂存目录不是歌曲；异常退出残留时也不能进入曲库。
+                if (Path.GetFileName(folder).StartsWith(".import-", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 var song = LoadSong(folder);
                 if (song != null && song.Charts.Count > 0)
                 {
@@ -224,6 +228,7 @@ public static class ChartLibrary
             foreach (var folder in Directory.GetDirectories(root))
             {
                 if (!seenFolders.Add(folder)) continue;
+                if (Path.GetFileName(folder).StartsWith(".import-", StringComparison.OrdinalIgnoreCase)) continue;
 
                 // 该子目录里直接有 .osu → 当一首歌
                 if (Directory.GetFiles(folder, "*.osu", SearchOption.TopDirectoryOnly).Length > 0)
@@ -243,6 +248,7 @@ public static class ChartLibrary
                 foreach (var sub in Directory.GetDirectories(folder))
                 {
                     if (!seenFolders.Add(sub)) continue;
+                    if (Path.GetFileName(sub).StartsWith(".import-", StringComparison.OrdinalIgnoreCase)) continue;
                     var song = LoadSong(sub);
                     if (song != null && song.Charts.Count > 0)
                     {

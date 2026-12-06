@@ -145,26 +145,43 @@ public static class OszImporter
                 onProgress?.Invoke(done / (float)count,
                     Loc.T("import.groupProgress", packName, done + 1, count));
 
+                string? stagingFolder = null;
                 try
                 {
                     var files = CollectGroupFiles(entries, group);
-                    string folder = CreateSongFolder(group, targetRoot);
-                    var extracted = ExtractFiles(files, folder, summary);
+                    string folder = ResolveSongFolder(group, targetRoot);
+                    string root = Path.GetDirectoryName(folder)!;
+                    Directory.CreateDirectory(root);
+                    stagingFolder = Path.Combine(root, $".import-{Guid.NewGuid():N}");
+                    Directory.CreateDirectory(stagingFolder);
+
+                    int errorsBefore = summary.Errors.Count;
+                    var extracted = ExtractFiles(files, stagingFolder, summary);
                     int importedCharts = 0;
                     foreach (var chart in group)
                     {
                         if (extracted.Contains(chart.EntryName)) importedCharts++;
                     }
 
-                    if (importedCharts > 0)
+                    // 任何一个文件解包失败都不能覆盖旧歌曲目录：保留旧版本，整组放弃。
+                    if (summary.Errors.Count > errorsBefore || importedCharts == 0)
                     {
-                        summary.Songs++;
-                        summary.Charts += importedCharts;
+                        TryDeleteDirectory(stagingFolder);
+                        continue;
                     }
+
+                    CommitSongFolder(stagingFolder, folder);
+                    stagingFolder = null;
+                    summary.Songs++;
+                    summary.Charts += importedCharts;
                 }
                 catch (Exception e)
                 {
                     summary.Errors.Add($"{group[0].Info.DisplayLine}: {e.Message}");
+                }
+                finally
+                {
+                    if (stagingFolder != null) TryDeleteDirectory(stagingFolder);
                 }
 
                 done++;
@@ -224,7 +241,8 @@ public static class OszImporter
         }
     }
 
-    private static string CreateSongFolder(List<ZipChart> group, string? targetRoot = null)
+    /// <summary>计算目标歌曲文件夹，不直接创建；真正写入由 CommitSongFolder 原子替换。</summary>
+    private static string ResolveSongFolder(List<ZipChart> group, string? targetRoot = null)
     {
         string root = string.IsNullOrWhiteSpace(targetRoot) ? ChartLibrary.MapsetPath : targetRoot!;
         Directory.CreateDirectory(root);
@@ -232,15 +250,52 @@ public static class OszImporter
         string sanitized = Sanitize(SongFolderName(group));
         string folder = Path.Combine(root, sanitized);
 
-        // 重复导入同一首歌：复用已有文件夹，直接覆盖（避免出现 "xxx (2)" 的重复条目）
+        // 重复导入同一首歌：复用已有文件夹，解包成功后再整体替换，避免失败时损坏旧文件。
         if (Directory.Exists(folder) && IsSameSong(folder, group)) return folder;
 
         int n = 2;
         while (Directory.Exists(folder))
             folder = Path.Combine(root, $"{sanitized} ({n++})");
 
-        Directory.CreateDirectory(folder);
         return folder;
+    }
+
+    /// <summary>
+    /// 把 staging 目录提交为目标歌曲目录：已有目录先改名备份，成功后删除备份；
+    /// 中途失败则恢复旧目录，保证重复导入失败不会破坏原有歌曲。
+    /// </summary>
+    private static void CommitSongFolder(string stagingFolder, string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            Directory.Move(stagingFolder, folder);
+            return;
+        }
+
+        string backup = Path.Combine(Path.GetDirectoryName(folder)!,
+            $".import-bak-{Guid.NewGuid():N}");
+        Directory.Move(folder, backup);
+        try
+        {
+            Directory.Move(stagingFolder, folder);
+        }
+        catch
+        {
+            if (!Directory.Exists(folder) && Directory.Exists(backup))
+                Directory.Move(backup, folder);
+            throw;
+        }
+
+        TryDeleteDirectory(backup);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+        }
+        catch { /* 清理失败不阻断导入 */ }
     }
 
     private static string SongFolderName(List<ZipChart> group)

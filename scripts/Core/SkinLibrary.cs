@@ -401,9 +401,19 @@ public static class SkinLibrary
             StringComparison.Ordinal);
     }
 
+    /// <summary>游戏运行时写进皮肤目录的配置文件，不属于皮肤包内容。</summary>
+    private static readonly HashSet<string> RuntimeConfigFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "VSRGConfig.json",
+        "hellovsrgtuning.json",
+        "hud.json",
+        "colors.json",
+    };
+
     private static string ComputePackageSignature(string folder)
     {
         var files = new List<string>(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+        files.RemoveAll(file => RuntimeConfigFiles.Contains(Path.GetFileName(file)));
         files.Sort((a, b) => string.Compare(
             Path.GetRelativePath(folder, a).Replace('\\', '/'),
             Path.GetRelativePath(folder, b).Replace('\\', '/'),
