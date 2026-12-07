@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -705,10 +706,44 @@ public sealed partial class LibraryScreen : Screen
     {
         if (!SongFolders.SetEnabled(folder, enabled)) return;
 
-        ChartLibrary.InvalidateCache();
-        TriggerRescan();
+        // 只重建「启用文件夹」的组合视图，保留各文件夹已有扫描结果 / lazer 解析缓存。
+        // 这样取消勾选只是从选歌列表移除，不销毁缓存；重新勾选不必重读 realm。
+        if (!ChartLibrary.InvalidateCombinedCacheOnly())
+            ChartLibrary.InvalidateCache();
+        SongLibraryCache.Invalidate();
+        RefreshLibraryStatusFromScan();
         RefreshFolderList();
-        if (enabled) DifficultyPrefillService.ScheduleImportedWarmup();
+        if (enabled)
+        {
+            DifficultyPrefillService.ScheduleImportedWarmup();
+            if (folder.Type == SongFolderType.Lazer)
+                _ = RefreshLazerFolderAsync(folder);
+        }
+    }
+
+    /// <summary>
+    /// 重新勾选 lazer 文件夹时，若内存里还没有预热结果，从磁盘 catalog 恢复；
+    /// 这一步放到后台，避免在曲库页主线程卡住。
+    /// </summary>
+    private async Task RefreshLazerFolderAsync(SongFolder folder)
+    {
+        try
+        {
+            await Task.Run(() => LazerLibrary.GetSongs(folder.Path));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"lazer 曲库恢复失败 {folder.Path}: {e.Message}");
+            return;
+        }
+
+        if (!IsInstanceValid(this)) return;
+        ChartLibrary.InvalidateCombinedCacheOnly();
+        SongLibraryCache.Invalidate();
+        var songs = await Task.Run(() => ChartLibrary.Scan());
+        if (!IsInstanceValid(this)) return;
+        RefreshLibraryStatusFromSongs(songs);
+        RefreshFolderList();
     }
 
     private void OnRemoveFolder(SongFolder folder)
@@ -898,7 +933,15 @@ public sealed partial class LibraryScreen : Screen
     {
         ChartLibrary.InvalidateCache();
         SongLibraryCache.Invalidate();
-        var songs = ChartLibrary.Scan();
+        RefreshLibraryStatusFromScan();
+    }
+
+    /// <summary>从当前扫描结果刷新状态行与统计（不主动清缓存）。</summary>
+    private void RefreshLibraryStatusFromScan()
+        => RefreshLibraryStatusFromSongs(ChartLibrary.Scan());
+
+    private void RefreshLibraryStatusFromSongs(List<SongSet> songs)
+    {
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;
         _status.Text = Ui.T("library.library", songs.Count, charts);

@@ -147,10 +147,10 @@ public static class LazerLibrary
             }
 
             // 没有磁盘缓存：读取 realm。调用方（预热任务/导入任务）保证不在 UI 主线程。
-            // 即使有个别谱面损坏，也把成功解析出的歌放进内存，避免整库在当前会话里不可见；
-            // 只有完整无错的解析结果才写磁盘，防止把缺歌状态持久化。
+            // 即使有个别谱面损坏，也把成功解析出的歌放进内存；只要读到了歌曲就写入磁盘缓存，
+            // 避免下一次启动又为同一个大 realm 花几十分钟，用户可手动「重新导入歌曲」刷新。
             var summary = LazerImporter.Read(full, false, null);
-            Store(full, summary.Sets, persist: summary.Errors.Count == 0);
+            Store(full, summary.Sets, persist: summary.Sets.Count > 0);
             return CloneSets(summary.Sets);
         }
     }

@@ -26,6 +26,12 @@ public static class ChartLibrary
     private static bool _cacheBypass;
     private static readonly object ScanGate = new();
 
+    /// <summary>
+    /// 各谱面文件夹自己的解析结果。切换「参与曲库」勾选时只重建组合列表，
+    /// 不重新扫盘 / 重读 lazer realm，这样取消再勾选可以瞬时恢复。
+    /// </summary>
+    private static readonly Dictionary<string, List<SongSet>> FolderCache = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
     public static void InvalidateCache()
     {
@@ -33,6 +39,22 @@ public static class ChartLibrary
         {
             _cache = null;
             _cacheBypass = true;
+            FolderCache.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 只丢弃组合后的列表，保留各文件夹的扫描结果；文件夹勾选变化时用。
+    /// 返回 false 表示还没有任何文件夹缓存，调用方应走一次完整扫描。
+    /// </summary>
+    public static bool InvalidateCombinedCacheOnly()
+    {
+        lock (ScanGate)
+        {
+            if (FolderCache.Count == 0) return false;
+            _cache = null;
+            _cacheBypass = false;
+            return true;
         }
     }
 
@@ -164,51 +186,85 @@ public static class ChartLibrary
 
         // 默认谱面目录也要尊重勾选：取消勾选后暂时从曲库组合里移除
         if (SongFolders.MapsetEnabled)
-        {
-            foreach (var folder in Directory.GetDirectories(root))
-            {
-                // 导入事务的暂存目录不是歌曲；异常退出残留时也不能进入曲库。
-                if (Path.GetFileName(folder).StartsWith(".import-", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var song = LoadSong(folder);
-                if (song != null && song.Charts.Count > 0)
-                {
-                    song.SourceRoot = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                    TagSource(song, root);
-                    songs.Add(song);
-                }
-            }
-        }
+            songs.AddRange(GetOrScanMapset(root));
 
         // 外部注册的谱面文件夹（beatoraja/Rizu 风格的歌曲文件夹系统）
         foreach (var reg in SongFolders.All)
         {
             if (!reg.Enabled) continue;
-
-            // lazer 不是普通目录：直接读 realm + files 哈希库，SongSet 里只存文件引用
-            if (reg.Type == SongFolderType.Lazer)
-            {
-                if (!File.Exists(reg.Path)) continue;
-                // 只读已预热的内存缓存；首次 1GB+ realm 的读取放到后台预热，避免卡主线程
-                foreach (var virtualSong in LazerLibrary.TryGetSongs(reg.Path))
-                {
-                    virtualSong.SourceRoot = SourceDisplayName(reg);
-                    TagSource(virtualSong, reg.Path);
-                    songs.Add(virtualSong);
-                }
-                continue;
-            }
-
-            if (!SongFolders.IsSupported(reg.Type)) continue;
-            if (!Directory.Exists(reg.Path)) continue;
-
-            ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
+            songs.AddRange(GetOrScanFolder(reg));
         }
 
         DisambiguateNames(songs);
 
         songs.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase));
+        return songs;
+    }
+
+    /// <summary>扫描默认 Mapset 目录（缓存到 FolderCache，切换勾选时直接复用）。</summary>
+    private static List<SongSet> GetOrScanMapset(string root)
+    {
+        const string cacheKey = "<mapset>";
+        if (FolderCache.TryGetValue(cacheKey, out var cached)) return cached;
+
+        var songs = new List<SongSet>();
+        foreach (var folder in Directory.GetDirectories(root))
+        {
+            // 导入事务的暂存目录不是歌曲；异常退出残留时也不能进入曲库。
+            if (Path.GetFileName(folder).StartsWith(".import-", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var song = LoadSong(folder);
+            if (song != null && song.Charts.Count > 0)
+            {
+                song.SourceRoot = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                TagSource(song, root);
+                songs.Add(song);
+            }
+        }
+
+        FolderCache[cacheKey] = songs;
+        return songs;
+    }
+
+    /// <summary>扫描一个外部文件夹（缓存到 FolderCache；仅勾选变化时不会重新扫描）。</summary>
+    private static List<SongSet> GetOrScanFolder(SongFolder reg)
+    {
+        string cacheKey = reg.Type == SongFolderType.Lazer
+            ? "lazer:" + reg.Path
+            : $"{(int)reg.Type}:{reg.Path}";
+        if (FolderCache.TryGetValue(cacheKey, out var cached)) return cached;
+
+        var songs = new List<SongSet>();
+
+        // lazer 不是普通目录：直接读 realm + files 哈希库，SongSet 里只存文件引用
+        if (reg.Type == SongFolderType.Lazer)
+        {
+            if (File.Exists(reg.Path))
+            {
+                // 只读已预热的内存缓存；首次 1GB+ realm 的读取放到后台预热，避免卡主线程
+                var cachedSongs = LazerLibrary.TryGetSongs(reg.Path);
+                if (cachedSongs.Count == 0)
+                {
+                    // 尚未预热（不是这个文件夹真的为空）时不要把空结果缓存下来，
+                    // 等后台 Warmup 完成后再扫一次。
+                    return songs;
+                }
+
+                foreach (var virtualSong in cachedSongs)
+                {
+                    virtualSong.SourceRoot = SourceDisplayName(reg);
+                    TagSource(virtualSong, reg.Path);
+                    songs.Add(virtualSong);
+                }
+            }
+        }
+        else if (SongFolders.IsSupported(reg.Type) && Directory.Exists(reg.Path))
+        {
+            ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
+        }
+
+        FolderCache[cacheKey] = songs;
         return songs;
     }
 

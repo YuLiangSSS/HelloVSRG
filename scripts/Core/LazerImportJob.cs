@@ -184,11 +184,10 @@ public static class LazerImportJob
                 }
             });
 
-            // 部分失败时仍把可用歌曲放进内存，避免本次会话整个曲库消失；
-            // 只有完整解析结果才持久化，防止缺歌状态写进磁盘。
-            // 读取收藏夹不会改变歌曲集合，同样可以安全落盘，避免下次启动重复解析大 realm。
+            // 部分失败时仍把可用歌曲放进缓存，避免下次启动/切换文件夹时重新解析几十分钟的大 realm；
+            // 曲库页的「重新导入歌曲」可以随时强制刷新。
             if (summary.Sets.Count > 0)
-                LazerLibrary.Store(realmPath, summary.Sets, persist: summary.Errors.Count == 0);
+                LazerLibrary.Store(realmPath, summary.Sets, persist: true);
         }
         catch (Exception e)
         {
