@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -16,6 +17,9 @@ namespace HelloVSRG.Screens;
 public sealed partial class StatsScreen : Screen
 {
     private readonly Color _hair = new(1f, 0.95f, 0.86f, 0.08f);
+
+    private HBoxContainer _summary = null!;
+    private HBoxContainer _body = null!;
 
     protected override void Build()
     {
@@ -32,21 +36,48 @@ public sealed partial class StatsScreen : Screen
         actions.AddChild(Ui.MakeGhostButton(Ui.T("keystats.title"), () => Game.Instance?.ShowKeyStats(), Ui.Fs(12)));
         actions.AddChild(Ui.MakeDangerButton(Ui.T("score.clearAll"), OnClearAll, Ui.Fs(12)));
 
-        var data = Collect();
+        var loading = Ui.MakeLabel(Ui.T("select.loading"), 18, Ui.Accent);
+        loading.HorizontalAlignment = HorizontalAlignment.Center;
+        loading.VerticalAlignment = VerticalAlignment.Center;
+        loading.SizeFlagsVertical = SizeFlags.ExpandFill;
+        column.AddChild(loading);
 
-        var summary = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(235)) };
-        summary.AddThemeConstantOverride("separation", Ui.Px(12));
-        column.AddChild(summary);
+        _summary = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(235)) };
+        _summary.AddThemeConstantOverride("separation", Ui.Px(12));
+        _summary.Visible = false;
+        column.AddChild(_summary);
 
-        summary.AddChild(BuildRatingCard(data.PlayerRating));
-        summary.AddChild(BuildMetricGrid(data));
+        _body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        _body.AddThemeConstantOverride("separation", Ui.Px(12));
+        _body.Visible = false;
+        column.AddChild(_body);
 
-        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", Ui.Px(12));
-        column.AddChild(body);
+        _ = LoadStatsAsync(loading);
+    }
 
-        body.AddChild(BuildTopPlays(data));
-        body.AddChild(BuildRecent(data));
+    private async Task LoadStatsAsync(Label loading)
+    {
+        try
+        {
+            // 扫描与成绩汇总都放后台，进入统计页不再同步扫盘。
+            var songs = await ChartLibrary.ScanAsync();
+            var data = await Task.Run(() => Collect(songs));
+            if (!IsInstanceValid(this)) return;
+
+            loading.QueueFree();
+            _summary.AddChild(BuildRatingCard(data.PlayerRating));
+            _summary.AddChild(BuildMetricGrid(data));
+            _body.AddChild(BuildTopPlays(data));
+            _body.AddChild(BuildRecent(data));
+            _summary.Visible = true;
+            _body.Visible = true;
+        }
+        catch (Exception e)
+        {
+            if (!IsInstanceValid(this)) return;
+            loading.Text = Ui.T("select.libraryLoadFailed", e.Message);
+            GD.PushWarning($"统计页加载失败：{e.Message}");
+        }
     }
 
     private readonly record struct StatsData(
@@ -54,9 +85,8 @@ public sealed partial class StatsScreen : Screen
         List<(double value, ChartInfo chart, SongSet song, ScoreRecord rec)> Performances,
         List<(DateTime at, ChartInfo chart, SongSet song, ScoreRecord rec)> Recent);
 
-    private static StatsData Collect()
+    private static StatsData Collect(List<SongSet> songs)
     {
-        var songs = ChartLibrary.Scan();
         int totalCharts = 0;
         foreach (var s in songs) totalCharts += s.Charts.Count;
 

@@ -35,6 +35,10 @@ public sealed partial class LibraryScreen : Screen
     private VBoxContainer _folderRows = null!;
     private readonly List<string> _lines = new();
     private bool _busy;
+    private bool _rescanBusy;
+    private bool _folderBusy;
+    private int _refreshVersion;
+    private int _overviewVersion;
 
     // 后台 lazer 任务观察状态
     private int _jobVersionSeen = -1;
@@ -95,6 +99,9 @@ public sealed partial class LibraryScreen : Screen
 
         _realmDialog = MakeRealmDialog();
         AddChild(_realmDialog);
+
+        // 曲库统计走后台扫描；这里绝不调用 ChartLibrary.Scan()，否则会和启动预热抢锁。
+        _ = RefreshOverviewStatsAsync();
     }
 
     private Control BuildImportCard()
@@ -181,7 +188,6 @@ public sealed partial class LibraryScreen : Screen
         stats.AddChild(Metric(Ui.T("library.songs"), Ui.Accent, out _songCount));
         stats.AddChild(Metric(Ui.T("library.charts"), Ui.Pink, out _chartCount));
         stats.AddChild(Metric(Ui.T("library.skins"), Ui.Success, out _skinCount));
-        RefreshOverviewStats();
         box.AddChild(stats);
 
         box.AddChild(Ui.MakeDivider());
@@ -207,17 +213,32 @@ public sealed partial class LibraryScreen : Screen
         return box;
     }
 
-    private void RefreshOverviewStats(List<SongSet>? songs = null)
+    private async Task RefreshOverviewStatsAsync(List<SongSet>? songs = null)
     {
         if (_songCount == null || _chartCount == null || _skinCount == null) return;
 
-        songs ??= ChartLibrary.Scan();
-        int charts = 0;
-        foreach (var song in songs) charts += song.Charts.Count;
+        int request = ++_overviewVersion;
+        _songCount.Text = "···";
+        _chartCount.Text = "···";
+        _skinCount.Text = "···";
 
-        _songCount.Text = songs.Count.ToString("000");
-        _chartCount.Text = charts.ToString("000");
-        _skinCount.Text = SkinLibrary.Scan().Count.ToString("000");
+        try
+        {
+            songs ??= await ChartLibrary.ScanAsync();
+            int skinCount = (await SkinLibrary.ScanAsync()).Count;
+            if (!IsInstanceValid(this) || request != _overviewVersion) return;
+
+            int charts = 0;
+            foreach (var song in songs) charts += song.Charts.Count;
+
+            _songCount.Text = songs.Count.ToString("000");
+            _chartCount.Text = charts.ToString("000");
+            _skinCount.Text = skinCount.ToString("000");
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"曲库概览刷新失败：{e.Message}");
+        }
     }
 
     private static Control PathLine(string text, string tooltip)
@@ -305,15 +326,18 @@ public sealed partial class LibraryScreen : Screen
         OS.ShellShowInFileManager(AppPaths.DataRoot);
     }
 
-    private void OnRescanPressed()
+    private async void OnRescanPressed()
     {
-        ChartLibrary.InvalidateCache();
-        SongLibraryCache.Invalidate();
-        var songs = ChartLibrary.Scan();
-        int charts = 0;
-        foreach (var s in songs) charts += s.Charts.Count;
-        _status.Text = Ui.T("library.library", songs.Count, charts);
-        RefreshOverviewStats(songs);
+        if (_rescanBusy) return;
+        _rescanBusy = true;
+        try
+        {
+            await RefreshLibraryAfterChangeAsync(invalidate: true, updateStatus: true, showBusy: true);
+        }
+        finally
+        {
+            _rescanBusy = false;
+        }
     }
 
     // ---------- lazer 数据导入 ----------
@@ -363,7 +387,7 @@ public sealed partial class LibraryScreen : Screen
         _lazerFolderPicker?.PopupCentered(new Vector2I(1100, 700));
     }
 
-    private void OnLazerFolderSelected(string path)
+    private async void OnLazerFolderSelected(string path)
     {
         if (_busy) return;
         if (LazerImportJob.IsBusy)
@@ -372,7 +396,20 @@ public sealed partial class LibraryScreen : Screen
             return;
         }
 
-        var realms = LazerImporter.FindRealms(path);
+        // 递归找 .realm 也可能碰到大目录 / 慢盘，放到后台。
+        List<string> realms;
+        try
+        {
+            realms = await Task.Run(() => LazerImporter.FindRealms(path));
+        }
+        catch (Exception e)
+        {
+            Game.Instance?.Notify(Ui.T("library.lazerNoRealm"), "error");
+            GD.PushWarning($"lazer realm 扫描失败：{e.Message}");
+            return;
+        }
+
+        if (!IsInstanceValid(this)) return;
         if (realms.Count == 0)
         {
             Game.Instance?.Notify(Ui.T("library.lazerNoRealm"), "error");
@@ -457,9 +494,9 @@ public sealed partial class LibraryScreen : Screen
             _status.Text = summary.Errors.Count > 0
                 ? Ui.T("library.doneWithErrors", summary.Songs, summary.Charts, summary.Errors.Count)
                 : Ui.T("library.done", summary.Songs, summary.Charts);
-            // 读取完成后目标目录已注册，刷新歌曲文件夹列表
+            // 读取完成后目标目录已注册，刷新歌曲文件夹列表与统计（统计走后台扫描）
             RefreshFolderList();
-            RefreshOverviewStats();
+            _ = RefreshOverviewStatsAsync();
         }
         else if (!string.IsNullOrWhiteSpace(state.Status))
         {
@@ -550,7 +587,8 @@ public sealed partial class LibraryScreen : Screen
 
             if (ext == ".osk")
             {
-                var result = SkinLibrary.ImportOsk(target);
+                // 解压 / 复制皮肤可能很大，放后台线程，避免导入时界面卡住。
+                var result = await Task.Run(() => SkinLibrary.ImportOsk(target));
                 AppendLog(result.Message);
 
                 if (result.Ok)
@@ -594,11 +632,11 @@ public sealed partial class LibraryScreen : Screen
         AppendLog(Ui.T("library.allDone", songs, charts, skins));
         AppendLog(Ui.T("library.goSelect"));
 
-        // 曲库变了：失效扫描缓存与选歌快照；设置开启时广播，让选歌界面当场重扫。
+        // 曲库变了：失效扫描缓存与选歌快照；统计与列表刷新全部后台完成。
         // 同时后台为新导入的谱面补难度 SQLite，任务完成会弹右上角通知。
         ChartLibrary.InvalidateCache();
         SongLibraryCache.Invalidate();
-        RefreshOverviewStats();
+        _ = RefreshLibraryAfterChangeAsync(invalidate: false, updateStatus: false, showBusy: false);
         if (Settings.ImportAutoRefresh) ChartLibrary.NotifyImported();
         DifficultyPrefillService.ScheduleImportedWarmup();
     }
@@ -654,7 +692,7 @@ public sealed partial class LibraryScreen : Screen
             {
                 RefreshFolderList();
                 Game.Instance?.Notify(Ui.T("folders.added", System.IO.Path.GetFileName(_pendingPath)), "success");
-                TriggerRescan();
+                _ = RefreshLibraryAfterChangeAsync(invalidate: true, updateStatus: true, showBusy: true);
                 DifficultyPrefillService.ScheduleImportedWarmup();
             }
             else
@@ -711,13 +749,19 @@ public sealed partial class LibraryScreen : Screen
         if (!ChartLibrary.InvalidateCombinedCacheOnly())
             ChartLibrary.InvalidateCache();
         SongLibraryCache.Invalidate();
-        RefreshLibraryStatusFromScan();
         RefreshFolderList();
+
         if (enabled)
         {
             DifficultyPrefillService.ScheduleImportedWarmup();
             if (folder.Type == SongFolderType.Lazer)
                 _ = RefreshLazerFolderAsync(folder);
+            else
+                _ = RefreshLibraryAfterChangeAsync(invalidate: false, updateStatus: true, showBusy: true);
+        }
+        else
+        {
+            _ = RefreshLibraryAfterChangeAsync(invalidate: false, updateStatus: true, showBusy: true);
         }
     }
 
@@ -727,33 +771,64 @@ public sealed partial class LibraryScreen : Screen
     /// </summary>
     private async Task RefreshLazerFolderAsync(SongFolder folder)
     {
+        int request = ++_refreshVersion;
+        _status.Text = Ui.T("library.rescanning");
         try
         {
             await Task.Run(() => LazerLibrary.GetSongs(folder.Path));
+            if (!IsInstanceValid(this) || request != _refreshVersion) return;
+
+            ChartLibrary.InvalidateCombinedCacheOnly();
+            SongLibraryCache.Invalidate();
+            var songs = await ChartLibrary.ScanAsync();
+            if (!IsInstanceValid(this) || request != _refreshVersion) return;
+            RefreshLibraryStatusFromSongs(songs);
         }
         catch (Exception e)
         {
             GD.PushWarning($"lazer 曲库恢复失败 {folder.Path}: {e.Message}");
-            return;
         }
-
-        if (!IsInstanceValid(this)) return;
-        ChartLibrary.InvalidateCombinedCacheOnly();
-        SongLibraryCache.Invalidate();
-        var songs = await Task.Run(() => ChartLibrary.Scan());
-        if (!IsInstanceValid(this)) return;
-        RefreshLibraryStatusFromSongs(songs);
-        RefreshFolderList();
     }
 
-    private void OnRemoveFolder(SongFolder folder)
+    private async void OnRemoveFolder(SongFolder folder)
     {
-        if (folder.IsDefault) return;
-        if (!SongFolders.Remove(folder)) return;
+        if (folder.IsDefault || _folderBusy) return;
+        _folderBusy = true;
 
-        RefreshFolderList();
-        TriggerRescan();
-        Game.Instance?.Notify(Ui.T("folders.removed", System.IO.Path.GetFileName(folder.Path)), "success");
+        string name = System.IO.Path.GetFileName(folder.Path);
+        int progressId = Game.Instance?.BeginProgress(Ui.T("folders.removing", name)) ?? -1;
+
+        try
+        {
+            // 只移除注册表，不删磁盘文件；先更新行列表，再在后台重扫统计。
+            if (!SongFolders.Remove(folder))
+            {
+                FinishProgress(progressId, Ui.T("folders.removeFailed", name), "error", 5.0);
+                return;
+            }
+
+            RefreshFolderList();
+            _status.Text = Ui.T("folders.removing", name);
+            await RefreshLibraryAfterChangeAsync(invalidate: true, updateStatus: true, showBusy: false);
+
+            // 移除本身已成功；即使统计刷新失败也不改报移除失败。
+            FinishProgress(progressId, Ui.T("folders.removed", name), "success", 5.0);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"移除歌曲文件夹失败 {folder.Path}: {e.Message}");
+            FinishProgress(progressId, Ui.T("folders.removeFailed", e.Message), "error", 5.0);
+        }
+        finally
+        {
+            _folderBusy = false;
+        }
+    }
+
+    private static void FinishProgress(int id, string message, string kind, double life)
+    {
+        if (id >= 0) Game.Instance?.FinishProgress(id, message, kind, life);
+        else Game.Instance?.Notify(message, kind, life);
     }
 
     private void RefreshFolderList()
@@ -928,24 +1003,45 @@ public sealed partial class LibraryScreen : Screen
         _lazerButton.Disabled = _busy || LazerImportJob.IsBusy;
     }
 
-    /// <summary>重新扫描并更新状态行。</summary>
-    private void TriggerRescan()
+    /// <summary>
+    /// 曲库变化后的统一刷新：失效缓存 → 后台扫描 → 回主线程更新状态与统计。
+    /// 扫描期间界面保持可操作，重复操作以最后一次为准。
+    /// </summary>
+    private async Task<bool> RefreshLibraryAfterChangeAsync(bool invalidate, bool updateStatus, bool showBusy)
     {
-        ChartLibrary.InvalidateCache();
-        SongLibraryCache.Invalidate();
-        RefreshLibraryStatusFromScan();
-    }
+        int request = ++_refreshVersion;
+        if (invalidate)
+        {
+            ChartLibrary.InvalidateCache();
+            SongLibraryCache.Invalidate();
+        }
+        if (showBusy && _status != null)
+            _status.Text = Ui.T("library.rescanning");
 
-    /// <summary>从当前扫描结果刷新状态行与统计（不主动清缓存）。</summary>
-    private void RefreshLibraryStatusFromScan()
-        => RefreshLibraryStatusFromSongs(ChartLibrary.Scan());
+        try
+        {
+            var songs = await ChartLibrary.ScanAsync();
+            if (!IsInstanceValid(this) || request != _refreshVersion) return false;
+
+            if (updateStatus) RefreshLibraryStatusFromSongs(songs);
+            else _ = RefreshOverviewStatsAsync(songs);
+            return true;
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"后台刷新曲库失败：{e.Message}");
+            if (IsInstanceValid(this) && request == _refreshVersion && _status != null)
+                _status.Text = Ui.T("select.libraryLoadFailed", e.Message);
+            return false;
+        }
+    }
 
     private void RefreshLibraryStatusFromSongs(List<SongSet> songs)
     {
         int charts = 0;
         foreach (var s in songs) charts += s.Charts.Count;
         _status.Text = Ui.T("library.library", songs.Count, charts);
-        RefreshOverviewStats(songs);
+        _ = RefreshOverviewStatsAsync(songs);
     }
 
     private void AppendLog(string line)

@@ -1,6 +1,8 @@
 using Godot;
 
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -53,7 +55,7 @@ public sealed partial class ListeningScreen : Screen
         body.AddChild(BuildVisualCard());
         column.AddChild(BuildControlDeck());
 
-        StartListening();
+        StartListeningAsync();
         UpdateSongInfo();
     }
 
@@ -226,12 +228,24 @@ public sealed partial class ListeningScreen : Screen
         return deck;
     }
 
-    private void StartListening()
+    private async void StartListeningAsync()
     {
         var music = Music;
         if (music == null) return;
 
-        var songs = ChartLibrary.Scan();
+        List<SongSet> songs;
+        try
+        {
+            // 等启动预热快照，不在听歌页主线程重新扫盘。
+            songs = new List<SongSet>(await SongLibraryCache.GetAsync());
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"听歌模式读取曲库失败：{e.Message}");
+            return;
+        }
+
+        if (!IsInstanceValid(this) || music != Music) return;
         music.SetLibrary(songs);
 
         if (music.CurrentSong == null)
@@ -252,6 +266,7 @@ public sealed partial class ListeningScreen : Screen
         }
 
         music.PreviewMode = false;
+        UpdateSongInfo();
     }
 
     private void CycleStyle()

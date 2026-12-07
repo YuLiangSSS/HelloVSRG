@@ -66,41 +66,74 @@ public static class SongFolders
 {
     private const string RegistryPath = "user://songfolders.json";
 
+    private static readonly object Gate = new();
     private static readonly List<SongFolder> Folders = new();
     private static bool _mapsetEnabled = true;
     private static SongFolder? _defaultFolder;
 
-    /// <summary>所有已注册的外部文件夹（不含默认 Mapset）。</summary>
-    public static IReadOnlyList<SongFolder> All => Folders;
+    /// <summary>所有已注册的外部文件夹（不含默认 Mapset）。返回快照，后台扫描可安全遍历。</summary>
+    public static IReadOnlyList<SongFolder> All
+    {
+        get { lock (Gate) return Folders.ToArray(); }
+    }
 
     /// <summary>默认谱面目录（Mapset）。始终存在、不可移除，但可以取消勾选。</summary>
-    public static SongFolder DefaultFolder => _defaultFolder ??= new SongFolder
+    public static SongFolder DefaultFolder
     {
-        Path = ChartLibrary.MapsetPath,
-        Type = SongFolderType.Osu,
-        Enabled = _mapsetEnabled,
-        IsDefault = true,
-    };
+        get
+        {
+            lock (Gate)
+            {
+                return _defaultFolder ??= new SongFolder
+                {
+                    Path = ChartLibrary.MapsetPath,
+                    Type = SongFolderType.Osu,
+                    Enabled = _mapsetEnabled,
+                    IsDefault = true,
+                };
+            }
+        }
+    }
 
     /// <summary>界面上展示的完整列表：默认目录在最前，然后是外部目录。</summary>
     public static IReadOnlyList<SongFolder> Entries
     {
         get
         {
-            var list = new List<SongFolder>(Folders.Count + 1) { DefaultFolder };
-            list.AddRange(Folders);
-            return list;
+            lock (Gate)
+            {
+                var defaultFolder = _defaultFolder ??= new SongFolder
+                {
+                    Path = ChartLibrary.MapsetPath,
+                    Type = SongFolderType.Osu,
+                    Enabled = _mapsetEnabled,
+                    IsDefault = true,
+                };
+                var list = new List<SongFolder>(Folders.Count + 1) { defaultFolder };
+                list.AddRange(Folders);
+                return list;
+            }
         }
     }
 
     /// <summary>默认目录当前是否参与曲库。</summary>
-    public static bool MapsetEnabled => _mapsetEnabled;
+    public static bool MapsetEnabled
+    {
+        get { lock (Gate) return _mapsetEnabled; }
+    }
 
     /// <summary>是否已有 osu 类型的外部文件夹（用于判断曲库页显示什么）。</summary>
     public static bool HasOsuFolder
-        => Folders.Exists(f => f.Type == SongFolderType.Osu);
+    {
+        get { lock (Gate) return Folders.Exists(f => f.Type == SongFolderType.Osu); }
+    }
 
     public static void Load()
+    {
+        lock (Gate) LoadCore();
+    }
+
+    private static void LoadCore()
     {
         Folders.Clear();
         _mapsetEnabled = true;
@@ -159,6 +192,11 @@ public static class SongFolders
 
     public static void Save()
     {
+        lock (Gate) SaveCore();
+    }
+
+    private static void SaveCore()
+    {
         try
         {
             var model = new RegistryModel { MapsetEnabled = _mapsetEnabled };
@@ -204,21 +242,24 @@ public static class SongFolders
         string normalized = NormalizePath(path);
         if (IsDefaultPath(normalized)) return false;
 
-        foreach (var f in Folders)
+        lock (Gate)
         {
-            if (string.Equals(NormalizePath(f.Path), normalized, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
+            foreach (var f in Folders)
+            {
+                if (string.Equals(NormalizePath(f.Path), normalized, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
 
-        Folders.Add(new SongFolder
-        {
-            Path = normalized,
-            Name = name ?? "",
-            Type = type,
-            Enabled = enabled,
-        });
-        Save();
-        return true;
+            Folders.Add(new SongFolder
+            {
+                Path = normalized,
+                Name = name ?? "",
+                Type = type,
+                Enabled = enabled,
+            });
+            Save();
+            return true;
+        }
     }
 
     /// <summary>
@@ -231,74 +272,83 @@ public static class SongFolders
         string normalized = NormalizePath(path);
         if (IsDefaultPath(normalized)) return DefaultFolder;
 
-        foreach (var f in Folders)
+        lock (Gate)
         {
-            if (!string.Equals(NormalizePath(f.Path), normalized, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            bool changed = false;
-            if (!f.Enabled) { f.Enabled = true; changed = true; }
-            if (!string.IsNullOrWhiteSpace(name) && !string.Equals(f.Name, name, StringComparison.Ordinal))
+            foreach (var f in Folders)
             {
-                f.Name = name;
-                changed = true;
-            }
-            if (changed) Save();
-            return f;
-        }
+                if (!string.Equals(NormalizePath(f.Path), normalized, StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-        var folder = new SongFolder
-        {
-            Path = normalized,
-            Name = name ?? "",
-            Type = type,
-            Enabled = true,
-        };
-        Folders.Add(folder);
-        Save();
-        return folder;
+                bool changed = false;
+                if (!f.Enabled) { f.Enabled = true; changed = true; }
+                if (!string.IsNullOrWhiteSpace(name) && !string.Equals(f.Name, name, StringComparison.Ordinal))
+                {
+                    f.Name = name;
+                    changed = true;
+                }
+                if (changed) Save();
+                return f;
+            }
+
+            var folder = new SongFolder
+            {
+                Path = normalized,
+                Name = name ?? "",
+                Type = type,
+                Enabled = true,
+            };
+            Folders.Add(folder);
+            Save();
+            return folder;
+        }
     }
 
     public static bool Remove(SongFolder folder)
     {
         if (folder.IsDefault || IsDefaultPath(folder.Path)) return false;
 
-        bool removed = Folders.Remove(folder);
-        if (!removed)
-            removed = Folders.RemoveAll(f =>
-                string.Equals(NormalizePath(f.Path), NormalizePath(folder.Path), StringComparison.OrdinalIgnoreCase)) > 0;
-
-        if (removed)
+        lock (Gate)
         {
-            if (folder.Type == SongFolderType.Lazer) LazerLibrary.Invalidate(folder.Path);
-            Save();
+            bool removed = Folders.Remove(folder);
+            if (!removed)
+                removed = Folders.RemoveAll(f =>
+                    string.Equals(NormalizePath(f.Path), NormalizePath(folder.Path), StringComparison.OrdinalIgnoreCase)) > 0;
+
+            if (removed)
+            {
+                if (folder.Type == SongFolderType.Lazer) LazerLibrary.Invalidate(folder.Path);
+                Save();
+            }
+            return removed;
         }
-        return removed;
     }
 
     /// <summary>勾选 / 取消勾选一个目录。默认 Mapset 只改开关，不会删除。</summary>
     public static bool SetEnabled(SongFolder folder, bool enabled)
     {
-        if (folder.IsDefault || IsDefaultPath(folder.Path))
+        lock (Gate)
         {
-            if (_mapsetEnabled == enabled) return false;
-            _mapsetEnabled = enabled;
-            DefaultFolder.Enabled = enabled;
-            Save();
-            return true;
-        }
+            if (folder.IsDefault || IsDefaultPath(folder.Path))
+            {
+                if (_mapsetEnabled == enabled) return false;
+                _mapsetEnabled = enabled;
+                DefaultFolder.Enabled = enabled;
+                Save();
+                return true;
+            }
 
-        foreach (var f in Folders)
-        {
-            if (!string.Equals(NormalizePath(f.Path), NormalizePath(folder.Path), StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (f.Enabled == enabled) return false;
-            f.Enabled = enabled;
-            Save();
-            return true;
-        }
+            foreach (var f in Folders)
+            {
+                if (!string.Equals(NormalizePath(f.Path), NormalizePath(folder.Path), StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (f.Enabled == enabled) return false;
+                f.Enabled = enabled;
+                Save();
+                return true;
+            }
 
-        return false;
+            return false;
+        }
     }
 
     /// <summary>某个类型是否已实现扫描。</summary>

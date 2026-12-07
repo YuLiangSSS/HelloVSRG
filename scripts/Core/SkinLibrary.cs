@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
 
@@ -49,18 +50,66 @@ public static class SkinLibrary
     private static readonly Dictionary<string, ImageTexture> TextureCache = new();
     private static readonly Dictionary<string, bool> ExistsCache = new();
 
+    private static readonly object ScanCacheGate = new();
+    private static List<SkinInfo>? _scanCache;
+    private static DateTime _scanRootStamp;
+    private static int _scanVersion;
+
     // ---------- 扫描 ----------
 
     /// <summary>扫描所有皮肤，第一项永远是内置默认皮肤。</summary>
     public static List<SkinInfo> Scan()
     {
+        string root = SkinPath;
+        Directory.CreateDirectory(root);
+        DateTime stamp = Directory.GetLastWriteTimeUtc(root);
+
+        int version;
+        lock (ScanCacheGate)
+        {
+            if (_scanCache != null && _scanRootStamp == stamp)
+                return new List<SkinInfo>(_scanCache);
+            version = _scanVersion;
+        }
+
+        var list = ScanCore(root);
+
+        lock (ScanCacheGate)
+        {
+            // 扫描途中导入了新皮肤时，旧结果不能覆盖新缓存。
+            if (version == _scanVersion)
+            {
+                _scanCache = list;
+                _scanRootStamp = stamp;
+            }
+        }
+        return new List<SkinInfo>(list);
+    }
+
+    /// <summary>后台扫描皮肤目录，供启动预热使用。</summary>
+    public static Task WarmupAsync() => Task.Run(() =>
+    {
+        try { Scan(); }
+        catch (Exception e) { GD.PushWarning($"皮肤目录预热失败：{e.Message}"); }
+    });
+
+    public static Task<List<SkinInfo>> ScanAsync() => Task.Run(Scan);
+
+    public static void InvalidateScanCache()
+    {
+        lock (ScanCacheGate)
+        {
+            _scanVersion++;
+            _scanCache = null;
+        }
+    }
+
+    private static List<SkinInfo> ScanCore(string root)
+    {
         var list = new List<SkinInfo>
         {
             new() { Id = DefaultId, IsDefault = true, Name = Loc.T("skin.default") },
         };
-
-        string root = SkinPath;
-        Directory.CreateDirectory(root);
 
         foreach (var folder in Directory.GetDirectories(root))
         {
@@ -263,6 +312,7 @@ public static class SkinLibrary
 
             ExistsCache.Clear();
             TextureCache.Clear();
+            InvalidateScanCache();
 
             result.Ok = true;
             result.SkinId = Path.GetFileName(folder);
@@ -512,6 +562,7 @@ public static class SkinLibrary
     {
         TextureCache.Clear();
         ExistsCache.Clear();
+        InvalidateScanCache();
     }
 
     /// <summary>通过文件名尝试若干候选，返回第一个存在的。</summary>

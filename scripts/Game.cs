@@ -66,6 +66,9 @@ public sealed partial class Game : Control
         // 先读设置再建主题：语言决定了界面文案
         Settings.ApplyOnStartup();
 
+        // 皮肤目录也提前在后台扫一遍；之后 Settings.ResolveSkin / 下拉框直接读缓存。
+        _ = SkinLibrary.WarmupAsync();
+
         // 扫描结果由 SongLibraryCache 统一持有：选歌界面与启动音乐共用同一份快照，
         // 切界面不再重复扫盘；难度 SQLite 也只加载这一次。
         _libraryWarmup = SongLibraryCache.WarmupAsync();

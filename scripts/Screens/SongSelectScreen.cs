@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -1683,22 +1684,66 @@ public sealed partial class SongSelectScreen : Screen
         var option = Ui.MakeOption(17);
         option.CustomMinimumSize = new Vector2(240, 48);
 
-        var skins = SkinLibrary.Scan();
-        option.Clear();
-        foreach (var skin in skins) option.AddItem(skin.DisplayName);
-
-        int selected = skins.FindIndex(s => s.Id == Settings.SkinId);
-        option.Selected = selected >= 0 ? selected : 0;
+        _skinPickerOption = option;
+        _skinPickerSkins = new List<SkinInfo>
+        {
+            new() { Id = SkinLibrary.DefaultId, IsDefault = true, Name = Ui.T("skin.default") },
+        };
+        RefreshSkinPicker();
 
         option.ItemSelected += index =>
         {
-            int i = Mathf.Clamp((int)index, 0, skins.Count - 1);
-            Settings.SetSkinId(skins[i].Id);
+            if (_syncingSkinPicker) return;
+            int i = Mathf.Clamp((int)index, 0, _skinPickerSkins.Count - 1);
+            Settings.SetSkinId(_skinPickerSkins[i].Id);
         };
 
-        // 皮肤名可能很长，给个下限宽度避免被内容压扁
-        option.FitToLongestItem = true;
+        // 皮肤目录可能有很多贴图；扫描放后台，下拉框先显示默认项，扫完自动补全。
+        _ = LoadSkinPickerAsync();
         return option;
+    }
+
+    private OptionButton? _skinPickerOption;
+    private List<SkinInfo> _skinPickerSkins = new();
+    private bool _syncingSkinPicker;
+
+    private async Task LoadSkinPickerAsync()
+    {
+        List<SkinInfo> skins;
+        try
+        {
+            skins = await Task.Run(SkinLibrary.Scan);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"皮肤列表读取失败：{e.Message}");
+            return;
+        }
+
+        if (!IsInstanceValid(this) || _skinPickerOption == null) return;
+        _skinPickerSkins = skins;
+        RefreshSkinPicker();
+    }
+
+    private void RefreshSkinPicker()
+    {
+        var option = _skinPickerOption;
+        if (option == null) return;
+
+        _syncingSkinPicker = true;
+        try
+        {
+            option.Clear();
+            foreach (var skin in _skinPickerSkins) option.AddItem(skin.DisplayName);
+
+            int selected = _skinPickerSkins.FindIndex(s => s.Id == Settings.SkinId);
+            option.Selected = selected >= 0 ? selected : 0;
+            option.FitToLongestItem = true;
+        }
+        finally
+        {
+            _syncingSkinPicker = false;
+        }
     }
 
     /// <summary>标题栏里的 HUD 预设下拉框：选一个预设即套用到当前皮肤。</summary>
@@ -1817,7 +1862,8 @@ public sealed partial class SongSelectScreen : Screen
         _contextSong = song;
         menu.Clear();
 
-        if (!ChartLibrary.IsSongDeletable(song))
+        // 只做零 I/O 的虚拟路径判断；真正的磁盘可删除性由后台 DeleteSongAsync 再校验一次。
+        if (song.FolderPath.Contains("::", StringComparison.Ordinal))
         {
             // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
             menu.AddItem(Ui.T("songmenu.lazerHint"));
@@ -1881,7 +1927,8 @@ public sealed partial class SongSelectScreen : Screen
         _contextChart = chart;
         menu.Clear();
 
-        if (!ChartLibrary.IsSongDeletable(song))
+        // 只做零 I/O 的虚拟路径判断；真正的磁盘可删除性由后台删除流程再校验一次。
+        if (song.FolderPath.Contains("::", StringComparison.Ordinal))
         {
             // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
             menu.AddItem(Ui.T("songmenu.lazerHint"));
@@ -1952,7 +1999,7 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>删除整首歌：停掉正在播的预览 → 删文件夹 → 清成绩/收藏/歌单引用 → 刷新列表。</summary>
-    private void ExecuteDeleteSong(SongSet song)
+    private async void ExecuteDeleteSong(SongSet song)
     {
         var music = Game.Instance?.Music;
         if (music?.CurrentSong != null
@@ -1962,7 +2009,9 @@ public sealed partial class SongSelectScreen : Screen
             if (_song == song) _previewDuration = 0;
         }
 
-        if (!ChartLibrary.DeleteSong(song, out string error))
+        // 大文件夹递归删除放后台，避免右键删除后整个界面卡住。
+        var (ok, error) = await ChartLibrary.DeleteSongAsync(song);
+        if (!ok)
         {
             Game.Instance?.Notify(Ui.T("songmenu.deleteFailed", error), "error");
             return;
@@ -1970,21 +2019,24 @@ public sealed partial class SongSelectScreen : Screen
 
         ScoreStore.RemoveCharts(song.Charts.Select(c => c.ChartPath));
         Collections.ForgetCharts(song.Charts.Select(c => c.ChartPath));
+        SongLibraryCache.RemoveSong(song);
+
+        if (!IsInstanceValid(this)) return;
         Game.Instance?.Notify(Ui.T("songmenu.deleted", song.DisplayName), "success", 2.5);
 
         // 本地列表同步移除（筛选基于内存列表，立即少一行，不用整库重扫）
         _songs.RemoveAll(s => s == song
             || string.Equals(s.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase));
-        SongLibraryCache.RemoveSong(song);
         _cachedView = null;
         if (_song == song) _song = null;
         RequestFilter();
     }
 
     /// <summary>删除单个谱面：删 .osu 文件 → 清成绩/收藏引用 → 同步界面；删到最后一个难度则整首歌消失。</summary>
-    private void ExecuteDeleteChart(SongSet song, ChartInfo chart)
+    private async void ExecuteDeleteChart(SongSet song, ChartInfo chart)
     {
-        if (!ChartLibrary.DeleteChart(chart, out string error))
+        var (ok, error) = await ChartLibrary.DeleteChartAsync(chart);
+        if (!ok)
         {
             Game.Instance?.Notify(Ui.T("songmenu.deleteFailed", error), "error");
             return;
@@ -1992,6 +2044,8 @@ public sealed partial class SongSelectScreen : Screen
 
         ScoreStore.RemoveCharts(new[] { chart.ChartPath });
         Collections.ForgetCharts(new[] { chart.ChartPath });
+        if (!IsInstanceValid(this)) return;
+
         Game.Instance?.Notify(Ui.T("songmenu.chartDeleted", chart.DiffTag), "success", 2.5);
 
         // 删除前记住当前选中的谱面，删除后按路径找回（避免下标漂移选错难度）

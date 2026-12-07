@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using HelloVSRG.Core;
 using HelloVSRG.UI;
@@ -1898,32 +1899,62 @@ public sealed partial class SettingsScreen : Screen
             box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.lazerRealms"), 17));
             box.AddChild(Ui.MakeLabel(Ui.T("settings.lazerRealmsHint"), 14, TextDim));
 
-            var realms = LazerImporter.FindRealms(Settings.LazerDataRoot, 2);
-            if (realms.Count == 0)
-            {
-                box.AddChild(Ui.MakeLabel(Ui.T("settings.lazerNoRealms"), 15, TextDim));
-            }
-            else
-            {
-                foreach (var realm in realms)
-                {
-                    string rel;
-                    try { rel = System.IO.Path.GetRelativePath(Settings.LazerDataRoot, realm); }
-                    catch { rel = realm; }
-
-                    var check = new CheckBox
-                    {
-                        Text = rel,
-                        ButtonPressed = Settings.IsLazerRealmSelected(realm),
-                        CustomMinimumSize = new Vector2(0, 40),
-                    };
-                    check.Toggled += pressed => Settings.SetLazerRealmSelected(realm, pressed);
-                    box.AddChild(check);
-                }
-            }
+            var realmList = new VBoxContainer();
+            realmList.AddThemeConstantOverride("separation", 4);
+            box.AddChild(realmList);
+            _ = LoadLazerRealmsAsync(realmList, Settings.LazerDataRoot);
         }
 
         return panel;
+    }
+
+    private int _realmScanVersion;
+
+    /// <summary>扫描 lazer 数据目录可能很慢，放到后台填列表，不阻塞设置页打开。</summary>
+    private async Task LoadLazerRealmsAsync(VBoxContainer container, string root)
+    {
+        int request = ++_realmScanVersion;
+        var loading = Ui.MakeLabel(Ui.T("select.loading"), 15, TextDim);
+        container.AddChild(loading);
+
+        List<string> realms;
+        try
+        {
+            realms = await Task.Run(() => LazerImporter.FindRealms(root, 2));
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"lazer realm 列表扫描失败：{e.Message}");
+            realms = new List<string>();
+        }
+
+        if (!IsInstanceValid(this) || !IsInstanceValid(container)
+            || request != _realmScanVersion || !container.IsInsideTree())
+            return;
+
+        loading.QueueFree();
+
+        if (realms.Count == 0)
+        {
+            container.AddChild(Ui.MakeLabel(Ui.T("settings.lazerNoRealms"), 15, TextDim));
+            return;
+        }
+
+        foreach (var realm in realms)
+        {
+            string rel;
+            try { rel = System.IO.Path.GetRelativePath(root, realm); }
+            catch { rel = realm; }
+
+            var check = new CheckBox
+            {
+                Text = rel,
+                ButtonPressed = Settings.IsLazerRealmSelected(realm),
+                CustomMinimumSize = new Vector2(0, 40),
+            };
+            check.Toggled += pressed => Settings.SetLazerRealmSelected(realm, pressed);
+            container.AddChild(check);
+        }
     }
 
     private HBoxContainer MakePathRow(string labelText, string path, Action<string> onPicked)

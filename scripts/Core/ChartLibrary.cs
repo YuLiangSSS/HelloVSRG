@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace HelloVSRG.Core;
@@ -23,23 +24,31 @@ public static class ChartLibrary
     // 大曲库下每次全量扫盘并读音频时长很贵。扫描结果会一直保留到显式 InvalidateCache()
     // （导入 / 增删文件夹 / 手动刷新 / lazer 曲库更新），避免挂机一段时间后进页面又重扫。
     private static List<SongSet>? _cache;
-    private static bool _cacheBypass;
+    private static int _cacheVersion = -1;
+    private static int _stateVersion;
     private static readonly object ScanGate = new();
+
+    /// <summary>
+    /// 同时只允许一个后台扫描；扫描本身不在 ScanGate 内执行，
+    /// 这样 InvalidateCache / InvalidateCombinedCacheOnly 永远只改状态、不会等整库扫盘。
+    /// </summary>
+    private static readonly SemaphoreSlim ScanSemaphore = new(1, 1);
 
     /// <summary>
     /// 各谱面文件夹自己的解析结果。切换「参与曲库」勾选时只重建组合列表，
     /// 不重新扫盘 / 重读 lazer realm，这样取消再勾选可以瞬时恢复。
+    /// 失效时整体换新字典，正在跑的扫描持旧字典写完即丢弃，避免跨线程清空冲突。
     /// </summary>
-    private static readonly Dictionary<string, List<SongSet>> FolderCache = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, List<SongSet>> _folderCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
     public static void InvalidateCache()
     {
         lock (ScanGate)
         {
+            _stateVersion++;
             _cache = null;
-            _cacheBypass = true;
-            FolderCache.Clear();
+            _folderCache = new Dictionary<string, List<SongSet>>(StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -51,9 +60,9 @@ public static class ChartLibrary
     {
         lock (ScanGate)
         {
-            if (FolderCache.Count == 0) return false;
+            if (_folderCache.Count == 0) return false;
+            _stateVersion++;
             _cache = null;
-            _cacheBypass = false;
             return true;
         }
     }
@@ -129,6 +138,14 @@ public static class ChartLibrary
         return true;
     }
 
+    /// <summary>后台删除整首歌；大文件夹递归删除不占 UI 线程。</summary>
+    public static Task<(bool Ok, string Error)> DeleteSongAsync(SongSet song)
+        => Task.Run(() =>
+        {
+            bool ok = DeleteSong(song, out string error);
+            return (ok, error);
+        });
+
     /// <summary>删除一个谱面文件（.osu）。失败返回 false 并带上原因。</summary>
     public static bool DeleteChart(ChartInfo chart, out string error)
     {
@@ -160,25 +177,71 @@ public static class ChartLibrary
         return true;
     }
 
+    /// <summary>后台删除单个谱面文件。</summary>
+    public static Task<(bool Ok, string Error)> DeleteChartAsync(ChartInfo chart)
+        => Task.Run(() =>
+        {
+            bool ok = DeleteChart(chart, out string error);
+            return (ok, error);
+        });
+
     /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存，直到显式失效）。</summary>
     public static List<SongSet> Scan()
     {
         lock (ScanGate)
         {
-            if (!_cacheBypass && _cache != null)
+            if (_cache != null && _cacheVersion == _stateVersion)
                 return _cache;
+        }
 
-            _cacheBypass = false;
-            var songs = ScanCore();
-            _cache = songs;
-            return songs;
+        // 同步入口只给后台任务 / 自检使用；界面必须 await ScanAsync()。
+        ScanSemaphore.Wait();
+        try
+        {
+            // 等锁期间可能已有别的线程扫完，直接复用，避免大曲库重复扫。
+            lock (ScanGate)
+            {
+                if (_cache != null && _cacheVersion == _stateVersion)
+                    return _cache;
+            }
+
+            while (true)
+            {
+                int version;
+                Dictionary<string, List<SongSet>> folderCache;
+                lock (ScanGate)
+                {
+                    if (_cache != null && _cacheVersion == _stateVersion)
+                        return _cache;
+                    version = _stateVersion;
+                    folderCache = _folderCache;
+                }
+
+                var songs = ScanCore(folderCache);
+
+                lock (ScanGate)
+                {
+                    // 扫描途中被导入 / 增删文件夹 / 勾选变化打断时，这份结果不能写回缓存，
+                    // 重新按最新状态扫一遍；旧结果也不会覆盖刚失效的缓存。
+                    if (version != _stateVersion) continue;
+
+                    _cache = songs;
+                    _cacheVersion = version;
+                    _folderCache = folderCache;
+                    return songs;
+                }
+            }
+        }
+        finally
+        {
+            ScanSemaphore.Release();
         }
     }
 
     /// <summary>后台扫描；选歌等大页面用这个，避免主线程被磁盘/Realm 读取卡住。</summary>
     public static Task<List<SongSet>> ScanAsync() => Task.Run(Scan);
 
-    private static List<SongSet> ScanCore()
+    private static List<SongSet> ScanCore(Dictionary<string, List<SongSet>> folderCache)
     {
         var songs = new List<SongSet>();
         string root = MapsetPath;
@@ -186,13 +249,13 @@ public static class ChartLibrary
 
         // 默认谱面目录也要尊重勾选：取消勾选后暂时从曲库组合里移除
         if (SongFolders.MapsetEnabled)
-            songs.AddRange(GetOrScanMapset(root));
+            songs.AddRange(GetOrScanMapset(root, folderCache));
 
         // 外部注册的谱面文件夹（beatoraja/Rizu 风格的歌曲文件夹系统）
         foreach (var reg in SongFolders.All)
         {
             if (!reg.Enabled) continue;
-            songs.AddRange(GetOrScanFolder(reg));
+            songs.AddRange(GetOrScanFolder(reg, folderCache));
         }
 
         DisambiguateNames(songs);
@@ -202,10 +265,11 @@ public static class ChartLibrary
     }
 
     /// <summary>扫描默认 Mapset 目录（缓存到 FolderCache，切换勾选时直接复用）。</summary>
-    private static List<SongSet> GetOrScanMapset(string root)
+    private static List<SongSet> GetOrScanMapset(string root,
+        Dictionary<string, List<SongSet>> folderCache)
     {
         const string cacheKey = "<mapset>";
-        if (FolderCache.TryGetValue(cacheKey, out var cached)) return cached;
+        if (folderCache.TryGetValue(cacheKey, out var cached)) return cached;
 
         var songs = new List<SongSet>();
         foreach (var folder in Directory.GetDirectories(root))
@@ -223,17 +287,18 @@ public static class ChartLibrary
             }
         }
 
-        FolderCache[cacheKey] = songs;
+        folderCache[cacheKey] = songs;
         return songs;
     }
 
     /// <summary>扫描一个外部文件夹（缓存到 FolderCache；仅勾选变化时不会重新扫描）。</summary>
-    private static List<SongSet> GetOrScanFolder(SongFolder reg)
+    private static List<SongSet> GetOrScanFolder(SongFolder reg,
+        Dictionary<string, List<SongSet>> folderCache)
     {
         string cacheKey = reg.Type == SongFolderType.Lazer
             ? "lazer:" + reg.Path
             : $"{(int)reg.Type}:{reg.Path}";
-        if (FolderCache.TryGetValue(cacheKey, out var cached)) return cached;
+        if (folderCache.TryGetValue(cacheKey, out var cached)) return cached;
 
         var songs = new List<SongSet>();
 
@@ -264,7 +329,7 @@ public static class ChartLibrary
             ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
         }
 
-        FolderCache[cacheKey] = songs;
+        folderCache[cacheKey] = songs;
         return songs;
     }
 
@@ -417,22 +482,32 @@ public static class ChartLibrary
         song.LastPlayedUtc = LibraryMeta.GetLastPlayed(folder);
         song.AddedUtc = LibraryMeta.GetAdded(folder);
 
-        // 音频时长：只读第一首的音频（同一首歌的难度共用音频）
-        if (song.Charts.Count > 0 && song.Charts[0].AudioLength <= 0)
+        // 音频时长：按每个难度自己的音频路径读取；合辑文件夹里的不同难度
+        // 可能各用一首歌，不能只拿第一首的音频长度覆盖整包。
+        var audioLengths = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chart in song.Charts)
         {
-            double len = ReadAudioLength(song.Charts[0].AudioPath);
-            foreach (var c in song.Charts) c.AudioLength = len;
+            if (chart.AudioLength > 0 || string.IsNullOrWhiteSpace(chart.AudioPath)) continue;
+            if (!audioLengths.TryGetValue(chart.AudioPath, out double len))
+            {
+                len = ReadAudioLength(chart.AudioPath);
+                audioLengths[chart.AudioPath] = len;
+            }
+            chart.AudioLength = len;
         }
 
         return song;
     }
 
-    /// <summary>读音频时长（秒）。读不到返回 0。</summary>
+    /// <summary>
+    /// 读音频时长（秒）。只解析文件头，不创建 Godot AudioStream：
+    /// 曲库扫描在线程池执行，引擎音频对象必须留给主线程播放路径。
+    /// 读不到返回 0。
+    /// </summary>
     public static double ReadAudioLength(string audioPath)
     {
         if (string.IsNullOrEmpty(audioPath)) return 0;
-        var stream = LoadAudio(audioPath);
-        return stream?.GetLength() ?? 0;
+        return AudioDurationProbe.TryGetSeconds(audioPath);
     }
 
     /// <summary>osu 里的音频常见为 mp3/ogg，Godot 的 LoadFromFile 能直接读；找不到就退回同目录第一个音频文件。</summary>

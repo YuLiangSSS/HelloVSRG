@@ -120,14 +120,6 @@ public sealed partial class HudEditorScreen : Screen
         body.AddChild(playHolder);
 
         StartAutoplay(playHolder);
-
-        // 拖拽叠加层：画在回放画面之上，处理点选/拖拽/手柄/吸附
-        _dragLayer = new HudDragLayer();
-        Ui.Fill(_dragLayer);
-        playHolder.AddChild(_dragLayer);
-        _dragLayer.Setup(_play!, _config, _selected);
-        _dragLayer.Select(_selected);
-        _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
     }
 
     private HudDragLayer _dragLayer = null!;
@@ -609,7 +601,7 @@ public sealed partial class HudEditorScreen : Screen
         SetStatus(Ui.T("hud.presetSaved", name));
     }
 
-    private void StartAutoplay(Control holder)
+    private async void StartAutoplay(Control holder)
     {
         // 预览当前正在播放/选中的那首歌和难度；没有播放上下文时才退回曲库第一首。
         var chart = Game.Instance?.Music?.CurrentChart;
@@ -619,14 +611,36 @@ public sealed partial class HudEditorScreen : Screen
 
         if (chart == null)
         {
-            var songs = ChartLibrary.Scan();
-            if (songs.Count == 0 || songs[0].Charts.Count == 0)
+            // 曲库预热通常已完成，这里只读快照；没完成则异步等，绝不在主线程扫盘。
+            var snapshot = SongLibraryCache.TryGetSnapshot();
+            if (snapshot == null)
+            {
+                var loading = Ui.MakeLabel(Ui.T("select.loading"), 18, Ui.TextDim);
+                loading.HorizontalAlignment = HorizontalAlignment.Center;
+                loading.VerticalAlignment = VerticalAlignment.Center;
+                Ui.Fill(loading);
+                holder.AddChild(loading);
+                try
+                {
+                    snapshot = await SongLibraryCache.GetAsync();
+                }
+                catch (Exception e)
+                {
+                    GD.PushWarning($"HUD 编辑器读取曲库失败：{e.Message}");
+                    snapshot = Array.Empty<SongSet>();
+                }
+
+                if (!IsInstanceValid(this)) return;
+                loading.QueueFree();
+            }
+
+            if (snapshot.Count == 0 || snapshot[0].Charts.Count == 0)
             {
                 holder.AddChild(Ui.MakeLabel(Ui.T("hud.noChart"), 18, Ui.TextDim));
                 return;
             }
 
-            chart = songs[0].Charts[0];
+            chart = snapshot[0].Charts[0];
         }
 
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
@@ -641,6 +655,14 @@ public sealed partial class HudEditorScreen : Screen
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);
         _play.ApplyHudConfig(_config);
+
+        // 拖拽叠加层：画在回放画面之上，处理点选/拖拽/手柄/吸附
+        _dragLayer = new HudDragLayer();
+        Ui.Fill(_dragLayer);
+        holder.AddChild(_dragLayer);
+        _dragLayer.Setup(_play, _config, _selected);
+        _dragLayer.Select(_selected);
+        _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
     }
 
     private void SetStatus(string message)

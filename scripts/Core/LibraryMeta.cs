@@ -25,41 +25,48 @@ public static class LibraryMeta
     private static readonly Dictionary<string, Entry> Data =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly object Gate = new();
     private static bool _loaded;
 
     public static void Load()
     {
-        if (_loaded) return;
-        _loaded = true;
-        Data.Clear();
-
-        try
+        lock (Gate)
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
-            if (!File.Exists(abs)) return;
+            if (_loaded) return;
+            _loaded = true;
+            Data.Clear();
 
-            var model = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(abs));
-            if (model == null) return;
+            try
+            {
+                string abs = ProjectSettings.GlobalizePath(Path);
+                if (!File.Exists(abs)) return;
 
-            foreach (var pair in model) Data[pair.Key] = pair.Value;
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"谱面库元数据读取失败：{e.Message}");
+                var model = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(abs));
+                if (model == null) return;
+
+                foreach (var pair in model) Data[pair.Key] = pair.Value;
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"谱面库元数据读取失败：{e.Message}");
+            }
         }
     }
 
     public static void Save()
     {
-        try
+        lock (Gate)
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
-            File.WriteAllText(abs, JsonSerializer.Serialize(Data,
-                new JsonSerializerOptions { WriteIndented = true }));
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"谱面库元数据保存失败：{e.Message}");
+            try
+            {
+                string abs = ProjectSettings.GlobalizePath(Path);
+                File.WriteAllText(abs, JsonSerializer.Serialize(Data,
+                    new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"谱面库元数据保存失败：{e.Message}");
+            }
         }
     }
 
@@ -79,8 +86,11 @@ public static class LibraryMeta
     {
         if (string.IsNullOrEmpty(folderPath)) return;
         DateTime now = DateTime.UtcNow;
-        GetOrCreate(folderPath).LastPlayed = now.ToString("O");
-        Save();
+        lock (Gate)
+        {
+            GetOrCreate(folderPath).LastPlayed = now.ToString("O");
+            Save();
+        }
         // 曲库快照里的 SongSet 是同一批对象；同步更新时间，避免“最近游玩”继续按旧缓存排序。
         SongLibraryCache.MarkLastPlayed(folderPath, now);
     }
@@ -88,34 +98,40 @@ public static class LibraryMeta
     /// <summary>取最近游玩时间（未玩过返回 DateTime.MinValue）。</summary>
     public static DateTime GetLastPlayed(string folderPath)
     {
-        Load();
-        if (!Data.TryGetValue(folderPath, out var entry)) return DateTime.MinValue;
-        return DateTime.TryParse(entry.LastPlayed, out var t) ? t : DateTime.MinValue;
+        lock (Gate)
+        {
+            Load();
+            if (!Data.TryGetValue(folderPath, out var entry)) return DateTime.MinValue;
+            return DateTime.TryParse(entry.LastPlayed, out var t) ? t : DateTime.MinValue;
+        }
     }
 
     /// <summary>取导入时间；没有记录时回退到文件夹创建时间。</summary>
     public static DateTime GetAdded(string folderPath)
     {
-        Load();
-
-        if (Data.TryGetValue(folderPath, out var entry) && !string.IsNullOrEmpty(entry.Added))
+        lock (Gate)
         {
-            if (DateTime.TryParse(entry.Added, out var t)) return t;
-        }
+            Load();
 
-        // 没有记录：用文件夹创建时间兜底，并记录下来（首次扫描即「导入时间」）
-        var created = DateTime.MinValue;
-        try
-        {
-            if (Directory.Exists(folderPath)) created = Directory.GetCreationTimeUtc(folderPath);
-        }
-        catch
-        {
-            // 忽略：某些文件系统读不到创建时间
-        }
+            if (Data.TryGetValue(folderPath, out var entry) && !string.IsNullOrEmpty(entry.Added))
+            {
+                if (DateTime.TryParse(entry.Added, out var t)) return t;
+            }
 
-        if (created == DateTime.MinValue) created = DateTime.UtcNow;
-        GetOrCreate(folderPath).Added = created.ToString("O");
-        return created;
+            // 没有记录：用文件夹创建时间兜底，并记录下来（首次扫描即「导入时间」）
+            var created = DateTime.MinValue;
+            try
+            {
+                if (Directory.Exists(folderPath)) created = Directory.GetCreationTimeUtc(folderPath);
+            }
+            catch
+            {
+                // 忽略：某些文件系统读不到创建时间
+            }
+
+            if (created == DateTime.MinValue) created = DateTime.UtcNow;
+            GetOrCreate(folderPath).Added = created.ToString("O");
+            return created;
+        }
     }
 }
