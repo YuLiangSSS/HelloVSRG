@@ -28,30 +28,64 @@ public sealed partial class ChartPreviewScreen : Screen
 
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
+    private int _keyCount = 4;
+    private GameMods _mods = new();
+    private ChartBpmInfo _bpmInfo = new();
 
+    private HBoxContainer _headerChips = null!;
+    private Label _diffLabel = null!;
     private Label _infoLabel = null!;
     private Label _practiceInfo = null!;
+    private OptionButton _judgePicker = null!;
+    private Button _modsButton = null!;
+    private ModOverlay _modOverlay = null!;
     private PreviewCanvas _canvas = null!;
     private PreviewScrollBar _scrollBar = null!;
+    private NpsGraph _npsGraph = null!;
     private Button _practiceToggle = null!;
     private Button _practiceStartBtn = null!;
     private CheckBox _practiceLoop = null!;
+    private Label _zoomLabel = null!;
+    private Label _rateValue = null!;
+    private ValueSlider _rateSlider = null!;
+
+    /// <summary>全谱预览的缩放倍率（1 = 默认）。</summary>
+    private float _zoom = 1f;
+
+    private const float MinZoom = 0.5f;
+    private const float MaxZoom = 3f;
+    private const float ZoomStep = 0.25f;
+
+    // 倍速滑条连续拖动时延迟落盘，避免每一格都写一次 settings.cfg。
+    private bool _modsSavePending;
+    private double _modsSaveTimer;
 
     private double _practiceStartMs = -1;
     private double _practiceEndMs = -1;
 
     public Action? OnBack { get; set; }
 
-    /// <summary>拖选练习区间后点「开始练习此段」时回调：起点、终点、是否循环。</summary>
-    public Action<double, double, bool>? OnPracticeRange { get; set; }
+    /// <summary>拖选练习区间后点「开始练习此段」时回调：起点、终点、是否循环、当前 Mod。</summary>
+    public Action<double, double, bool, GameMods>? OnPracticeRange { get; set; }
 
     /// <summary>打开时直接进入练习选段模式（从选歌界面的「预览选段」进入时使用）。</summary>
     public bool OpenInPracticeMode { get; set; }
 
-    public void Setup(ChartInfo chart)
+    public void Setup(ChartInfo chart, GameMods? mods = null)
     {
         _chart = chart;
-        _notes = chart.Notes;
+        _mods = mods?.Clone() ?? new GameMods();
+        _bpmInfo = ChartBpm.Analyze(chart);
+        ReloadChart();
+    }
+
+    /// <summary>按当前 Mod 重新生成预览音符（有些 Mod 会改键数 / 列 / 长条）。</summary>
+    private void ReloadChart()
+    {
+        // 固定随机种子：预览里看到的随机谱面与真正开始练习时保持一致。
+        _mods.FreezeRandomSeeds();
+        _notes = _mods.Apply(_chart, _chart.Notes, out int keyCount);
+        _keyCount = Mathf.Clamp(keyCount, 1, 18);
     }
 
     protected override void Build()
@@ -65,30 +99,16 @@ public sealed partial class ChartPreviewScreen : Screen
 
         var header = Ui.MakeNavBar(_chart.Title, () => Back(), out var trailing, titleSize: 22);
 
-        var diff = Ui.MakeLabel($"{_chart.Artist}   {_chart.DiffTag}", 14, TextDim);
-        diff.VerticalAlignment = VerticalAlignment.Center;
-        trailing.AddChild(diff);
+        _diffLabel = Ui.MakeLabel("", 14, TextDim);
+        _diffLabel.VerticalAlignment = VerticalAlignment.Center;
+        trailing.AddChild(_diffLabel);
         column.AddChild(header);
 
-        // 概览胶囊：判定集 / BPM 未知 / 最佳成绩
-        trailing.AddChild(Ui.MakeChip($"{_chart.KeyCount}K", Ui.Accent, 13));
-        trailing.AddChild(Ui.MakeChip(Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
+        _headerChips = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        _headerChips.AddThemeConstantOverride("separation", Ui.Px(5));
+        trailing.AddChild(_headerChips);
 
-        var best = ScoreStore.BestOverall(_chart.ChartPath);
-        if (best != null)
-        {
-            best = ScoreRecalc.ConvertToGlobal(best);
-            trailing.AddChild(Ui.MakeChip($"★ {best.Accuracy * 100:0.00}%", Ui.Pink, 13));
-        }
-
-        HelloVSRG.UI.StarChips.AddTo(trailing, ChartDifficulty.For(_chart, new GameMods()), 13);
-
-        if (_chart.HasSv)
-            trailing.AddChild(Ui.MakeChip(Ui.T("preview.svChip", _chart.ScrollVelocities.Length), Ui.Pink, 13));
-
-        _infoLabel = Ui.MakeLabel("", 13, TextDim);
-        _infoLabel.VerticalAlignment = VerticalAlignment.Center;
-        trailing.AddChild(_infoLabel);
+        RefreshHeaderChips();
 
         // 练习选段工具条：开启后按住左键在谱面上拖动，直接框选练习时间区间。
         var practiceRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
@@ -105,6 +125,21 @@ public sealed partial class ChartPreviewScreen : Screen
         _practiceToggle.Toggled += OnPracticeModeToggled;
         practiceRow.AddChild(_practiceToggle);
 
+        // 判定调整：直接选当前使用的判定集（与选歌页共享同一份设置）。
+        _judgePicker = Ui.MakeOption(13);
+        _judgePicker.CustomMinimumSize = new Vector2(Ui.Px(210), Ui.Px(30));
+        _judgePicker.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        _judgePicker.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _judgePicker.ClipText = true;
+        _judgePicker.ItemSelected += OnJudgeSelected;
+        practiceRow.AddChild(_judgePicker);
+        RefreshJudgePicker();
+
+        _modsButton = Ui.MakeGhostButton(Ui.T("preview.modsButton"), OpenModsMenu, 13);
+        _modsButton.CustomMinimumSize = new Vector2(Ui.Px(68), Ui.Px(30));
+        _modsButton.TooltipText = Ui.T("preview.modsHint");
+        practiceRow.AddChild(_modsButton);
+
         _practiceInfo = Ui.MakeLabel(Ui.T("preview.practiceNone"), 13, TextDim);
         _practiceInfo.TooltipText = Ui.T("preview.practiceHint");
         _practiceInfo.VerticalAlignment = VerticalAlignment.Center;
@@ -112,6 +147,49 @@ public sealed partial class ChartPreviewScreen : Screen
         _practiceInfo.ClipText = true;
         _practiceInfo.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         practiceRow.AddChild(_practiceInfo);
+
+        // 缩放：谱面太密时可放大看细节，也可缩小快速看全貌。
+        var zoomOut = Ui.MakeGhostButton("−", () => ChangeZoom(-ZoomStep), 13);
+        zoomOut.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(30));
+        zoomOut.TooltipText = Ui.T("preview.zoomOut");
+        practiceRow.AddChild(zoomOut);
+
+        _zoomLabel = Ui.MakeMonoLabel("100%", Ui.Fs(11), TextDim);
+        _zoomLabel.CustomMinimumSize = new Vector2(Ui.Px(48), 0);
+        _zoomLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _zoomLabel.VerticalAlignment = VerticalAlignment.Center;
+        practiceRow.AddChild(_zoomLabel);
+
+        var zoomIn = Ui.MakeGhostButton("＋", () => ChangeZoom(ZoomStep), 13);
+        zoomIn.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(30));
+        zoomIn.TooltipText = Ui.T("preview.zoomIn");
+        practiceRow.AddChild(zoomIn);
+
+        // 倍速：只改本局 / 本次练习使用的速率，不改谱面文件。
+        var rateLabel = Ui.MakeMonoLabel(Ui.T("preview.rateLabel"), Ui.Fs(10), TextDim);
+        rateLabel.VerticalAlignment = VerticalAlignment.Center;
+        practiceRow.AddChild(rateLabel);
+
+        _rateSlider = new ValueSlider
+        {
+            MinValue = GameMods.MinRate,
+            MaxValue = GameMods.MaxRate,
+            Step = GameMods.RateStep,
+            CustomMinimumSize = new Vector2(Ui.Px(150), Ui.Px(30)),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        _rateSlider.SetValueSilent(_mods.Rate);
+        _rateSlider.ValueChanged += OnRateChanged;
+        _rateSlider.DragEnded += dragging =>
+        {
+            if (!dragging) RefreshHeaderChips();
+        };
+        practiceRow.AddChild(_rateSlider);
+
+        _rateValue = Ui.MakeMonoLabel($"{_mods.Rate:0.###}x", Ui.Fs(10), Accent);
+        _rateValue.CustomMinimumSize = new Vector2(Ui.Px(52), 0);
+        _rateValue.VerticalAlignment = VerticalAlignment.Center;
+        practiceRow.AddChild(_rateValue);
 
         _practiceLoop = new CheckBox { Text = Ui.T("preview.practiceLoop"), ButtonPressed = true };
         _practiceLoop.AddThemeFontSizeOverride("font_size", 13);
@@ -144,13 +222,20 @@ public sealed partial class ChartPreviewScreen : Screen
         column.AddChild(_scrollBar);
 
         // 底部密度曲线：一眼看出谱面的高潮段与休息段
-        column.AddChild(new NpsGraph
+        _npsGraph = new NpsGraph
         {
             Notes = _notes,
             TotalMs = TotalMs(),
             CustomMinimumSize = new Vector2(0, 84),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        });
+        };
+        column.AddChild(_npsGraph);
+
+        // Mod 选择覆盖层：改 Mod 后重新生成预览谱面。
+        _modOverlay = new ModOverlay();
+        _modOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_modOverlay);
+        _modOverlay.Changed += OnModsChanged;
 
         RefreshInfo();
         _canvas.QueueRedraw();
@@ -160,6 +245,143 @@ public sealed partial class ChartPreviewScreen : Screen
             _practiceToggle.ButtonPressed = true;
             _canvas.SetSelectionMode(true);
         }
+    }
+
+    /// <summary>重建顶部概览胶囊（键数 / 判定或 OD / 星级 / BPM / 统计）。</summary>
+    private void RefreshHeaderChips()
+    {
+        if (_headerChips == null) return;
+
+        if (_diffLabel != null)
+            _diffLabel.Text = $"{_chart.Artist}   [{_keyCount}K] {_chart.Version}";
+
+        foreach (var child in _headerChips.GetChildren())
+        {
+            _headerChips.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        _headerChips.AddChild(Ui.MakeChip($"{_keyCount}K", Ui.Accent, 13));
+
+        if (JudgeSets.FollowChartOd)
+        {
+            _headerChips.AddChild(Ui.MakeChip(
+                Ui.T("preview.odChip", $"{_chart.OverallDifficulty:0.#}"), Ui.AccentDim, 13));
+        }
+        else
+        {
+            var judge = JudgeSets.Resolve(_chart.OverallDifficulty);
+            _headerChips.AddChild(Ui.MakeChip(Ui.T("preview.judgeChip", judge.Name), Ui.AccentDim, 13));
+        }
+
+        var best = ScoreStore.BestOverall(_chart.ChartPath);
+        if (best != null)
+        {
+            best = ScoreRecalc.ConvertToGlobal(best);
+            _headerChips.AddChild(Ui.MakeChip($"★ {best.Accuracy * 100:0.00}%", Ui.Pink, 13));
+        }
+
+        StarChips.AddTo(_headerChips, ChartDifficulty.For(_chart, _mods), 13);
+
+        if (_chart.HasSv)
+            _headerChips.AddChild(Ui.MakeChip(Ui.T("preview.svChip", _chart.ScrollVelocities.Length), Ui.Pink, 13));
+
+        if (_bpmInfo.HasChart)
+        {
+            string text = _bpmInfo.DistinctCount <= 1
+                          || Math.Abs(_bpmInfo.MaxBpm - _bpmInfo.MinBpm) < 0.01
+                ? Ui.T("select.statBpm", $"{_bpmInfo.DominantBpm:0.#}")
+                : Ui.T("select.statBpmRange", $"{_bpmInfo.MinBpm:0.#}", $"{_bpmInfo.MaxBpm:0.#}");
+            var bpmChip = Ui.MakeChip(text, Ui.Gold, 13);
+            if (_bpmInfo.DistinctCount > 1)
+            {
+                bpmChip.TooltipText = Ui.T("select.statBpmTip",
+                    $"{_bpmInfo.DominantBpm:0.##}", $"{_bpmInfo.MinBpm:0.##}",
+                    $"{_bpmInfo.MaxBpm:0.##}", _bpmInfo.DistinctCount);
+            }
+            _headerChips.AddChild(bpmChip);
+        }
+
+        _infoLabel = Ui.MakeLabel("", 13, TextDim);
+        _infoLabel.VerticalAlignment = VerticalAlignment.Center;
+        _headerChips.AddChild(_infoLabel);
+        RefreshInfo();
+    }
+
+    /// <summary>刷新判定集下拉，选中当前全局判定。</summary>
+    private void RefreshJudgePicker()
+    {
+        if (_judgePicker == null) return;
+
+        var sets = JudgeSets.All();
+        _judgePicker.Clear();
+        foreach (var set in sets)
+            _judgePicker.AddItem(Ui.T("preview.judgeChip", set.Name));
+
+        int index = sets.FindIndex(s => s.Id == Settings.JudgeSetId);
+        _judgePicker.Selected = index >= 0 ? index : 0;
+        _judgePicker.TooltipText = Ui.T("preview.judgeHint");
+    }
+
+    private void OnJudgeSelected(long index)
+    {
+        var sets = JudgeSets.All();
+        if (index < 0 || index >= sets.Count) return;
+        Settings.SetJudgeSetId(sets[(int)index].Id);
+        RefreshHeaderChips();
+    }
+
+    private void OpenModsMenu()
+    {
+        _modOverlay.Load(_mods);
+        _modOverlay.Open();
+    }
+
+    /// <summary>Mod 改动后重新生成预览谱面（转谱 / 随机 / LN 等都可能改谱面结构）。</summary>
+    private void OnModsChanged(GameMods mods)
+    {
+        if (mods.StorageLabel() == _mods.StorageLabel()) return;
+
+        _mods = mods.Clone();
+        ReloadChart();
+        Settings.SetActiveMods(_mods);
+
+        _rateSlider?.SetValueSilent(_mods.Rate);
+        if (_rateValue != null) _rateValue.Text = $"{_mods.Rate:0.###}x";
+        RefreshHeaderChips();
+        RefreshModsButton();
+
+        if (_npsGraph != null)
+        {
+            _npsGraph.Notes = _notes;
+            _npsGraph.TotalMs = TotalMs();
+            _npsGraph.QueueRedraw();
+        }
+
+        _canvas?.ReloadNotes();
+        UpdatePracticeInfo();
+    }
+
+    private void RefreshModsButton()
+    {
+        if (_modsButton == null) return;
+        string label = _mods.ShortLabel();
+        _modsButton.TooltipText = label.Length > 0 ? label : Ui.T("preview.modsHint");
+    }
+
+    private void ChangeZoom(float delta)
+    {
+        _zoom = Mathf.Clamp(_zoom + delta, MinZoom, MaxZoom);
+        if (_zoomLabel != null) _zoomLabel.Text = $"{_zoom * 100:0}%";
+        _canvas?.ApplyZoom();
+    }
+
+    private void OnRateChanged(double value)
+    {
+        _mods.Rate = Mathf.Clamp(value, GameMods.MinRate, GameMods.MaxRate);
+        if (_rateValue != null) _rateValue.Text = $"{_mods.Rate:0.###}x";
+        _modsSavePending = true;
+        _modsSaveTimer = 0.3;
     }
 
     private bool HasPracticeSelection
@@ -239,7 +461,10 @@ public sealed partial class ChartPreviewScreen : Screen
     private void StartSelectedPractice()
     {
         if (!HasPracticeSelection || OnPracticeRange == null) return;
-        OnPracticeRange(_practiceStartMs, _practiceEndMs, _practiceLoop?.ButtonPressed ?? true);
+        _modsSavePending = false;
+        Settings.SetActiveMods(_mods);
+        OnPracticeRange(_practiceStartMs, _practiceEndMs,
+            _practiceLoop?.ButtonPressed ?? true, _mods.Clone());
     }
 
     private static string FormatTime(double ms)
@@ -258,7 +483,7 @@ public sealed partial class ChartPreviewScreen : Screen
         double nps = seconds > 0.01 ? _notes.Length / seconds : 0;
 
         _infoLabel.Text = Ui.T("preview.info",
-            _notes.Length, holds, _chart.KeyCount, TimeText(seconds))
+            _notes.Length, holds, _keyCount, TimeText(seconds))
             + "   ·   " + Ui.T("preview.nps", $"{nps:0.##}");
     }
 
@@ -291,8 +516,27 @@ public sealed partial class ChartPreviewScreen : Screen
         _scrollBar.SetValueSilent(_canvas.ScrollX);
     }
 
+    public override void _Process(double delta)
+    {
+        if (!_modsSavePending) return;
+        _modsSaveTimer -= delta;
+        if (_modsSaveTimer > 0) return;
+        _modsSavePending = false;
+        Settings.SetActiveMods(_mods);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_modsSavePending)
+        {
+            _modsSavePending = false;
+            Settings.SetActiveMods(_mods);
+        }
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_modOverlay != null && _modOverlay.Visible) return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
         {
             Back();
@@ -356,17 +600,19 @@ public sealed partial class ChartPreviewScreen : Screen
             float viewportW = Size.X;
             if (viewportW < 80f) return;
 
-            int keys = Math.Max(1, _owner._chart.KeyCount);
+            int keys = Math.Max(1, _owner._keyCount);
             double totalMs = _owner.TotalMs();
             float scale = Mathf.Clamp(Ui.Scale, 0.8f, 1.4f);
+            float zoom = Mathf.Clamp(_owner._zoom, MinZoom, MaxZoom);
 
-            float laneWidth = LaneWidth * scale;
-            float columnGap = ColumnGap * scale;
+            float laneWidth = LaneWidth * scale * zoom;
+            float columnGap = ColumnGap * scale * zoom;
             float columnW = keys * laneWidth;
 
-            // 短谱：列数刚好铺满一屏；长谱：至少每列 <= MaxSliceMs，保持音符可读，超出就滚动。
+            // 短谱：列数刚好铺满一屏；长谱：按缩放调整每列时长，放大后列更多、更宽，音符更容易看清。
             int fitColumns = Mathf.Max(1, Mathf.FloorToInt((viewportW + columnGap) / (columnW + columnGap)));
-            int desiredColumns = Mathf.Max(1, Mathf.CeilToInt((float)(totalMs / MaxSliceMs)));
+            double maxSliceMs = MaxSliceMs / zoom;
+            int desiredColumns = Mathf.Max(1, Mathf.CeilToInt((float)(totalMs / maxSliceMs)));
             int columns = Mathf.Clamp(Mathf.Max(fitColumns, desiredColumns), 1, MaxColumns);
 
             float contentW = columns * columnW + (columns - 1) * columnGap;
@@ -388,6 +634,27 @@ public sealed partial class ChartPreviewScreen : Screen
             EnsureBuckets();
             _owner.UpdateScrollBar(_contentW, viewportW);
             _owner.ScrollPreviewTo(_scrollX);
+        }
+
+        /// <summary>缩放倍率变化后重排，并尽量保持视口中心的时间位置不变。</summary>
+        public void ApplyZoom()
+        {
+            float oldW = _contentW;
+            float anchor = oldW > 1f ? (_scrollX + Size.X * 0.5f) / oldW : 0.5f;
+            _buckets = null;
+            RefreshLayout();
+            SetScroll(anchor * _contentW - Size.X * 0.5f);
+            _owner.ScrollPreviewTo(_scrollX);
+        }
+
+        /// <summary>谱面被 Mod 重新生成后，丢弃分桶缓存并按新音符重排。</summary>
+        public void ReloadNotes()
+        {
+            _buckets = null;
+            _bucketsSliceMs = -1;
+            _bucketsNoteCount = -1;
+            RefreshLayout();
+            QueueRedraw();
         }
 
         public void SetScroll(float value)
@@ -412,10 +679,11 @@ public sealed partial class ChartPreviewScreen : Screen
         {
             if (_columns <= 0) return 0;
 
-            int keys = Math.Max(1, _owner._chart.KeyCount);
+            int keys = Math.Max(1, _owner._keyCount);
             float scale = Mathf.Clamp(Ui.Scale, 0.8f, 1.4f);
-            float columnW = keys * LaneWidth * scale;
-            float pitch = columnW + ColumnGap * scale;
+            float zoom = Mathf.Clamp(_owner._zoom, MinZoom, MaxZoom);
+            float columnW = keys * LaneWidth * scale * zoom;
+            float pitch = columnW + ColumnGap * scale * zoom;
             float offsetX = Mathf.Max(0, (Size.X - _contentW) * 0.5f) - _scrollX;
 
             int column = Mathf.FloorToInt((position.X - offsetX) / Mathf.Max(1f, pitch));
@@ -548,14 +816,15 @@ public sealed partial class ChartPreviewScreen : Screen
 
             DrawRect(new Rect2(Vector2.Zero, size), new Color(0.03f, 0.04f, 0.06f, 1f));
 
-            int keys = Math.Max(1, _owner._chart.KeyCount);
+            int keys = Math.Max(1, _owner._keyCount);
             float scale = Mathf.Clamp(Ui.Scale, 0.8f, 1.4f);
-            float laneWidth = LaneWidth * scale;
-            float laneGap = LaneGap * scale;
-            float noteWidth = NoteWidth * scale;
-            float columnGap = ColumnGap * scale;
+            float zoom = Mathf.Clamp(_owner._zoom, MinZoom, MaxZoom);
+            float laneWidth = LaneWidth * scale * zoom;
+            float laneGap = LaneGap * scale * zoom;
+            float noteWidth = NoteWidth * scale * zoom;
+            float columnGap = ColumnGap * scale * zoom;
             float columnW = keys * laneWidth;
-            float noteH = Mathf.Clamp(5f * scale, 4f, 8f);
+            float noteH = Mathf.Clamp(5f * scale * Mathf.Sqrt(zoom), 4f, 12f);
 
             float drawH = size.Y - PadY * 2;
             float offsetX = Mathf.Max(0, (size.X - _contentW) * 0.5f) - _scrollX;

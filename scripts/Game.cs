@@ -328,8 +328,8 @@ public sealed partial class Game : Control
     /// <summary>
     /// 打开全谱预览覆盖页。onPracticeRange 非空时，预览页可以在选中的时间区间上直接开始练习。
     /// </summary>
-    public void ShowChartPreview(ChartInfo chart, Action<double, double, bool>? onPracticeRange = null,
-        Action? onBack = null, bool openPracticeMode = false)
+    public void ShowChartPreview(ChartInfo chart, Action<double, double, bool, GameMods>? onPracticeRange = null,
+        Action? onBack = null, bool openPracticeMode = false, GameMods? mods = null)
     {
         var screen = new ChartPreviewScreen
         {
@@ -337,7 +337,7 @@ public sealed partial class Game : Control
             OnPracticeRange = onPracticeRange,
             OpenInPracticeMode = openPracticeMode,
         };
-        screen.Setup(chart);
+        screen.Setup(chart, mods);
         Swap(screen, pushHistory: true);
     }
 

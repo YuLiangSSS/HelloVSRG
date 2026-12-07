@@ -1134,8 +1134,9 @@ public sealed partial class SongSelectScreen : Screen
             music.PreviewMode = !_listenAsPlayer;
 
         Game.Instance?.ShowChartPreview(chart,
-            (start, end, loop) => StartPractice(chart, mods, start, end, loop),
-            openPracticeMode: openPracticeMode);
+            (start, end, loop, previewMods) => StartPractice(chart, previewMods, start, end, loop),
+            openPracticeMode: openPracticeMode,
+            mods: mods);
     }
 
     /// <summary>
