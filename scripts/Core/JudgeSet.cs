@@ -403,7 +403,7 @@ public static class JudgeDefaults
     }
 
     /// <summary>
-    /// osu!mania ScoreV2 模板：6 档（305 / 300 / 200 / 100 / 50 / Miss），
+    /// osu!mania ScoreV2 模板：6 档（305 / 300 / 200 / 100 / 50 / 0），
     /// 面尾独立分判、尾窗口 ×1.5、普通 note 晚于 100 档直接 Miss。
     /// </summary>
     public static JudgeSet ScoreV2(double od)
@@ -448,12 +448,12 @@ public static class JudgeDefaults
             });
         }
 
-        Add("sv2_max", "MAX", -max, max, 1.0, "#f2ede3");
+        Add("sv2_max", "305", -max, max, 1.0, "#f2ede3");
         Add("sv2_300", "300", -w300, w300, 300.0 / 305.0, "#9dff9d");
         Add("sv2_200", "200", -w200, w200, 200.0 / 305.0, "#ffd166");
         Add("sv2_100", "100", -w100, w100, 100.0 / 305.0, "#ff9f6b");
         Add("sv2_50", "50", -w50, w50, 50.0 / 305.0, "#c78bff");
-        Add("sv2_miss", "MISS", -wMiss, wMiss, 0, "#ff6b6b", true);
+        Add("sv2_miss", "0", -wMiss, wMiss, 0, "#ff6b6b", true);
 
         set.HoldMechanics.Kind = HoldMechanicKind.Separate;
         set.HoldMechanics.TailWindowMultiplier = 1.5;
