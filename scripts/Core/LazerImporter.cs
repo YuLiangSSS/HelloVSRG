@@ -200,13 +200,32 @@ public static class LazerImporter
 
         var groups = new List<SongGroup>();
 
+        // 先取总数用于「第 n/m 张」进度；Realm 查询本身很快，真正的耗时在下面的逐项读取。
+        int totalSets = 0;
+        try { totalSets = realm.DynamicApi.All("BeatmapSet").Count(); } catch { }
+        int setIndex = 0;
+
         using (realm)
         {
             foreach (var set in realm.DynamicApi.All("BeatmapSet"))
             {
+                setIndex++;
+                if (totalSets > 0)
+                    onProgress?.Invoke(0.7f * (setIndex - 1) / totalSets,
+                        Loc.T("import.setProgress", Path.GetFileName(realmPath), setIndex, totalSets));
+                else
+                    onProgress?.Invoke(-1f,
+                        Loc.T("import.setProgressUnknown", Path.GetFileName(realmPath), setIndex));
+
                 try
                 {
-                    if (SafeBool(set, "DeletePending")) continue;
+                    if (SafeBool(set, "DeletePending"))
+                    {
+                        if (totalSets > 0)
+                            onProgress?.Invoke(0.7f * setIndex / totalSets,
+                                Loc.T("import.setProgress", Path.GetFileName(realmPath), setIndex, totalSets));
+                        continue;
+                    }
 
                     // 文件名 → 内容 hash
                     var usageByRel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -319,6 +338,10 @@ public static class LazerImporter
                 {
                     summary.Errors.Add(Loc.T("lazer.setFailed", e.Message));
                 }
+
+                if (totalSets > 0)
+                    onProgress?.Invoke(0.7f * setIndex / totalSets,
+                        Loc.T("import.setProgress", Path.GetFileName(realmPath), setIndex, totalSets));
             }
 
             if (readCollections) ReadCollections(realm, md5ToChart, summary);
@@ -341,7 +364,7 @@ public static class LazerImporter
         int done = 0;
         foreach (var group in groups)
         {
-            onProgress?.Invoke(done / (float)groups.Count,
+            onProgress?.Invoke(0.7f + 0.3f * done / groups.Count,
                 Loc.T("import.groupProgress", Path.GetFileName(realmPath), done + 1, groups.Count));
             try
             {
@@ -359,7 +382,7 @@ public static class LazerImporter
             }
 
             done++;
-            onProgress?.Invoke(done / (float)groups.Count,
+            onProgress?.Invoke(0.7f + 0.3f * done / groups.Count,
                 Loc.T("import.groupProgress", Path.GetFileName(realmPath), done, groups.Count));
         }
 

@@ -265,6 +265,11 @@ public static class LazerImportJob
         }
 
         game?.FinishProgress(progressId, result, kind, 6.0);
+
+        // 进度条结束时可能只是一条“完成/部分失败”摘要；有错误再单独弹一条错误通知，
+        // 避免用户只看到绿色/灰色卡片而漏掉失败信息。
+        if (summary.Errors.Count > 0)
+            game?.Notify(Loc.T("notify.lazerImportErrors", summary.Errors.Count), "error", 8.0);
     }
 
 }
