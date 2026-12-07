@@ -3990,28 +3990,36 @@ public sealed partial class PlayScreen : Screen
 
             if (_finished || _paused) return;
 
-            int column = ColumnOfKey(key.Keycode);
-            if (column >= 0)
+            ulong columns = ColumnsOfKeyMask(_laneKeys, key.Keycode);
+            if (columns != 0)
             {
                 double pressTime = InputSongTime();
                 _downKeys.Add(key.Keycode);
-                _keyHeld[column] = true;
-                TryTransferHoldOwner(column, key.Keycode, pressTime);
-                RecordInput(column, true, key.Keycode, pressTime);
-                TryHitColumn(column, key.Keycode, pressTime);
+                for (int column = 0; column < _laneKeys.Length; column++)
+                {
+                    if ((columns & (1UL << column)) == 0) continue;
+                    _keyHeld[column] = true;
+                    TryTransferHoldOwner(column, key.Keycode, pressTime);
+                    RecordInput(column, true, key.Keycode, pressTime);
+                    TryHitColumn(column, key.Keycode, pressTime);
+                }
                 AcceptEvent();
             }
         }
         else
         {
-            int column = ColumnOfKey(key.Keycode);
-            if (column >= 0)
+            ulong columns = ColumnsOfKeyMask(_laneKeys, key.Keycode);
+            if (columns != 0)
             {
                 _downKeys.Remove(key.Keycode);
-                _keyHeld[column] = IsAnyLaneKeyDown(column);
                 double releaseTime = InputSongTime();
-                HandleHoldRelease(column, key.Keycode, releaseTime);
-                RecordInput(column, false, key.Keycode, releaseTime);
+                for (int column = 0; column < _laneKeys.Length; column++)
+                {
+                    if ((columns & (1UL << column)) == 0) continue;
+                    _keyHeld[column] = IsAnyLaneKeyDown(column);
+                    HandleHoldRelease(column, key.Keycode, releaseTime);
+                    RecordInput(column, false, key.Keycode, releaseTime);
+                }
                 AcceptEvent();
             }
         }
@@ -4144,10 +4152,30 @@ public sealed partial class PlayScreen : Screen
     private void HandleKeyHeld(InputEventKey key)
     {
         if (_paused || _finished) return;
-        int column = ColumnOfKey(key.Keycode);
-        if (column < 0) return;
+        ulong columns = ColumnsOfKeyMask(_laneKeys, key.Keycode);
+        if (columns == 0) return;
         _downKeys.Add(key.Keycode);
-        _keyHeld[column] = true;
+        for (int column = 0; column < _laneKeys.Length; column++)
+        {
+            if ((columns & (1UL << column)) != 0)
+                _keyHeld[column] = true;
+        }
+    }
+
+    /// <summary>该物理键绑定了哪些列（位掩码，bit i = 第 i 列）；同一个键可绑多列。</summary>
+    private static ulong ColumnsOfKeyMask(Key[][] laneKeys, Key keycode)
+    {
+        ulong mask = 0;
+        for (int i = 0; i < laneKeys.Length && i < 64; i++)
+        {
+            foreach (var key in laneKeys[i])
+            {
+                if (key != keycode) continue;
+                mask |= 1UL << i;
+                break;
+            }
+        }
+        return mask;
     }
 
     private int ColumnOfKey(Key keycode)

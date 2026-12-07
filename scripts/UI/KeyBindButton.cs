@@ -16,6 +16,12 @@ public sealed partial class KeyBindButton : Button
 {
     private bool _waiting;
 
+    /// <summary>
+    /// 当前正在录入的格子。同一时间只允许一个：点击别的格子时，
+    /// 旧格子会立刻取消并恢复它原来的按键。
+    /// </summary>
+    private static KeyBindButton? _listening;
+
     /// <summary>绑定全局动作时使用。</summary>
     public BindAction? Action { get; set; }
 
@@ -47,6 +53,11 @@ public sealed partial class KeyBindButton : Button
 
     public override void _Ready() => Refresh();
 
+    public override void _ExitTree()
+    {
+        if (_listening == this) _listening = null;
+    }
+
     public bool IsWaiting => _waiting;
 
     private bool IsLane => Lane >= 0;
@@ -72,6 +83,13 @@ public sealed partial class KeyBindButton : Button
     public void BeginListening()
     {
         if (_waiting) return;
+
+        // 点另一格时，旧格立刻退出录入态并恢复它原来的按键文字；
+        // 从新点的这一格继续按顺序自动跳转。
+        if (_listening != null && _listening != this && GodotObject.IsInstanceValid(_listening))
+            _listening.Cancel();
+        _listening = this;
+
         _waiting = true;
         Text = Loc.T("bind.waiting");
         // 抓走焦点，避免 Space 被上方的 OptionButton / 普通按钮消费。
@@ -80,6 +98,15 @@ public sealed partial class KeyBindButton : Button
     }
 
     private void OnPressed() => BeginListening();
+
+    /// <summary>退出录入态并清掉全局的单活动引用。</summary>
+    private void EndListening()
+    {
+        if (_listening == this) _listening = null;
+        _waiting = false;
+        SetProcessInput(false);
+        ReleaseFocus();
+    }
 
     public override void _Input(InputEvent @event)
     {
@@ -98,9 +125,7 @@ public sealed partial class KeyBindButton : Button
             {
                 // 轨道按键：Esc = 清空这个位置，框中留空。
                 KeyBindings.ClearLaneKey(KeyMode, Lane, LaneSlot);
-                _waiting = false;
-                SetProcessInput(false);
-                ReleaseFocus();
+                EndListening();
                 Refresh();
                 Canceled?.Invoke();
             }
@@ -138,18 +163,14 @@ public sealed partial class KeyBindButton : Button
             return;
         }
 
-        _waiting = false;
-        SetProcessInput(false);
-        ReleaseFocus();
+        EndListening();
         Refresh();
         Bound?.Invoke();
     }
 
     private void Cancel()
     {
-        _waiting = false;
-        SetProcessInput(false);
-        ReleaseFocus();
+        EndListening();
         Refresh();
     }
 }

@@ -66,8 +66,8 @@ public static class Loc
         ["guide.keys"] = ("4K 默认键位：{0} {1} {2} {3}。其他键数（{0} 之外）在「设置 → 游玩按键」里按 1~18K 分别绑定。",
             "Default 4K keys: {0} {1} {2} {3}. Other key counts (1/2/3/5/6/7/8/9/10/12/14/16/18K) are configured under Settings → Play Keys."),
 
-        ["guide.keysCustom"] = ("支持的键数：{0}。每列都可以单独改键，同键数内不能重复，也不会和快捷键冲突。",
-            "Supported key counts: {0}. Each lane is rebindable; keys must be unique within a mode and cannot clash with hotkeys."),
+        ["guide.keysCustom"] = ("支持的键数：{0}。每列都可以单独改键，同一个键可以绑到多列，按下时会同时触发所有绑定了它的轨道；与快捷键仍不冲突。",
+            "Supported key counts: {0}. Each lane is rebindable; the same key may be bound to multiple lanes and triggers all of them at once. Lane keys still cannot clash with hotkeys."),
 
         ["guide.scroll"] = ("落速：{0} 变慢 / {1} 变快，每次 1ms，范围 {2}~{3}ms。数值是音符从出现到判定线所需的时间，越小下落越快。\n" +
             "调整时屏幕正中央会弹出 1 秒提示。",
@@ -921,8 +921,8 @@ public static class Loc
 
         ["settings.lanes"] = ("游玩按键", "Play Keys"),
         ["settings.lanesTitle"] = ("游玩按键", "Play Keys"),
-        ["settings.lanesNote"] = ("每列可绑定 1~5 个键；录入后自动跳到下一格，Esc 清空当前键位。",
-            "Each lane supports 1~5 keys; capture auto-advances, Esc clears the current slot."),
+        ["settings.lanesNote"] = ("每列可绑定 1~5 个键；同一时间只录入一格，录入后自动跳到下一格，Esc 清空当前键位。同一个键可以绑到多列，按下时会同时触发所有绑定了它的轨道。",
+            "Each lane supports 1~5 keys; only one slot captures at a time and capture auto-advances. Esc clears the current slot. One key may be bound to multiple lanes and triggers all of them."),
         ["settings.lanesMode"] = ("键数", "Key Mode"),
         ["settings.laneLabel"] = ("第 {0} 列", "Lane {0}"),
         ["settings.laneAdd"] = ("给这一列新增一个按键", "Add another key to this lane"),
@@ -968,7 +968,6 @@ public static class Loc
         ["bind.waiting"] = ("按下按键…", "Press a key…"),
         ["bind.conflict"] = ("该键已被「{0}」占用", "Already used by \"{0}\""),
         ["bind.conflictLane"] = ("该键已是 {0}K 第 {1} 列的游玩按键", "Already the {0}K lane {1} play key"),
-        ["bind.conflictLaneSame"] = ("第 {0} 列已使用该键", "Lane {0} already uses this key"),
         ["bind.none"] = ("无效按键", "Invalid key"),
         ["bind.empty"] = ("空", "empty"),
 

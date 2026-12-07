@@ -614,7 +614,8 @@ public static class KeyBindings
     }
 
     /// <summary>
-    /// 设置某一列某个槽位的按键。冲突时返回 true，并通过 out 给出冲突描述。
+    /// 设置某一列某个槽位的按键。同一个键可以绑到多列；只有与全局 / 游玩快捷键
+    /// 冲突时才返回 true，并通过 out 给出冲突描述。
     /// key == Key.None 等价于清空该槽（Esc 取消录入时用）。
     /// </summary>
     public static bool SetLaneKey(int keyMode, int lane, int slot, Key key, out string conflictWith)
@@ -635,17 +636,8 @@ public static class KeyBindings
             return false;
         }
 
-        // 同一键数内不能重复（允许同一个键在其它键数里复用）
-        for (int i = 0; i < slots.Length; i++)
-        {
-            for (int j = 0; j < slots[i].Length; j++)
-            {
-                if (i == lane && j == slot) continue;
-                if (slots[i][j] != key) continue;
-                conflictWith = Loc.T("bind.conflictLaneSame", i + 1);
-                return true;
-            }
-        }
+        // 同一个键允许绑定到多列（例如 DDDD）：按下时会同时触发所有绑定了它的轨道。
+        // 这里只保留与全局 / 游玩快捷键的冲突检查，避免打歌时按键先被快捷键吃掉。
 
         // 与全局动作冲突：只有不带修饰键的动作才会和轨道按键真正撞车。
         foreach (var action in Order)
