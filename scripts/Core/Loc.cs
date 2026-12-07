@@ -1212,6 +1212,7 @@ public static class Loc
         ["result.playedAt"] = ("游玩时间", "Played at"),
         ["result.rate"] = ("速率", "Rate"),
         ["result.noteCount"] = ("音符数", "Notes"),
+        ["result.bpm"] = ("BPM", "BPM"),
         ["result.chartLevel"] = ("谱面等级", "Chart level"),
         ["result.judgeTiers"] = ("判定档位", "Tiers"),
         ["result.maxWindow"] = ("最大窗口", "Max window"),

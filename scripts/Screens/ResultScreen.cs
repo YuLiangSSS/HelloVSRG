@@ -386,6 +386,7 @@ public sealed partial class ResultScreen : Screen
         AddSessionRow(box, Ui.T("result.rate"), $"{_record.Rate:0.##}x");
         AddSessionRow(box, Ui.T("result.noteCount"), _record.NoteCount > 0
             ? _record.NoteCount.ToString() : "—");
+        AddSessionRow(box, Ui.T("result.bpm"), FormatBpm(ChartBpm.Analyze(_chart)));
         AddSessionRow(box, Ui.T("result.chartLevel"), _record.ChartLevel > 0
             ? _record.ChartLevel.ToString("0.00") : "—");
         AddSessionRow(box, Ui.T("result.judgeSet"), _viewSet.Name);
@@ -410,6 +411,13 @@ public sealed partial class ResultScreen : Screen
         row.AddChild(right);
         box.AddChild(row);
         box.AddChild(Ui.MakeDivider(new Color(1f, 0.95f, 0.86f, 0.045f)));
+    }
+
+    /// <summary>结算页 BPM 行：最低~最高（占音符时域最长的 BPM）。</summary>
+    private static string FormatBpm(ChartBpmInfo info)
+    {
+        if (!info.HasChart) return "—";
+        return $"{info.MinBpm:0.##}~{info.MaxBpm:0.##} ({info.DominantBpm:0.##})";
     }
 
     private Control BuildJudgeDistributionCard()
