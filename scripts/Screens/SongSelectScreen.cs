@@ -3517,6 +3517,31 @@ public sealed partial class SongSelectScreen : Screen
             if (chart.HpDrain >= 0)
                 _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statHp", $"{chart.HpDrain:0.#}"), TextDim, 13));
         }
+
+        // 谱面 BPM：单一 BPM 显示主值；多 BPM 显示范围，悬停可看主 BPM 与范围。
+        var bpm = ChartBpm.Analyze(chart);
+        if (bpm.HasChart)
+        {
+            string bpmText;
+            if (bpm.DistinctCount <= 1 || Math.Abs(bpm.MaxBpm - bpm.MinBpm) < 0.01)
+            {
+                bpmText = Ui.T("select.statBpm", $"{bpm.DominantBpm:0.#}");
+            }
+            else
+            {
+                bpmText = Ui.T("select.statBpmRange",
+                    $"{bpm.MinBpm:0.#}", $"{bpm.MaxBpm:0.#}");
+            }
+
+            var bpmChip = Ui.MakeChip(bpmText, Ui.Gold, 13);
+            if (bpm.DistinctCount > 1)
+            {
+                bpmChip.TooltipText = Ui.T("select.statBpmTip",
+                    $"{bpm.DominantBpm:0.##}", $"{bpm.MinBpm:0.##}",
+                    $"{bpm.MaxBpm:0.##}", bpm.DistinctCount);
+            }
+            _statsRow.AddChild(bpmChip);
+        }
     }
 
     private int SelectedChartIndex()
