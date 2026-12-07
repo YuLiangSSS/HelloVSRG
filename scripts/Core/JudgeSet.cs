@@ -141,6 +141,12 @@ public sealed class JudgeSet
     /// <summary>BPM 关联判定时用于换算的 BPM 上限（防止 BPM 过大导致窗口趋近 0）。</summary>
     public double MaxBpm = 600;
 
+    /// <summary>
+    /// 固定 BPM（0 = 自动使用谱面 BPM）。大于 0 时直接按此 BPM 换算判定窗口，
+    /// 不受 MinBpm / MaxBpm 限制。
+    /// </summary>
+    public double FixedBpm;
+
     /// <summary>显示/编辑时把系数换算成 ms 所用的参考 BPM（默认 120）。</summary>
     public double ReferenceBpm = 120;
 
@@ -217,6 +223,10 @@ public sealed class JudgeSet
     /// <summary>把 BPM 限制在判定的上下限内（防止 BPM 过小/过大让窗口失真）。</summary>
     public double ClampBpm(double bpm)
     {
+        // 固定 BPM 优先，并且刻意不套用上下限：这是用户显式指定的换算值。
+        if (FixedBpm > 0 && !double.IsNaN(FixedBpm) && !double.IsInfinity(FixedBpm))
+            return FixedBpm;
+
         double refBpm = ReferenceBpm > 0 ? ReferenceBpm : 120.0;
         if (bpm <= 0 || double.IsNaN(bpm) || double.IsInfinity(bpm)) bpm = refBpm;
 
@@ -314,6 +324,7 @@ public sealed class JudgeSet
             BpmLinked = BpmLinked,
             MinBpm = MinBpm,
             MaxBpm = MaxBpm,
+            FixedBpm = FixedBpm,
             ReferenceBpm = ReferenceBpm,
             HoldMechanics = HoldMechanics.Clone(),
             Range = Range.Clone(),

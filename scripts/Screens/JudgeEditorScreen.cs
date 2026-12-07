@@ -49,6 +49,9 @@ public sealed partial class JudgeEditorScreen : Screen
     /// <summary>正在批量化刷新数值框文本，避免 TextChanged 递归。</summary>
     private bool _refreshingNumbers;
 
+    /// <summary>正在修正固定 BPM 输入框文本，避免 TextChanged 递归。</summary>
+    private bool _refreshingFixedBpm;
+
     /// <summary>详情页重建中，避免数值框失焦回调再次触发重建。</summary>
     private bool _rebuilding;
 
@@ -464,9 +467,47 @@ public sealed partial class JudgeEditorScreen : Screen
             }, RebuildDetail));
             _detail.AddChild(maxRow);
 
-            var bpmHint = Ui.MakeLabel(Ui.T("judge.bpmHint", $"{_editing.ReferenceBpm:0}"), 13, TextDim);
-            bpmHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            _detail.AddChild(bpmHint);
+            var fixedRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+            fixedRow.AddThemeConstantOverride("separation", 10);
+            var fixedLabel = Ui.MakeLabel(Ui.T("judge.fixedBpm"), 16, Ui.Text);
+            fixedLabel.CustomMinimumSize = new Vector2(160, 0);
+            fixedLabel.VerticalAlignment = VerticalAlignment.Center;
+            fixedRow.AddChild(fixedLabel);
+
+            var fixedEdit = new LineEdit
+            {
+                Text = _editing.FixedBpm > 0 ? $"{_editing.FixedBpm:0}" : "",
+                PlaceholderText = Ui.T("judge.fixedBpmPlaceholder"),
+                CustomMinimumSize = new Vector2(160, 34),
+                MaxLength = 6,
+                Editable = !_editing.IsBuiltin,
+                Alignment = HorizontalAlignment.Center,
+            };
+            fixedEdit.TextChanged += text => ApplyFixedBpmText(_editing, fixedEdit, text, rebuild: false);
+            fixedEdit.FocusExited += () =>
+            {
+                if (!IsInstanceValid(fixedEdit)) return;
+                ApplyFixedBpmText(_editing, fixedEdit, fixedEdit.Text, rebuild: true);
+            };
+            fixedEdit.TextSubmitted += text =>
+            {
+                if (!IsInstanceValid(fixedEdit)) return;
+                ApplyFixedBpmText(_editing, fixedEdit, text, rebuild: true);
+            };
+            fixedRow.AddChild(fixedEdit);
+            fixedRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            _detail.AddChild(fixedRow);
+
+            var fixedHint = Ui.MakeLabel(Ui.T("judge.fixedBpmHint"), 13, TextDim);
+            fixedHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _detail.AddChild(fixedHint);
+
+            if (_editing.FixedBpm <= 0)
+            {
+                var bpmHint = Ui.MakeLabel(Ui.T("judge.bpmHint", $"{_editing.ReferenceBpm:0}"), 13, TextDim);
+                bpmHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _detail.AddChild(bpmHint);
+            }
 
             _detail.AddChild(Ui.Spacer(4));
             _detail.AddChild(BuildBpmPreview(_editing));
@@ -817,7 +858,15 @@ public sealed partial class JudgeEditorScreen : Screen
         var info = _bpmInfo ??= ChartBpm.Analyze(Chart);
         double effBpm;
 
-        if (!info.HasChart)
+        if (set.FixedBpm > 0)
+        {
+            effBpm = set.FixedBpm;
+            var fixedLabel = Ui.MakeLabel(
+                Ui.T("judge.fixedBpmActive", $"{effBpm:0}"), 12, Accent);
+            fixedLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(fixedLabel);
+        }
+        else if (!info.HasChart)
         {
             effBpm = set.ReferenceBpm > 0 ? set.ReferenceBpm : 120;
             var hint = Ui.MakeLabel(Ui.T("judge.noChartBpm", $"{effBpm:0}"), 12, TextDim);
@@ -885,8 +934,8 @@ public sealed partial class JudgeEditorScreen : Screen
             grid.AddChild(Ui.MakeLabel($"×{w.Weight:0.#####}", 12, TextDim));
         }
 
-        // 多 BPM：各 BPM 概览（最好档窗口 / Miss 窗口）
-        if (info.HasChart && info.DistinctCount > 1)
+        // 多 BPM：各 BPM 概览（最好档窗口 / Miss 窗口）；固定 BPM 时不需要。
+        if (set.FixedBpm <= 0 && info.HasChart && info.DistinctCount > 1)
         {
             box.AddChild(Ui.Spacer(4));
             box.AddChild(Ui.MakeLabel(Ui.T("judge.bpmOverview"), 13, Ui.AccentDim));
@@ -1858,6 +1907,41 @@ public sealed partial class JudgeEditorScreen : Screen
         box.AddChild(edit);
         box.AddChild(plus);
         return box;
+    }
+
+    /// <summary>固定 BPM 输入只保留 0~9，并去掉前导 0；空串表示自动按谱面 BPM。</summary>
+    private void ApplyFixedBpmText(JudgeSet set, LineEdit edit, string text, bool rebuild)
+    {
+        if (_refreshingFixedBpm || !IsInstanceValid(edit)) return;
+
+        string digits = NormalizeFixedBpmText(text);
+        if (!string.Equals(digits, text, StringComparison.Ordinal))
+        {
+            _refreshingFixedBpm = true;
+            edit.Text = digits;
+            edit.CaretColumn = digits.Length;
+            _refreshingFixedBpm = false;
+        }
+
+        if (digits.Length == 0)
+            set.FixedBpm = 0;
+        else if (int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bpm))
+            set.FixedBpm = Math.Clamp(bpm, 1, 1000000);
+
+        SaveEdits();
+        if (rebuild) RebuildDetail();
+    }
+
+    private static string NormalizeFixedBpmText(string text)
+    {
+        var digits = new char[text.Length];
+        int count = 0;
+        foreach (char c in text)
+            if (c is >= '0' and <= '9') digits[count++] = c;
+
+        int start = 0;
+        while (start < count && digits[start] == '0') start++;
+        return new string(digits, start, count - start);
     }
 
     /// <summary>把规范化后的模型值同步回所有数值输入框（跳过正在输入的那个）。</summary>

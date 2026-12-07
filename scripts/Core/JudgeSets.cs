@@ -360,6 +360,8 @@ public static class JudgeSets
         public bool BpmLinked { get; set; }
         public double MinBpm { get; set; } = 60;
         public double MaxBpm { get; set; } = 600;
+        /// <summary>0 = 自动按谱面 BPM；>0 = 固定 BPM（不受 Min/Max 限制）。</summary>
+        public double FixedBpm { get; set; }
         public double ReferenceBpm { get; set; } = 120;
 
         public List<WindowModel> Windows { get; set; } = new();
@@ -457,6 +459,7 @@ public static class JudgeSets
                     BpmLinked = sm.BpmLinked,
                     MinBpm = Math.Clamp(sm.MinBpm <= 0 ? 60 : sm.MinBpm, 1, 100000),
                     MaxBpm = Math.Clamp(sm.MaxBpm <= 0 ? 600 : sm.MaxBpm, 1, 100000),
+                    FixedBpm = sm.FixedBpm > 0 ? Math.Clamp(sm.FixedBpm, 1, 1000000) : 0,
                     ReferenceBpm = sm.ReferenceBpm > 0 ? sm.ReferenceBpm : 120,
                     Range = new JudgeRange
                     {
@@ -565,6 +568,7 @@ public static class JudgeSets
                     BpmLinked = set.BpmLinked,
                     MinBpm = set.MinBpm,
                     MaxBpm = set.MaxBpm,
+                    FixedBpm = set.FixedBpm,
                     ReferenceBpm = set.ReferenceBpm,
                     EarlyCutoffTier = set.Range.EarlyCutoffTier,
                     EarlyFallbackTier = set.Range.EarlyFallbackTier,
