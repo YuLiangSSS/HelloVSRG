@@ -20,6 +20,9 @@ public sealed partial class MainMenuScreen : Screen
     private QuitConfirmOverlay? _quitOverlay;
     private TransportButton? _npPlay;
     private AudioPulseBars? _npPulse;
+    private GameProgressBar? _npProgress;
+    private double _npDurationMs;
+    private bool _npScrubbing;
 
     protected override void Build()
     {
@@ -354,10 +357,7 @@ public sealed partial class MainMenuScreen : Screen
         };
         _npPulse = pulse;
         bottom.AddChild(pulse);
-        var hint = Ui.MakeMonoLabel(playing ? Ui.T("menu.playingHint") : Ui.T("menu.playbackHint"), Ui.Fs(9), Ui.TextDim);
-        hint.VerticalAlignment = VerticalAlignment.Center;
-        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bottom.AddChild(hint);
+        bottom.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         var open = Ui.MakeGhostButton(Ui.T("menu.openSelect"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(11));
         bottom.AddChild(open);
         box.AddChild(bottom);
@@ -370,6 +370,25 @@ public sealed partial class MainMenuScreen : Screen
         // 播放控制：上一首 / 播放暂停 / 下一首，固定在卡片底部。
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         box.AddChild(Ui.MakeDivider());
+
+        // 进度条：点在轨道上或拖动圆点即可跳到歌曲对应位置。
+        _npProgress = new GameProgressBar
+        {
+            CustomMinimumSize = new Vector2(0, Ui.Px(26)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            Style = 0,
+        };
+        _npDurationMs = Math.Max(1, (Game.Instance?.Music?.Duration ?? 0) * 1000.0);
+        _npProgress.Configure(_npDurationMs, Array.Empty<double>());
+        _npProgress.SeekRequested += ratio =>
+        {
+            var music = Game.Instance?.Music;
+            if (music == null || music.Duration <= 0) return;
+            music.Seek(ratio * music.Duration * 1000.0);
+        };
+        _npProgress.DragToggled += dragging => _npScrubbing = dragging;
+        box.AddChild(_npProgress);
+
         var transport = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(44)) };
         transport.AddThemeConstantOverride("separation", Ui.Px(7));
         box.AddChild(transport);
@@ -568,6 +587,18 @@ public sealed partial class MainMenuScreen : Screen
             _npPlay.QueueRedraw();
         }
         if (_npPulse != null) _npPulse.Active = music.IsPlaying;
+
+        if (_npProgress != null && music.Duration > 0)
+        {
+            double durationMs = music.Duration * 1000.0;
+            if (Math.Abs(durationMs - _npDurationMs) > 1.0)
+            {
+                _npDurationMs = durationMs;
+                _npProgress.Configure(durationMs, Array.Empty<double>());
+            }
+            if (!_npScrubbing)
+                _npProgress.SetRatioSilent(music.DisplayPositionMs / durationMs);
+        }
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)

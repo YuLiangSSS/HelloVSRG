@@ -58,6 +58,9 @@ public sealed partial class MusicManager : Node
     /// <summary>播放中位置（毫秒）。</summary>
     public double PositionMs => _player == null ? 0 : _player.GetPlaybackPosition() * 1000.0;
 
+    /// <summary>供 UI 显示的播放位置：暂停时保留暂停点，而不是回到 0。</summary>
+    public double DisplayPositionMs => IsPaused ? _pauseMs : PositionMs;
+
     public bool IsPlaying => _player != null && _player.Playing;
 
     private bool _paused;
@@ -270,7 +273,10 @@ public sealed partial class MusicManager : Node
     public void Seek(double ms)
     {
         if (_player?.Stream == null) return;
-        _player.Seek((float)(Math.Clamp(ms, 0, Duration * 1000.0) / 1000.0));
+        double clamped = Math.Clamp(ms, 0, Duration * 1000.0);
+        _player.Seek((float)(clamped / 1000.0));
+        // 暂停状态下也要更新暂停点，否则 ResumeKeep 会跳回旧位置。
+        if (IsPaused) _pauseMs = clamped;
     }
 
     private SongSet? FindSong(string folder)

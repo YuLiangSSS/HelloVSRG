@@ -179,8 +179,6 @@ public static class Loc
         ["menu.playing"] = ("播放中", "LIVE"),
         ["menu.paused"] = ("已暂停", "PAUSED"),
         ["menu.idle"] = ("待机", "IDLE"),
-        ["menu.playingHint"] = ("放着呢，切页不断。", "Keeps playing across pages."),
-        ["menu.playbackHint"] = ("去选歌挑一首。", "Pick one in song select."),
         ["menu.libraryEmptyTitle"] = ("曲库还是空的", "Your library is empty"),
         ["menu.libraryEmptyDesc"] = ("拖个 .osz 进来，或者去曲库导。", "Drop an .osz here, or import from the library."),
         ["menu.import"] = ("导入曲目", "Import Songs"),
