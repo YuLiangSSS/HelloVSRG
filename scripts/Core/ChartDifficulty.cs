@@ -340,14 +340,36 @@ public static class ChartDifficulty
 
     private static long GetMtime(ChartInfo chart)
     {
-        try { if (File.Exists(chart.ChartPath)) return File.GetLastWriteTimeUtc(chart.ChartPath).Ticks; }
+        if (chart.HasFileMetadata) return chart.FileMtimeTicks;
+        try
+        {
+            if (File.Exists(chart.ChartPath))
+            {
+                var info = new FileInfo(chart.ChartPath);
+                chart.FileMtimeTicks = info.LastWriteTimeUtc.Ticks;
+                chart.FileSizeBytes = info.Length;
+                chart.HasFileMetadata = true;
+                return chart.FileMtimeTicks;
+            }
+        }
         catch { }
         return 0;
     }
 
     private static long GetSize(ChartInfo chart)
     {
-        try { if (File.Exists(chart.ChartPath)) return new FileInfo(chart.ChartPath).Length; }
+        if (chart.HasFileMetadata) return chart.FileSizeBytes;
+        try
+        {
+            if (File.Exists(chart.ChartPath))
+            {
+                var info = new FileInfo(chart.ChartPath);
+                chart.FileSizeBytes = info.Length;
+                chart.FileMtimeTicks = info.LastWriteTimeUtc.Ticks;
+                chart.HasFileMetadata = true;
+                return chart.FileSizeBytes;
+            }
+        }
         catch { }
         return 0;
     }

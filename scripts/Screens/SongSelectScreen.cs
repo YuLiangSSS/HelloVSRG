@@ -104,6 +104,11 @@ public sealed partial class SongSelectScreen : Screen
     private Label _empty = null!;
     private Button _playButton = null!;
 
+    /// <summary>推荐用的歌曲难度缓存：key = 歌曲文件夹路径。</summary>
+    private readonly Dictionary<string, double> _songLevelCache = new(StringComparer.OrdinalIgnoreCase);
+    private int _songLevelCacheDataRevision = -1;
+    private int _songLevelCacheLibraryVersion = -1;
+
     // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
     private TransportButton _ppPlay = null!;
     private CheckBox _listenToggle = null!;
@@ -2135,39 +2140,38 @@ public sealed partial class SongSelectScreen : Screen
         row2.AddChild(suggestBtn);
     }
 
-    /// <summary>推荐一首：优先挑难度接近当前曲目的（±3 级），没有就退回全随机。</summary>
+    /// <summary>推荐一首：优先挑难度接近当前曲目的（±2 级），没有就退回全随机。</summary>
     private void OnSuggestPressed()
     {
-        var candidatesInView = _currentView?.Groups.SelectMany(group => group.Songs).ToList()
-            ?? new List<SongSet>();
-        if (candidatesInView.Count == 0) return;
+        var candidatesInView = _currentView?.AllSongs;
+        if (candidatesInView == null || candidatesInView.Count == 0) return;
 
-        double currentLevel = _song == null ? 0 : SongLevel(_song);
-        if (currentLevel <= 0.001 && _song != null)
+        double currentLevel = SongLevel(_song);
+        if (currentLevel <= 0.001)
         {
-            // 还没算过星级：用数据库里的无 Mod 结果作为推荐依据（不阻塞 UI）
-            foreach (var c in _song.Charts)
-            {
-                var cached = ChartDifficulty.GetPersisted(c);
-                if (cached != null) currentLevel = Math.Max(currentLevel, cached.Osu);
-            }
+            // 当前曲目还没有任何难度缓存，推荐没有可靠基准，直接随机。
+            OnRandomPressed();
+            return;
         }
-        var candidates = new List<SongSet>();
+
+        // 蓄水池抽样：只扫一遍，不额外创建候选列表。
+        SongSet? picked = null;
+        int matches = 0;
         foreach (var song in candidatesInView)
         {
-            if (song == _song) continue;
-            double lv = SongLevel(song);
-            if (currentLevel > 0 && lv > 0 && Math.Abs(lv - currentLevel) <= 2.0)
-                candidates.Add(song);
+            if (ReferenceEquals(song, _song)) continue;
+            double level = SongLevel(song);
+            if (level <= 0 || Math.Abs(level - currentLevel) > 2.0) continue;
+            matches++;
+            if (Random.Shared.Next(matches) == 0) picked = song;
         }
 
-        if (candidates.Count == 0)
+        if (picked == null)
         {
             OnRandomPressed();
             return;
         }
 
-        var picked = candidates[(int)(GD.Randi() % (uint)candidates.Count)];
         SelectFilteredSong(picked);
         Game.Instance?.Notify(Ui.T("select.suggestPicked", picked.DisplayName), "info", 2.5);
     }
@@ -2175,27 +2179,41 @@ public sealed partial class SongSelectScreen : Screen
     private double SongLevel(SongSet? song)
     {
         if (song == null) return 0;
+
+        if (_songLevelCacheDataRevision != ChartDifficulty.DataRevision
+            || _songLevelCacheLibraryVersion != SongLibraryCache.Version)
+        {
+            _songLevelCache.Clear();
+            _songLevelCacheDataRevision = ChartDifficulty.DataRevision;
+            _songLevelCacheLibraryVersion = SongLibraryCache.Version;
+        }
+
+        if (_songLevelCache.TryGetValue(song.FolderPath, out double cachedLevel))
+            return cachedLevel;
+
         double level = 0;
         foreach (var c in song.Charts)
         {
-            var cached = ChartDifficulty.GetPersisted(c);
+            // 优先读内存里的难度缓存，没有再回退到持久化库。
+            var cached = ChartDifficulty.TryPeek(c, NoMods);
             if (cached != null) level = Math.Max(level, cached.Osu);
         }
+        _songLevelCache[song.FolderPath] = level;
         return level;
     }
 
     /// <summary>在当前筛选结果里随机选一首歌。</summary>
     private void OnRandomPressed()
     {
-        var candidates = _currentView?.Groups.SelectMany(group => group.Songs).ToList()
-            ?? new List<SongSet>();
-        if (candidates.Count == 0) return;
+        var songs = _currentView?.AllSongs;
+        if (songs == null || songs.Count == 0) return;
 
-        candidates.RemoveAll(song => song == _song);
-        var allFilteredSongs = _currentView!.Groups.SelectMany(group => group.Songs);
-        var picked = candidates.Count == 0
-            ? allFilteredSongs.First()
-            : candidates[(int)(GD.Randi() % (uint)candidates.Count)];
+        int index = (int)(GD.Randi() % (uint)songs.Count);
+        var picked = songs[index];
+        // 尽量不重复选中当前歌；只有一首时保持原样。
+        if (songs.Count > 1 && ReferenceEquals(picked, _song))
+            picked = songs[(index + 1) % songs.Count];
+
         SelectFilteredSong(picked);
     }
 

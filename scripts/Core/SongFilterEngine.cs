@@ -38,6 +38,9 @@ public sealed class LibraryView
     /// <summary>分组标题 → 该组的歌（保持排序结果）。</summary>
     public readonly List<(string Header, List<SongSet> Songs)> Groups = new();
 
+    /// <summary>当前筛选结果里的全部歌曲（分组前顺序，供随机 / 推荐等 O(1) 取用）。</summary>
+    public readonly List<SongSet> AllSongs = new();
+
     public int TotalSongs;
     public int TotalCharts;
 
@@ -170,6 +173,8 @@ public sealed class SongFilterEngine : IDisposable
         filtered.Sort(Comparator(sort));
 
         if (token.IsCancellationRequested) return null;
+
+        view.AllSongs.AddRange(filtered);
 
         // ---- 统计 ----
         view.TotalSongs = filtered.Count;

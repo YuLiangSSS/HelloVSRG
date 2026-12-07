@@ -34,6 +34,11 @@ public sealed class ChartInfo
     public int KeyCount = 4;
     public double OverallDifficulty = 8;
 
+    /// <summary>扫描时缓存的谱面文件元数据，避免难度查询反复做 FileInfo 系统调用。</summary>
+    public bool HasFileMetadata;
+    public long FileMtimeTicks;
+    public long FileSizeBytes;
+
     /// <summary>HP 消耗（osu 的 HPDrainRate，0~10）。仅 osu 谱面有意义。</summary>
     public double HpDrain = -1;
 

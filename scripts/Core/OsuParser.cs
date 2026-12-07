@@ -38,6 +38,20 @@ public static class OsuParser
         if (info == null) return null;
 
         info.ChartPath = chartPath;
+        try
+        {
+            var fileInfo = new FileInfo(chartPath);
+            if (fileInfo.Exists)
+            {
+                info.FileMtimeTicks = fileInfo.LastWriteTimeUtc.Ticks;
+                info.FileSizeBytes = fileInfo.Length;
+                info.HasFileMetadata = true;
+            }
+        }
+        catch
+        {
+            // 文件系统偶发失败时留空，ChartDifficulty 会按需回退到实时读取。
+        }
         string folder = Path.GetDirectoryName(chartPath) ?? "";
         info.AudioPath = ResolveFile(folder, info.AudioPath);
         info.BackgroundPath = ResolveFile(folder, info.BackgroundPath);
