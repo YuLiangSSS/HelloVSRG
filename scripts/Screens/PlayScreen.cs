@@ -1073,6 +1073,7 @@ public sealed partial class PlayScreen : Screen
     /// <summary>按当前画布尺寸与皮肤参数重新摆正 HUD 元素。</summary>
     private void RepositionHud()
     {
+        _area?.RefreshSkinMetrics();
         RepositionCombo();
         RepositionReadyLabel();
         RepositionJudgeLabel();
@@ -4487,6 +4488,13 @@ public sealed partial class PlayScreen : Screen
                 _slantMat = SlantMaterial.Create();
                 Material = _slantMat;
             }
+        }
+
+        public override void _Ready()
+        {
+            // HUD 编辑器里 PlayScreen 是嵌在面板中的，首次 Build 时 Size 可能还没稳定；
+            // 尺寸变化后必须重算音符高度参考，否则 note / 面尾会被压扁。
+            Resized += RefreshSkinMetrics;
         }
 
         /// <summary>

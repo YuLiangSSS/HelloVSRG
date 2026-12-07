@@ -611,22 +611,33 @@ public sealed partial class HudEditorScreen : Screen
 
     private void StartAutoplay(Control holder)
     {
-        var songs = ChartLibrary.Scan();
-        if (songs.Count == 0)
+        // 预览当前正在播放/选中的那首歌和难度；没有播放上下文时才退回曲库第一首。
+        var chart = Game.Instance?.Music?.CurrentChart;
+        var musicSong = Game.Instance?.Music?.CurrentSong;
+        if (chart == null && musicSong is { Charts.Count: > 0 })
+            chart = musicSong.Charts[0];
+
+        if (chart == null)
         {
-            holder.AddChild(Ui.MakeLabel(Ui.T("hud.noChart"), 18, Ui.TextDim));
-            return;
+            var songs = ChartLibrary.Scan();
+            if (songs.Count == 0 || songs[0].Charts.Count == 0)
+            {
+                holder.AddChild(Ui.MakeLabel(Ui.T("hud.noChart"), 18, Ui.TextDim));
+                return;
+            }
+
+            chart = songs[0].Charts[0];
         }
 
-        _judgeSet = JudgeSets.Resolve(songs[0].Charts[0].OverallDifficulty);
-        _autoplay = new Autoplay(songs[0].Charts[0], _judgeSet, songs[0].Charts[0].KeyCount);
+        _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
+        _autoplay = new Autoplay(chart, _judgeSet, chart.KeyCount);
         _autoplay.Playing = true;
-        _autoplay.Seek(songs[0].Charts[0].Notes.Length > 0
-            ? Math.Max(0, songs[0].Charts[0].Notes[0].Time - 1500)
+        _autoplay.Seek(chart.Notes.Length > 0
+            ? Math.Max(0, chart.Notes[0].Time - 1500)
             : 0);
 
         _play = new PlayScreen();
-        _play.Setup(songs[0].Charts[0], _autoplay);
+        _play.Setup(chart, _autoplay);
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);
         _play.ApplyHudConfig(_config);
