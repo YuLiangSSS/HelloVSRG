@@ -55,6 +55,19 @@ public sealed partial class MusicManager : Node
     /// <summary>是否因为我们主动 Stop 而停止（区别于自然播完）。</summary>
     private bool _stoppingIntentionally;
 
+    /// <summary>
+    /// 游玩结束后接管当前歌曲：播放到本曲结束就停，不进入全局切歌。
+    /// </summary>
+    private bool _stopAfterCurrent;
+
+    /// <summary>当前是否处于「结算页接续播放」状态。</summary>
+    public bool IsContinuationActive => _stopAfterCurrent;
+
+    /// <summary>当前歌曲是否已经自然播放结束（用于回到选歌时重新起预览）。</summary>
+    public bool HasEnded { get; private set; }
+
+    private double _playbackRate = 1.0;
+
     /// <summary>播放中位置（毫秒）。</summary>
     public double PositionMs => _player == null ? 0 : _player.GetPlaybackPosition() * 1000.0;
 
@@ -119,7 +132,18 @@ public sealed partial class MusicManager : Node
     /// true = 选歌界面预览语境：歌曲播完会从当前选曲的预览点重新循环；
     /// false = 全局播放语境（主菜单 / 听歌模式等）：播完按全局切歌方式切歌，且切歌一律从头播放。
     /// </summary>
-    public bool PreviewMode { get; set; }
+    private bool _previewMode;
+
+    public bool PreviewMode
+    {
+        get => _previewMode;
+        set
+        {
+            _previewMode = value;
+            // 回到选歌界面后由选歌预览接管播完行为，不再沿用结算页的“本曲结束即停”。
+            if (value) _stopAfterCurrent = false;
+        }
+    }
 
     /// <summary>
     /// 播放一首歌。<paramref name="startMs"/> 小于 0 时用谱面的 PreviewTime 起步。
@@ -145,6 +169,13 @@ public sealed partial class MusicManager : Node
         CurrentSong = song;
         CurrentChart = chart;
 
+        // 普通播放会重新建立全局语境，清掉结算页交接状态。
+        _stopAfterCurrent = false;
+        HasEnded = false;
+        _playbackRate = 1.0;
+        _player.PitchScale = 1f;
+        AudioBuses.SetMusicPitchCompensation(1f);
+
         // 只有换了音频文件才重新加载（同一次运行内反复播同一首不用重读）
         if (_audioPath != chart.AudioPath || _player.Stream == null)
         {
@@ -166,6 +197,60 @@ public sealed partial class MusicManager : Node
         _paused = false;
         _player.Play((float)(_startMs / 1000.0));
         PersistNow();
+    }
+
+    /// <summary>
+    /// 从游玩界面接管当前歌曲：从指定播放位置继续，直到本曲结束就停，不自动切下一首。
+    /// 回到选歌界面后由选歌预览重新接管播完行为。
+    /// </summary>
+    public bool ContinueFromGameplay(SongSet song, ChartInfo chart, double positionMs, double rate)
+    {
+        if (song == null || chart == null || string.IsNullOrWhiteSpace(chart.AudioPath))
+            return false;
+
+        CurrentSong = song;
+        CurrentChart = chart;
+
+        if (_audioPath != chart.AudioPath || _player.Stream == null)
+        {
+            _audioPath = chart.AudioPath;
+            _player.Stream = ChartLibrary.LoadAudio(chart.AudioPath);
+        }
+
+        if (_player.Stream == null)
+        {
+            CurrentSong = null;
+            CurrentChart = null;
+            return false;
+        }
+
+        Duration = _player.Stream.GetLength();
+        double maxMs = Duration * 1000.0;
+        if (!double.IsFinite(positionMs) || maxMs <= 0 || positionMs >= maxMs - 50)
+        {
+            HasEnded = true;
+            _stopAfterCurrent = false;
+            _stoppingIntentionally = true;
+            _player.Stop();
+            ResetPlaybackPitch();
+            return false;
+        }
+
+        _playbackRate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
+        _player.PitchScale = (float)_playbackRate;
+        AudioBuses.SetMusicPitchCompensation(Settings.PitchFollowsRate
+            ? 1f
+            : (float)(1.0 / Math.Max(0.001, _playbackRate)));
+
+        _startMs = 0;
+        _paused = false;
+        _stoppingIntentionally = false;
+        _stopAfterCurrent = true;
+        HasEnded = false;
+        _player.Play((float)(Math.Clamp(positionMs, 0, maxMs) / 1000.0));
+        _saveTimer = 0;
+        PersistNow();
+        return true;
     }
 
     /// <summary>听歌模式：暂停并保留当前进度。</summary>
@@ -244,6 +329,9 @@ public sealed partial class MusicManager : Node
     /// <summary>停止并清空当前歌曲（例如进入游玩界面时）。</summary>
     public void Stop(string? reason = null)
     {
+        _stopAfterCurrent = false;
+        HasEnded = false;
+        ResetPlaybackPitch();
         _stoppingIntentionally = true;
         _player?.Stop();
     }
@@ -265,8 +353,16 @@ public sealed partial class MusicManager : Node
         if (_player.Playing) return;
         if (_player.Stream == null) return;
 
+        if (HasEnded)
+        {
+            // 结算页接续播放已经自然结束：回选歌时从预览点重新开始，而不是从末尾续播。
+            Play(CurrentSong, CurrentChart ?? CurrentSong.Charts[0], -1);
+            return;
+        }
+
         float pos = (float)(Settings.LastSongPosMs / 1000.0);
         _stoppingIntentionally = false;
+        _paused = false;
         _player.Play(pos);
     }
 
@@ -287,7 +383,7 @@ public sealed partial class MusicManager : Node
         return null;
     }
 
-    /// <summary>歌曲自然播完：选歌界面循环预览，其余界面按全局切歌方式。</summary>
+    /// <summary>歌曲自然播完：结算页接续播放只停本曲，选歌界面循环预览，其余界面按全局切歌方式。</summary>
     private void OnFinished()
     {
         if (_stoppingIntentionally)
@@ -300,6 +396,17 @@ public sealed partial class MusicManager : Node
         if (PreviewMode && CurrentSong != null)
         {
             Play(CurrentSong, CurrentChart ?? CurrentSong.Charts[0], PreviewStartMs);
+            return;
+        }
+
+        // 结算页接管：当前歌曲播完就停，不切下一首。
+        if (_stopAfterCurrent)
+        {
+            _stopAfterCurrent = false;
+            HasEnded = true;
+            _stoppingIntentionally = true;
+            _player.Stop();
+            ResetPlaybackPitch();
             return;
         }
 
@@ -351,8 +458,18 @@ public sealed partial class MusicManager : Node
 
     private void StopAfterEnd()
     {
+        _stopAfterCurrent = false;
+        HasEnded = true;
         _stoppingIntentionally = true;
         _player.Stop();
+        ResetPlaybackPitch();
+    }
+
+    private void ResetPlaybackPitch()
+    {
+        _playbackRate = 1.0;
+        if (_player != null) _player.PitchScale = 1f;
+        AudioBuses.SetMusicPitchCompensation(1f);
     }
 
     public override void _Process(double delta)

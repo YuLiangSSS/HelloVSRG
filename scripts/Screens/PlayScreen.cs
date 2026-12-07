@@ -1665,7 +1665,9 @@ public sealed partial class PlayScreen : Screen
 
     public override void _ExitTree()
     {
-        AudioBuses.SetMusicPitchCompensation(1f);
+        // 结算页接管后，MusicManager 还要继续用当前总线的变速补偿；不能在这里提前复位。
+        if (Game.Instance?.Music?.IsContinuationActive != true)
+            AudioBuses.SetMusicPitchCompensation(1f);
         _audio?.Stop();
         _weatherAudio?.StopAll();
         ResetShake();
@@ -4436,8 +4438,60 @@ public sealed partial class PlayScreen : Screen
         var previousBest = ScoreStore.Best(_chart.ChartPath, _mods.Rate);
         bool improved = ScoreStore.Submit(_chart.ChartPath, record);
 
+        // 结算页继续听完当前歌曲；交接必须在旧 PlayScreen 被销毁前完成。
+        BeginResultAudioContinuation();
+
         // 练习模式不进入结算页的「新最佳」流程，但仍展示本段统计
         Game.Instance?.ShowResult(_chart, record, previousBest, improved);
+    }
+
+    /// <summary>
+    /// 把游玩中的音频位置交给常驻 MusicManager。结算页播放到本曲结束即停，
+    /// 不按全局切歌模式自动播下一首；回选歌后由选歌预览重新接管。
+    /// </summary>
+    private void BeginResultAudioContinuation()
+    {
+        if (_audio.Stream == null || !_audio.Playing) return;
+
+        double durationMs = _audio.Stream.GetLength() * 1000.0;
+        double positionMs = _audio.GetPlaybackPosition() * 1000.0;
+        if (!double.IsFinite(positionMs) || durationMs <= 0 || positionMs >= durationMs - 50)
+            return;
+
+        var song = FindSongForContinuation();
+        if (song == null) return;
+
+        double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
+            GameMods.MinRate, GameMods.MaxRate);
+
+        // 先停掉游玩音频，再由常驻播放器从同一位置接管，避免两路声音短暂重叠。
+        _audio.Stop();
+        Game.Instance?.Music?.ContinueFromGameplay(song, _chart, positionMs, audioRate);
+    }
+
+    private SongSet? FindSongForContinuation()
+    {
+        var current = Game.Instance?.Music?.CurrentSong;
+        if (current != null && SongContainsChart(current)) return current;
+
+        var snapshot = SongLibraryCache.TryGetSnapshot();
+        if (snapshot != null)
+        {
+            foreach (var song in snapshot)
+                if (SongContainsChart(song)) return song;
+        }
+
+        return null;
+    }
+
+    private bool SongContainsChart(SongSet song)
+    {
+        foreach (var chart in song.Charts)
+        {
+            if (string.Equals(chart.ChartPath, _chart.ChartPath, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     // ---------- 绘制区 ----------
