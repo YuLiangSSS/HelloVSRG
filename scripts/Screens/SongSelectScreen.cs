@@ -109,6 +109,10 @@ public sealed partial class SongSelectScreen : Screen
     private int _songLevelCacheDataRevision = -1;
     private int _songLevelCacheLibraryVersion = -1;
 
+    /// <summary>当前谱面的 BPM 分析缓存（切换难度时按路径重建，避免拖动速率时反复解析谱面）。</summary>
+    private string _bpmCachePath = "";
+    private ChartBpmInfo? _bpmCache;
+
     // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
     private TransportButton _ppPlay = null!;
     private CheckBox _listenToggle = null!;
@@ -1077,6 +1081,8 @@ public sealed partial class SongSelectScreen : Screen
         RefreshBestScore();
         // 最佳成绩按速率区分：切换速率后难度列表里的成绩后缀也要跟着刷新。
         RefreshChartListScores();
+        // BPM 和难度列表里的时长都按当前速率实时预览。
+        RefreshChartStats();
         _starDirty = true;
         _starDebounceTimer = 0.15;
     }
@@ -1647,7 +1653,8 @@ public sealed partial class SongSelectScreen : Screen
                 text += $"   ⚡{(int)Math.Round(ManiaPerformance.Pp(star.Osu, hits, 1.0))}";
             }
         }
-        if (chart.AudioLength > 0) text += $"   {TimeText(chart.AudioLength)}";
+        if (chart.AudioLength > 0)
+            text += $"   {TimeText(chart.AudioLength / Math.Max(0.01, _mods.Rate))}";
         return text;
     }
 
@@ -3538,29 +3545,46 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         // 谱面 BPM：单一 BPM 显示主值；多 BPM 显示范围，悬停可看主 BPM 与范围。
-        var bpm = ChartBpm.Analyze(chart);
+        // 当前速率会改变实际播放 BPM，这里按当前速率实时换算。
+        var bpm = GetChartBpm(chart);
         if (bpm.HasChart)
         {
+            double rate = Math.Max(0.01, _mods.Rate);
+            double dominantBpm = bpm.DominantBpm * rate;
+            double minBpm = bpm.MinBpm * rate;
+            double maxBpm = bpm.MaxBpm * rate;
+
             string bpmText;
-            if (bpm.DistinctCount <= 1 || Math.Abs(bpm.MaxBpm - bpm.MinBpm) < 0.01)
+            if (bpm.DistinctCount <= 1 || Math.Abs(maxBpm - minBpm) < 0.01)
             {
-                bpmText = Ui.T("select.statBpm", $"{bpm.DominantBpm:0.#}");
+                bpmText = Ui.T("select.statBpm", $"{dominantBpm:0.#}");
             }
             else
             {
                 bpmText = Ui.T("select.statBpmRange",
-                    $"{bpm.MinBpm:0.#}", $"{bpm.MaxBpm:0.#}");
+                    $"{minBpm:0.#}", $"{maxBpm:0.#}");
             }
 
             var bpmChip = Ui.MakeChip(bpmText, Ui.Gold, 13);
             if (bpm.DistinctCount > 1)
             {
                 bpmChip.TooltipText = Ui.T("select.statBpmTip",
-                    $"{bpm.DominantBpm:0.##}", $"{bpm.MinBpm:0.##}",
-                    $"{bpm.MaxBpm:0.##}", bpm.DistinctCount);
+                    $"{dominantBpm:0.##}", $"{minBpm:0.##}",
+                    $"{maxBpm:0.##}", bpm.DistinctCount);
             }
             _statsRow.AddChild(bpmChip);
         }
+    }
+
+    /// <summary>取当前谱面的 BPM 分析（按路径缓存，速率变化不重复解析谱面文件）。</summary>
+    private ChartBpmInfo GetChartBpm(ChartInfo chart)
+    {
+        if (_bpmCache == null || !string.Equals(_bpmCachePath, chart.ChartPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _bpmCachePath = chart.ChartPath;
+            _bpmCache = ChartBpm.Analyze(chart);
+        }
+        return _bpmCache;
     }
 
     private int SelectedChartIndex()
