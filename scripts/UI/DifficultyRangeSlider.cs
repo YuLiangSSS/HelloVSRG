@@ -5,8 +5,8 @@ using System.Globalization;
 
 namespace HelloVSRG.UI;
 
-/// <summary>选歌界面的 osu!mania 星数区间滑条。</summary>
-public sealed partial class StarRangeSlider : Control
+/// <summary>选歌界面的双手柄难度区间滑条。</summary>
+public sealed partial class DifficultyRangeSlider : Control
 {
     private const double Maximum = 20.0;
     private const double Step = 0.1;
@@ -33,7 +33,7 @@ public sealed partial class StarRangeSlider : Control
         set => SetRange(_minimum, value, false);
     }
 
-    public StarRangeSlider()
+    public DifficultyRangeSlider()
     {
         CustomMinimumSize = new Vector2(260, 60);
         MouseFilter = MouseFilterEnum.Stop;

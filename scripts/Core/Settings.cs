@@ -178,7 +178,15 @@ public static class Settings
         Custom = 2,
     }
 
+    /// <summary>选歌难度区间所使用的星级算法。</summary>
+    public enum DifficultyFilterMetric
+    {
+        Sunny = 0,
+        Osu = 1,
+    }
+
     private static DiffOdSource _diffOdSource = DiffOdSource.Chart;
+    private static DifficultyFilterMetric _difficultyFilterMetric = DifficultyFilterMetric.Sunny;
     private static double _diffCustomOd = 8.0;
     private static bool _showSunnyStar = true;
     private static bool _showOsuStar = true;
@@ -193,10 +201,15 @@ public static class Settings
     private static double _sunnyLengthBonus = 60.0;       // 长度补偿常数
 
     public static DiffOdSource DifficultyOdSource => _diffOdSource;
+    public static DifficultyFilterMetric SongSelectDifficultyMetric => _difficultyFilterMetric;
     public static double DifficultyCustomOd => _diffCustomOd;
     public static bool ShowSunnyStar => _showSunnyStar;
     public static bool ShowOsuStar => _showOsuStar;
     public static bool DifficultyRealtimeRecalc => _difficultyRealtimeRecalc;
+    public static bool RequiresSunnyStar => _showSunnyStar
+        || _difficultyFilterMetric == DifficultyFilterMetric.Sunny;
+
+    public static event Action? SongSelectDifficultyMetricChanged;
     public static double SunnyHighThreshold => _sunnyHighThreshold;
     public static double SunnyHighFactor => _sunnyHighFactor;
     public static double SunnyFinalScale => _sunnyFinalScale;
@@ -221,6 +234,25 @@ public static class Settings
         Save();
     }
 
+    public static void SetSongSelectDifficultyMetric(DifficultyFilterMetric metric)
+    {
+        var next = metric is DifficultyFilterMetric.Sunny or DifficultyFilterMetric.Osu
+            ? metric
+            : DifficultyFilterMetric.Sunny;
+        if (_difficultyFilterMetric == next) return;
+
+        bool requiredSunnyBefore = RequiresSunnyStar;
+        _difficultyFilterMetric = next;
+        if (requiredSunnyBefore != RequiresSunnyStar)
+        {
+            ChartDifficulty.Invalidate();
+            DifficultyPrefillService.ScheduleStartupResume();
+        }
+        MarkModified();
+        Save();
+        SongSelectDifficultyMetricChanged?.Invoke();
+    }
+
     public static void SetDifficultyCustomOd(double od)
     {
         _diffCustomOd = Math.Clamp(od, MinCustomOd, MaxCustomOd);
@@ -231,8 +263,11 @@ public static class Settings
 
     public static void SetShowSunnyStar(bool on)
     {
+        bool requiredSunnyBefore = RequiresSunnyStar;
         _showSunnyStar = on;
         ChartDifficulty.Invalidate();
+        if (requiredSunnyBefore != RequiresSunnyStar)
+            DifficultyPrefillService.ScheduleStartupResume();
         MarkModified();
         Save();
     }
@@ -902,6 +937,10 @@ public static class Settings
 
         int odSource = (int)config.GetValue(Section, "diff_od_source", (int)DiffOdSource.Chart);
         _diffOdSource = odSource is >= 0 and <= 2 ? (DiffOdSource)odSource : DiffOdSource.Chart;
+        int filterMetric = (int)config.GetValue(Section, "diff_filter_metric", (int)DifficultyFilterMetric.Sunny);
+        _difficultyFilterMetric = filterMetric is >= 0 and <= 1
+            ? (DifficultyFilterMetric)filterMetric
+            : DifficultyFilterMetric.Sunny;
         _diffCustomOd = Math.Clamp((double)config.GetValue(Section, "diff_custom_od", 8.0), MinCustomOd, MaxCustomOd);
         _showSunnyStar = (bool)config.GetValue(Section, "diff_show_sunny", true);
         _showOsuStar = (bool)config.GetValue(Section, "diff_show_osu", true);
@@ -1041,6 +1080,7 @@ public static class Settings
         _themeAccent = "ff5838";
         _pacemaker = true;
         _diffOdSource = DiffOdSource.Chart;
+        _difficultyFilterMetric = DifficultyFilterMetric.Sunny;
         _diffCustomOd = 8.0;
         _showSunnyStar = true;
         _showOsuStar = true;
@@ -1124,6 +1164,7 @@ public static class Settings
         config.SetValue(Section, "theme_accent", _themeAccent);
         config.SetValue(Section, "pacemaker", _pacemaker);
         config.SetValue(Section, "diff_od_source", (int)_diffOdSource);
+        config.SetValue(Section, "diff_filter_metric", (int)_difficultyFilterMetric);
         config.SetValue(Section, "diff_custom_od", _diffCustomOd);
         config.SetValue(Section, "diff_show_sunny", _showSunnyStar);
         config.SetValue(Section, "diff_show_osu", _showOsuStar);

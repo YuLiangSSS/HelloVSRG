@@ -388,6 +388,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.resolution"] = new[] { "resolution", "render", "size", "分辨率", "渲染" },
         ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
         ["settings.difficulty"] = new[] { "difficulty", "star", "sunny", "osu", "sr", "rating", "难度", "星级" },
+        ["settings.diffFilterMetric"] = new[] { "difficulty", "filter", "range", "sunny", "osu", "难度", "筛选", "区间", "太阳", "月亮" },
         ["settings.sunnyParamsSection"] = new[] { "sunny", "star", "difficulty", "难度", "星级" },
         ["settings.diffOdSource"] = new[] { "od", "difficulty", "overall", "recalc", "realtime", "难度", "实时" },
         ["settings.judgePopup"] = new[] { "judge", "popup", "判定" },
@@ -1682,6 +1683,18 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(osuToggle);
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.diffShowNote"), 14, TextDim, true));
+
+        box.AddChild(Ui.Spacer(8));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffFilterMetricSection"), 19, Accent));
+        var filterMetric = Ui.MakeOption(15);
+        Ui.FillOption(filterMetric,
+            Ui.T("settings.diffFilterMetricSunny"),
+            Ui.T("settings.diffFilterMetricOsu"));
+        filterMetric.Selected = (int)Settings.SongSelectDifficultyMetric;
+        filterMetric.ItemSelected += index => Settings.SetSongSelectDifficultyMetric(
+            (Settings.DifficultyFilterMetric)Mathf.Clamp((int)index, 0, 1));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.diffFilterMetric"), filterMetric, 250));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffFilterMetricNote"), 14, TextDim, true));
 
         box.AddChild(Ui.Spacer(10));
 

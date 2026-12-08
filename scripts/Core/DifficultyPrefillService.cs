@@ -99,7 +99,7 @@ public static class DifficultyPrefillService
     {
         var star = ChartDifficulty.GetPersisted(chart);
         if (star == null) return true;
-        if (Settings.ShowSunnyStar && star.SunnyApplicable && !star.HasSunny) return true;
+        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys && !star.HasSunny) return true;
         return false;
     }
 

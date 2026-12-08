@@ -228,7 +228,8 @@ public static class ChartDifficulty
     {
         var star = GetPersisted(chart);
         if (star == null) return false;
-        if (Settings.ShowSunnyStar && star.SunnyApplicable && !star.HasSunny) return false;
+        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys && !star.HasSunny)
+            return false;
         return true;
     }
 
@@ -404,7 +405,7 @@ public static class ChartDifficulty
 
         result.Keys = keys;
         result.NoteCount = applied.Length;
-        result.SunnyApplicable = Settings.ShowSunnyStar && keys <= SunnyStarRating.MaxKeys;
+        result.SunnyApplicable = Settings.RequiresSunnyStar && keys <= SunnyStarRating.MaxKeys;
         result.Osu = ManiaStarRating.Compute(applied, keys, rate);
         result.FullPp = ManiaPerformance.Pp(result.Osu, result.NoteCount, 1.0);
         return result;

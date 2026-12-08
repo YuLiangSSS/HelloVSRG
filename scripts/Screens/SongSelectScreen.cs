@@ -50,6 +50,7 @@ public sealed partial class SongSelectScreen : Screen
     private static int _keyFilter;
     private static double _starMinimum;
     private static double _starMaximum = 20;
+    private static bool _difficultyRangeExpanded;
     private static SongSort _sort = SongSort.Title;
     private static SongGroup _group;
 
@@ -76,7 +77,9 @@ public sealed partial class SongSelectScreen : Screen
     private string _requestedViewKey = "";
 
     private LineEdit _searchBox = null!;
-    private StarRangeSlider _starRangeSlider = null!;
+    private DifficultyRangeSlider _difficultyRangeSlider = null!;
+    private Button _difficultyRangeToggle = null!;
+    private Label _difficultyRangeSummary = null!;
     private Label _loadingLabel = null!;
     private Label _countLabel = null!;
 
@@ -364,6 +367,14 @@ public sealed partial class SongSelectScreen : Screen
 
         // 右侧「历史成绩」滑出抽屉（难度区的「历史」按钮开合）
         BuildHistoryDrawer();
+        Settings.SongSelectDifficultyMetricChanged += OnSongSelectDifficultyMetricChanged;
+    }
+
+    private void OnSongSelectDifficultyMetricChanged()
+    {
+        if (!IsInstanceValid(this)) return;
+        _cachedView = null;
+        RequestFilter();
     }
 
     private void OnCollectionsChanged()
@@ -2222,29 +2233,70 @@ public sealed partial class SongSelectScreen : Screen
         suggestBtn.TooltipText = Ui.T("select.suggestNote");
         row2.AddChild(suggestBtn);
 
-        var starRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(48)) };
-        starRow.AddThemeConstantOverride("separation", Ui.Px(8));
-        parent.AddChild(starRow);
+        var difficultyRangeSection = new VBoxContainer();
+        difficultyRangeSection.AddThemeConstantOverride("separation", Ui.Px(2));
+        parent.AddChild(difficultyRangeSection);
 
-        var starLabel = Ui.MakeLabel(Ui.T("select.starRange"), Ui.Fs(12), Ui.Text);
-        starLabel.CustomMinimumSize = new Vector2(Ui.Px(82), 0);
-        starLabel.VerticalAlignment = VerticalAlignment.Center;
-        starRow.AddChild(starLabel);
+        var rangeHeader = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(32)) };
+        rangeHeader.AddThemeConstantOverride("separation", Ui.Px(8));
+        difficultyRangeSection.AddChild(rangeHeader);
 
-        _starRangeSlider = new StarRangeSlider
+        var rangeTitle = Ui.MakeLabel(Ui.T("select.difficultyRange"), Ui.Fs(12), Ui.Text);
+        rangeTitle.VerticalAlignment = VerticalAlignment.Center;
+        rangeHeader.AddChild(rangeTitle);
+
+        _difficultyRangeSummary = Ui.MakeMonoLabel("", Ui.Fs(11), Ui.Accent);
+        _difficultyRangeSummary.VerticalAlignment = VerticalAlignment.Center;
+        rangeHeader.AddChild(_difficultyRangeSummary);
+        rangeHeader.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _difficultyRangeToggle = Ui.MakeIconButton("⌄", ToggleDifficultyRange,
+            Ui.T("select.difficultyRangeExpand"), size: 30, fontSize: 16);
+        _difficultyRangeToggle.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(28));
+        _difficultyRangeToggle.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        rangeHeader.AddChild(_difficultyRangeToggle);
+
+        _difficultyRangeSlider = new DifficultyRangeSlider
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = Ui.T("select.starRangeNote"),
+            TooltipText = Ui.T("select.difficultyRangeNote"),
         };
-        _starRangeSlider.SetRange(_starMinimum, _starMaximum);
-        _starRangeSlider.RangeChanged += OnStarRangeChanged;
-        starRow.AddChild(_starRangeSlider);
+        _difficultyRangeSlider.SetRange(_starMinimum, _starMaximum);
+        _difficultyRangeSlider.RangeChanged += OnStarRangeChanged;
+        difficultyRangeSection.AddChild(_difficultyRangeSlider);
+        UpdateDifficultyRangeSection();
+    }
+
+    private void ToggleDifficultyRange()
+    {
+        _difficultyRangeExpanded = !_difficultyRangeExpanded;
+        UpdateDifficultyRangeSection();
+    }
+
+    private void UpdateDifficultyRangeSection()
+    {
+        if (_difficultyRangeToggle == null || _difficultyRangeSummary == null || _difficultyRangeSlider == null)
+            return;
+
+        _difficultyRangeSlider.Visible = _difficultyRangeExpanded;
+        _difficultyRangeToggle.Text = _difficultyRangeExpanded ? "⌃" : "⌄";
+        _difficultyRangeToggle.TooltipText = Ui.T(_difficultyRangeExpanded
+            ? "select.difficultyRangeCollapse"
+            : "select.difficultyRangeExpand");
+        string maximum = _starMaximum >= 20
+            ? "∞"
+            : _starMaximum.ToString("0.0", CultureInfo.InvariantCulture);
+        string metricIcon = Settings.SongSelectDifficultyMetric == Settings.DifficultyFilterMetric.Sunny
+            ? "☀"
+            : "🌙";
+        _difficultyRangeSummary.Text = $"{metricIcon} {_starMinimum.ToString("0.0", CultureInfo.InvariantCulture)} – {maximum}";
     }
 
     private void OnStarRangeChanged(double minimum, double maximum)
     {
         _starMinimum = minimum;
         _starMaximum = maximum;
+        UpdateDifficultyRangeSection();
         _cachedView = null;
         _starFilterPending = true;
         _starFilterDebounceTimer = 0.35;
@@ -2378,10 +2430,10 @@ public sealed partial class SongSelectScreen : Screen
         ChartDifficulty.SortMods = _mods.IsVanilla ? _mods : NoMods;
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
-            Collections.FavoritesSnapshot(), BuildPlaylistFilter(), _starMinimum, _starMaximum);
+            Collections.FavoritesSnapshot(), BuildPlaylistFilter(), _starMinimum, _starMaximum,
+            Settings.SongSelectDifficultyMetric);
         _requestedViewKey = BuildViewKey();
         _loadingLabel.Visible = true;
-        if (_filter.IsBusy) _loadingLabel.Visible = true;
     }
 
     /// <summary>
@@ -2575,7 +2627,7 @@ public sealed partial class SongSelectScreen : Screen
         int starDataRevision = _starMinimum > 0 || _starMaximum < 20
             ? ChartDifficulty.DataRevision
             : 0;
-        return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
+        return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{(int)Settings.SongSelectDifficultyMetric}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
     }
 
     /// <summary>
@@ -4076,12 +4128,15 @@ public sealed partial class SongSelectScreen : Screen
             LoadLibraryAsync();
         }
 
-        // 难度设置变化（缓存已失效）→ 重算当前难度并重启整库预计算
+        // 难度缓存定义变化（显示算法 / Sunny 参数）→ 刷新当前谱包。
         if (ChartDifficulty.Revision != _lastDiffRevision)
         {
             _lastDiffRevision = ChartDifficulty.Revision;
+            _cachedView = null;
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
             StartStarPrefill();
+            _starFilterPending = true;
+            _starFilterDebounceTimer = 0.35;
         }
 
         // 后台难度库更新（每批 16/32 张）→ 刷新当前可见行与难度列表
@@ -4092,11 +4147,8 @@ public sealed partial class SongSelectScreen : Screen
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
             if ((_sort is SongSort.Rating or SongSort.Level) && _resortTimer <= 0) _resortTimer = 0.6;
             _cachedView = null;
-            if (_starMinimum > 0 || _starMaximum < 20)
-            {
-                _starFilterPending = true;
-                _starFilterDebounceTimer = 0.55;
-            }
+            _starFilterPending = true;
+            _starFilterDebounceTimer = 0.55;
         }
 
         if (_resortTimer > 0)
@@ -4214,6 +4266,7 @@ public sealed partial class SongSelectScreen : Screen
         Collections.Changed -= OnCollectionsChanged;
         ChartLibrary.Imported -= OnLibraryImported;
         SongLibraryCache.Changed -= OnLibraryCacheChanged;
+        Settings.SongSelectDifficultyMetricChanged -= OnSongSelectDifficultyMetricChanged;
         // 难度预计算是全局后台任务：离开选歌仍继续，进入游玩时由 Game 切到低优先级。
         _filter?.Dispose();
         base._ExitTree();
