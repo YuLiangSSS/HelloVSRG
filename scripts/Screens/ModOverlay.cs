@@ -313,7 +313,7 @@ public sealed partial class ModOverlay : Control
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
         panel.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color("12161f"), new Color(1, 1, 1, 0.06f), 1, 14, 18, 16));
+            Ui.Style(0, Ui.Presets.CardBg, new Color("3a3329"), 1, 0, Ui.Px(18), Ui.Px(16)));
 
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 8);
@@ -358,7 +358,7 @@ public sealed partial class ModOverlay : Control
             ZIndex = 200,
         };
         _tooltip.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color("0e1219"), Ui.Accent with { A = 0.7f }, 1, 10, 16, 13));
+            Ui.Style(0, Ui.Presets.CardBg, Ui.Accent with { A = 0.7f }, 1, Ui.Px(3), Ui.Px(16), Ui.Px(13)));
 
         var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         v.AddThemeConstantOverride("separation", 4);
@@ -459,10 +459,10 @@ public sealed partial class ModOverlay : Control
             MouseFilter = MouseFilterEnum.Stop,
         };
 
-        var normal = Ui.Style(0, new Color("1b2230"), new Color(1, 1, 1, 0.06f), 1, 10, 14, 10);
-        var hover = Ui.Style(0, new Color("25303f"), new Color(1, 1, 1, 0.14f), 1, 10, 14, 10);
-        var active = Ui.Style(0, Ui.Presets.CardBg.Lerp(accent, 0.20f), accent with { A = 0.85f }, 1, 10, 14, 10);
-        var blocked = Ui.Style(0, new Color("141922"), new Color("2a2f38"), 1, 10, 14, 10);
+        var normal = Ui.Style(0, Ui.Presets.CardBg, new Color("3a3329"), 1, Ui.Px(3), Ui.Px(14), Ui.Px(10));
+        var hover = Ui.Style(0, Ui.Presets.CardBgHi, accent with { A = 0.62f }, 1, Ui.Px(3), Ui.Px(14), Ui.Px(10));
+        var active = Ui.Style(0, Ui.Presets.CardBg.Lerp(accent, 0.20f), accent with { A = 0.85f }, 1, Ui.Px(3), Ui.Px(14), Ui.Px(10));
+        var blocked = Ui.Style(0, new Color("14110d"), new Color("342e26"), 1, Ui.Px(3), Ui.Px(14), Ui.Px(10));
 
         var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         vbox.AddThemeConstantOverride("separation", 2);
@@ -552,9 +552,9 @@ public sealed partial class ModOverlay : Control
         v.Marker.AddThemeColorOverride("font_color",
             active ? accent : blocked ? Ui.Danger with { A = 0.6f } : Ui.TextDim);
         v.NameLabel.AddThemeColorOverride("font_color",
-            active ? accent : blocked ? new Color(0.5f, 0.53f, 0.6f) : Ui.Text);
+            active ? accent : blocked ? Ui.TextDim : Ui.Text);
         v.DescLabel.AddThemeColorOverride("font_color",
-            blocked ? new Color(0.45f, 0.48f, 0.55f) : Ui.TextDim);
+            blocked ? Ui.TextDim with { A = 0.58f } : Ui.TextDim);
         if (v.Gear != null)
             v.Gear.AddThemeColorOverride("font_color", active ? accent : Ui.TextDim);
     }
@@ -726,7 +726,7 @@ public sealed partial class ModOverlay : Control
     {
         if (selected)
         {
-            var sb = Ui.Style(0, Ui.Presets.AccentCardBg, accent, 1, 8, 14, 9);
+            var sb = Ui.Style(0, Ui.Presets.AccentCardBg, accent, 1, Ui.Px(3), Ui.Px(14), Ui.Px(9));
             b.AddThemeStyleboxOverride("normal", sb);
             b.AddThemeStyleboxOverride("hover", sb);
             b.AddThemeColorOverride("font_color", accent);

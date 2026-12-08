@@ -2,6 +2,8 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
+
 namespace HelloVSRG.UI;
 
 /// <summary>
@@ -10,8 +12,11 @@ namespace HelloVSRG.UI;
 /// </summary>
 public sealed partial class AppBackdrop : Control
 {
+    private const double AnimationRedrawInterval = 0.16;
+
     private double _time;
     private double _redrawClock;
+    private bool _lastLowPerformanceMode;
     private readonly Color[] _bands = new Color[32];
 
     public AppBackdrop()
@@ -20,6 +25,12 @@ public sealed partial class AppBackdrop : Control
         SetProcess(true);
         Resized += QueueRedraw;
         RebuildBands();
+    }
+
+    public override void _Ready()
+    {
+        _lastLowPerformanceMode = Settings.LowPerformanceMode;
+        QueueRedraw();
     }
 
     private void RebuildBands()
@@ -36,9 +47,20 @@ public sealed partial class AppBackdrop : Control
 
     public override void _Process(double delta)
     {
+        bool lowPerformanceMode = Settings.LowPerformanceMode;
+        if (lowPerformanceMode != _lastLowPerformanceMode)
+        {
+            _lastLowPerformanceMode = lowPerformanceMode;
+            _redrawClock = 0;
+            QueueRedraw();
+            return;
+        }
+
+        if (lowPerformanceMode) return;
+
         _time += delta;
         _redrawClock += delta;
-        if (_redrawClock < 0.08) return;
+        if (_redrawClock < AnimationRedrawInterval) return;
         _redrawClock = 0;
         QueueRedraw();
     }
@@ -48,6 +70,12 @@ public sealed partial class AppBackdrop : Control
         float w = Size.X;
         float h = Size.Y;
         if (w < 4 || h < 4) return;
+
+        if (Settings.LowPerformanceMode)
+        {
+            DrawLowPerformanceBackdrop(w, h);
+            return;
+        }
 
         float bandH = h / _bands.Length;
         for (int i = 0; i < _bands.Length; i++)
@@ -62,6 +90,28 @@ public sealed partial class AppBackdrop : Control
 
         // 边角刻度与短斜线，营造“仪器 / 工程图纸”的边距。
         DrawCornerMarks(w, h);
+    }
+
+    private void DrawLowPerformanceBackdrop(float w, float h)
+    {
+        // Keep the depth cue while skipping animated rings, glow, grid, and grain.
+        const int bands = 8;
+        var top = new Color("100e0b");
+        var mid = new Color("0b0a08");
+        var bottom = new Color("070605");
+        float bandH = h / bands;
+
+        for (int i = 0; i < bands; i++)
+        {
+            float t = i / (float)(bands - 1);
+            Color color = t < 0.5f
+                ? top.Lerp(mid, t / 0.5f)
+                : mid.Lerp(bottom, (t - 0.5f) / 0.5f);
+            DrawRect(new Rect2(0, i * bandH, w, bandH + 1), color);
+        }
+
+        DrawLine(new Vector2(0, h * 0.62f), new Vector2(Ui.Px(18), h * 0.62f),
+            Ui.Accent with { A = 0.35f }, 2f, true);
     }
 
     private void DrawGrid(float w, float h)

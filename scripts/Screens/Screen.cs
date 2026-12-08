@@ -2,6 +2,8 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
+
 namespace HelloVSRG.Screens;
 
 /// <summary>屏幕基类：纯代码构建，进入/退出由 Game 统一调度。</summary>
@@ -43,16 +45,9 @@ public abstract partial class Screen : Control
         // 构建完统一给按钮挂点击音，省得每处 new Button 都手动接线。
         UI.UiSounds.AttachToButtons(this);
 
-        // 界面切换：淡入 + 轻微上浮，避免硬切。
-        Modulate = new Color(1, 1, 1, 0);
-        Position = new Vector2(0, UI.Ui.Px(5));
-        var tween = CreateTween().SetParallel();
-        tween.TweenProperty(this, "modulate:a", 1.0f, 0.20f)
-            .SetTrans(Tween.TransitionType.Cubic)
-            .SetEase(Tween.EaseType.Out);
-        tween.TweenProperty(this, "position:y", 0.0f, 0.24f)
-            .SetTrans(Tween.TransitionType.Cubic)
-            .SetEase(Tween.EaseType.Out);
+        // 页面级过渡由 Game 的覆盖层统一控制，避免与屏幕整体入场淡化叠加。
+        Modulate = Colors.White;
+        Position = Vector2.Zero;
     }
 
     /// <summary>子类在这里搭界面。</summary>

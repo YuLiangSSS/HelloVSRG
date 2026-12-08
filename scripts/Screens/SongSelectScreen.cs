@@ -526,11 +526,15 @@ public sealed partial class SongSelectScreen : Screen
 
     private void BuildLayout()
     {
-        var margin = Ui.MakeScreenMargin(40, 20);
+        var viewportSize = GetViewportRect().Size;
+        bool stackedColumns = viewportSize.X < 1260 && viewportSize.Y >= 760;
+        var margin = stackedColumns
+            ? Ui.MakeScreenMargin(24, 12)
+            : Ui.MakeScreenMargin(Ui.ScreenMarginX, Ui.ScreenMarginY);
         AddChild(margin);
 
         var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", Ui.Px(9));
+        column.AddThemeConstantOverride("separation", Ui.Px(8));
         margin.AddChild(column);
 
         // 顶部导航轨：只放页面级动作，播放器和皮肤/ HUD 放在下一行，避免一条横栏拥挤。
@@ -573,18 +577,38 @@ public sealed partial class SongSelectScreen : Screen
         column.AddChild(hint);
 
         // 主体：左 = 曲目索引，右 = 当前曲目工作台。
-        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        body.AddThemeConstantOverride("separation", Ui.Px(12));
+        Control body;
+        BoxContainer bodyContent;
+        if (stackedColumns)
+        {
+            var bodyScroll = new ScrollContainer
+            {
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                SizeFlagsVertical = SizeFlags.ExpandFill,
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+            };
+            bodyContent = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            body = bodyScroll;
+            bodyScroll.AddChild(bodyContent);
+        }
+        else
+        {
+            bodyContent = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+            body = bodyContent;
+        }
+        bodyContent.AddThemeConstantOverride("separation", Ui.Px(stackedColumns ? 10 : 16));
         column.AddChild(body);
 
-        var leftCard = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 12, 0);
+        var leftCard = Ui.MakePanel(Ui.Presets.CardBg, 18);
         leftCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         leftCard.SizeFlagsVertical = SizeFlags.ExpandFill;
-        leftCard.SizeFlagsStretchRatio = 0.86f;
-        body.AddChild(leftCard);
+        leftCard.SizeFlagsStretchRatio = stackedColumns ? 0.76f : 1.0f;
+        if (stackedColumns) leftCard.CustomMinimumSize = new Vector2(0, Ui.Px(250));
+        bodyContent.AddChild(leftCard);
 
         var leftColumn = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        leftColumn.AddThemeConstantOverride("separation", Ui.Px(7));
+        leftColumn.AddThemeConstantOverride("separation", Ui.Px(8));
         leftCard.AddChild(leftColumn);
 
         BuildToolbar(leftColumn);
@@ -612,14 +636,15 @@ public sealed partial class SongSelectScreen : Screen
         _loadingLabel.MouseFilter = MouseFilterEnum.Ignore;
         listHolder.AddChild(_loadingLabel);
 
-        var rightCard = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 14, 0);
+        var rightCard = Ui.MakePanel(Ui.Presets.CardBgHi, 18);
         rightCard.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         rightCard.SizeFlagsVertical = SizeFlags.ExpandFill;
-        rightCard.SizeFlagsStretchRatio = 1.22f;
-        body.AddChild(rightCard);
+        rightCard.SizeFlagsStretchRatio = stackedColumns ? 1.24f : 1.12f;
+        if (stackedColumns) rightCard.CustomMinimumSize = new Vector2(0, Ui.Px(340));
+        bodyContent.AddChild(rightCard);
 
         var rightRoot = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        rightRoot.AddThemeConstantOverride("separation", Ui.Px(9));
+        rightRoot.AddThemeConstantOverride("separation", Ui.Px(10));
         rightCard.AddChild(rightRoot);
 
         var infoScroll = new ScrollContainer
@@ -631,7 +656,7 @@ public sealed partial class SongSelectScreen : Screen
         rightRoot.AddChild(infoScroll);
 
         var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        info.AddThemeConstantOverride("separation", Ui.Px(7));
+        info.AddThemeConstantOverride("separation", Ui.Px(10));
         infoScroll.AddChild(info);
 
         _empty = Ui.MakeLabel(Ui.T("select.empty"), 22, TextDim);
@@ -647,7 +672,7 @@ public sealed partial class SongSelectScreen : Screen
         info.AddChild(heroRow);
 
         var jacketCard = Ui.MakeCard(new Color(0, 0, 0, 0), new Color("5a4c3b"), 0, 0);
-        jacketCard.CustomMinimumSize = new Vector2(Ui.Px(184), Ui.Px(184));
+        jacketCard.CustomMinimumSize = new Vector2(Ui.Px(152), Ui.Px(152));
         jacketCard.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         jacketCard.SizeFlagsVertical = SizeFlags.ShrinkBegin;
         _jacketHolder = jacketCard;
@@ -655,7 +680,7 @@ public sealed partial class SongSelectScreen : Screen
 
         _jacket = new TextureRect
         {
-            CustomMinimumSize = new Vector2(Ui.Px(184), Ui.Px(184)),
+            CustomMinimumSize = new Vector2(Ui.Px(152), Ui.Px(152)),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             ClipContents = true,
@@ -670,13 +695,11 @@ public sealed partial class SongSelectScreen : Screen
         titleBlock.AddThemeConstantOverride("separation", Ui.Px(5));
         heroRow.AddChild(titleBlock);
 
-        titleBlock.AddChild(Ui.MakeKicker("SELECTED TRACK / PLAY DATA", TextDim));
-
-        _title = Ui.MakeDisplayLabel("", 32, Colors.White);
+        _title = Ui.MakeDisplayLabel("", Ui.Fs(30), Colors.White);
         _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         titleBlock.AddChild(_title);
 
-        _artist = Ui.MakeLabel("", 16, Accent);
+        _artist = Ui.MakeLabel("", Ui.Fs(15), Accent);
         titleBlock.AddChild(_artist);
 
         var metaRow = new HBoxContainer();
@@ -704,6 +727,8 @@ public sealed partial class SongSelectScreen : Screen
         _statsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(24)) };
         _statsRow.AddThemeConstantOverride("separation", Ui.Px(7));
         titleBlock.AddChild(_statsRow);
+
+        info.AddChild(Ui.MakeDivider());
 
         // 难度区。
         _chartSection = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -801,7 +826,7 @@ public sealed partial class SongSelectScreen : Screen
         previewActions.AddChild(analysisBtn);
 
         // 谱面设置与 Mod 面板。
-        _chartPanel = Ui.MakePanel(null, 12);
+        _chartPanel = Ui.MakePanel(null, 16);
         _chartPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.AddChild(_chartPanel);
 
@@ -854,7 +879,7 @@ public sealed partial class SongSelectScreen : Screen
         info.AddChild(_judgePanel);
 
         // 谱面概览（密度 / 雷达）：信息型区域，仍在同一滚动列内。
-        _vizPanel = Ui.MakePanel(null, 12);
+        _vizPanel = Ui.MakePanel(null, 16);
         _vizPanel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.AddChild(_vizPanel);
 

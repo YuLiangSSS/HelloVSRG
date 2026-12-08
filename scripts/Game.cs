@@ -19,6 +19,14 @@ public sealed partial class Game : Control
 
     private Screen? _current;
 
+    private ScreenTransitionOverlay _transitionOverlay = null!;
+
+    private bool _transitioning;
+    private bool _quitting;
+    private bool _quitRequestedDuringTransition;
+    private Screen? _pendingScreen;
+    private bool _pendingScreenPushHistory;
+
     /// <summary>
     /// 导航栈：记录来路，供各页面的「返回」使用。
     /// 之前每处返回都写死跳主页/选歌，导致「选歌→曲库→返回」会跳回主页。
@@ -108,6 +116,16 @@ public sealed partial class Game : Control
         _helpOverlay = new HelpOverlay();
         helpLayer.AddChild(_helpOverlay);
 
+        // 页面切换和退出共用的转场层，必须高于所有页面与全局浮层。
+        var transitionLayer = new CanvasLayer { Layer = 100 };
+        AddChild(transitionLayer);
+        _transitionOverlay = new ScreenTransitionOverlay();
+        transitionLayer.AddChild(_transitionOverlay);
+
+        // 系统关闭按钮也走统一退出动画。
+        GetTree().AutoAcceptQuit = false;
+        GetWindow().CloseRequested += OnWindowCloseRequested;
+
         // UI 音效（按钮点击等），走 Sfx 总线
         UiSounds.Init(this);
 
@@ -187,6 +205,9 @@ public sealed partial class Game : Control
 
     public override void _ExitTree()
     {
+        _pendingScreen?.Free();
+        _pendingScreen = null;
+
         // 先停掉常驻音乐播放器，释放 AudioStreamPlayback，避免退出时残留音频对象
         Music?.Stop();
 
@@ -201,6 +222,7 @@ public sealed partial class Game : Control
         SkinLibrary.ClearCaches();
 
         GetWindow().FilesDropped -= OnFilesDropped;
+        GetWindow().CloseRequested -= OnWindowCloseRequested;
         if (Instance == this) Instance = null;
     }
 
@@ -225,6 +247,90 @@ public sealed partial class Game : Control
 
     /// <summary>切换界面；pushHistory = true 时把当前页记进返回栈。</summary>
     private Screen Swap(Screen next, bool pushHistory = false)
+    {
+        if (_quitting || _quitRequestedDuringTransition)
+        {
+            next.Free();
+            return _current ?? next;
+        }
+
+        if (_transitioning)
+        {
+            // 页面仍被遮罩盖住时，只保留最后一个导航目标。
+            _pendingScreen?.Free();
+            _pendingScreen = next;
+            _pendingScreenPushHistory = pushHistory;
+            return next;
+        }
+
+        if (_current == null || !Settings.ScreenTransitionsEnabled)
+            return SwapImmediate(next, pushHistory);
+
+        _transitioning = true;
+        _ = TransitionSwapAsync(next, pushHistory);
+        return next;
+    }
+
+    private async Task TransitionSwapAsync(Screen next, bool pushHistory)
+    {
+        string style = TransitionStyle();
+        await _transitionOverlay.CoverAsync(style, Settings.LowPerformanceMode);
+
+        if (!IsInsideTree() || _quitting)
+        {
+            _transitioning = false;
+            next.Free();
+            _pendingScreen?.Free();
+            _pendingScreen = null;
+            return;
+        }
+
+        if (_quitRequestedDuringTransition)
+        {
+            next.Free();
+            await _transitionOverlay.RevealAsync(style, Settings.LowPerformanceMode);
+            _transitioning = false;
+            _quitRequestedDuringTransition = false;
+            QuitWithTransition();
+            return;
+        }
+
+        if (_pendingScreen != null)
+        {
+            next.Free();
+            next = _pendingScreen;
+            pushHistory = _pendingScreenPushHistory;
+            _pendingScreen = null;
+        }
+
+        SwapImmediate(next, pushHistory);
+        await _transitionOverlay.RevealAsync(style, Settings.LowPerformanceMode);
+        _transitioning = false;
+
+        if (_quitting)
+        {
+            _pendingScreen?.Free();
+            _pendingScreen = null;
+            return;
+        }
+
+        if (_quitRequestedDuringTransition)
+        {
+            _quitRequestedDuringTransition = false;
+            QuitWithTransition();
+            return;
+        }
+
+        if (_pendingScreen != null)
+        {
+            var pending = _pendingScreen;
+            bool pushHistoryForPending = _pendingScreenPushHistory;
+            _pendingScreen = null;
+            Swap(pending, pushHistoryForPending);
+        }
+    }
+
+    private Screen SwapImmediate(Screen next, bool pushHistory)
     {
         // 游玩时把后台难度预计算降速，优先保证判定/渲染
         ChartDifficulty.BackgroundLowPriority = next is PlayScreen;
@@ -264,6 +370,58 @@ public sealed partial class Game : Control
         next.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(next);
         return next;
+    }
+
+    private static string TransitionStyle()
+        => Settings.LowPerformanceMode ? "fade" : Settings.ScreenTransitionStyle;
+
+    private void OnWindowCloseRequested() => QuitWithTransition();
+
+    /// <summary>用当前选定的转场效果退出到桌面。</summary>
+    public void QuitWithTransition()
+    {
+        if (_quitting) return;
+        if (_transitioning)
+        {
+            _quitRequestedDuringTransition = true;
+            return;
+        }
+
+        if (!Settings.ScreenTransitionsEnabled || DisplayServer.GetName() == "headless")
+        {
+            _quitting = true;
+            _pendingScreen?.Free();
+            _pendingScreen = null;
+            GetTree().Quit();
+            return;
+        }
+
+        _quitting = true;
+        _pendingScreen?.Free();
+        _pendingScreen = null;
+        _ = TransitionQuitAsync();
+    }
+
+    private async Task TransitionQuitAsync()
+    {
+        string style = TransitionStyle();
+        await _transitionOverlay.CoverAsync(style, Settings.LowPerformanceMode);
+        if (!IsInsideTree()) return;
+
+        // 遮罩盖满后隐藏应用内容，接着让透明窗口露出桌面。
+        if (_current != null) _current.Visible = false;
+        if (_notifications != null) _notifications.Visible = false;
+        if (_volumeOverlay != null) _volumeOverlay.Visible = false;
+        if (_helpOverlay != null) _helpOverlay.Visible = false;
+
+        ProjectSettings.SetSetting("display/window/per_pixel_transparency/allowed", true);
+        RenderingServer.SetDefaultClearColor(new Color(0, 0, 0, 0));
+        GetViewport().TransparentBg = true;
+        GetWindow().Transparent = true;
+        DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Transparent, true, GetWindow().GetWindowId());
+
+        await _transitionOverlay.RevealAsync(style, Settings.LowPerformanceMode);
+        if (IsInsideTree()) GetTree().Quit();
     }
 
     /// <summary>
@@ -578,6 +736,8 @@ public sealed partial class Game : Control
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_transitioning || _quitting) return;
+
         if (@event is InputEventKey key && key.Pressed && !key.Echo)
         {
             // 全局通知卡片覆盖层（默认 F2，可在设置里改）
@@ -613,12 +773,20 @@ public sealed partial class Game : Control
         }
     }
 
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (_transitioning || _quitting)
+            GetViewport().SetInputAsHandled();
+    }
+
     /// <summary>
     /// 全局输入：Alt + 鼠标滚轮调整主音量，任何界面都可用。
     /// 用 _Input 而不是 _UnhandledInput，保证即使滚轮在 ScrollContainer / 滑条上也能被截获。
     /// </summary>
     public override void _Input(InputEvent @event)
     {
+        if (_transitioning || _quitting) return;
+
         if (@event is not InputEventMouseButton mb) return;
         if (mb.ButtonIndex != MouseButton.WheelUp && mb.ButtonIndex != MouseButton.WheelDown) return;
         if (!mb.Pressed) return;

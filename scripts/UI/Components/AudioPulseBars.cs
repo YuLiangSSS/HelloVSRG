@@ -2,6 +2,8 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
+
 namespace HelloVSRG.UI;
 
 /// <summary>播放状态的小型脉冲条，用于 Now Playing 卡片。</summary>
@@ -20,7 +22,7 @@ public sealed partial class AudioPulseBars : Control
 
     public override void _Process(double delta)
     {
-        if (!Active) return;
+        if (!Active || Settings.LowPerformanceMode) return;
         _t += delta;
         QueueRedraw();
     }

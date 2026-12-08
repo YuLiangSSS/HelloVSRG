@@ -814,7 +814,7 @@ public sealed partial class ChartPreviewScreen : Screen
             var size = Size;
             if (size.X < 80 || size.Y < 80 || _columns <= 0) return;
 
-            DrawRect(new Rect2(Vector2.Zero, size), new Color(0.03f, 0.04f, 0.06f, 1f));
+            DrawRect(new Rect2(Vector2.Zero, size), Ui.Bg);
 
             int keys = Math.Max(1, _owner._keyCount);
             float scale = Mathf.Clamp(Ui.Scale, 0.8f, 1.4f);
@@ -952,7 +952,7 @@ public sealed partial class ChartPreviewScreen : Screen
             {
                 bool canScroll = _contentW > size.X + 0.5f;
                 string hint = Loc.T(canScroll ? "preview.hintFoldedScroll" : "preview.hintFolded");
-                DrawRect(new Rect2(0, size.Y - 26, size.X, 26), new Color(0.02f, 0.03f, 0.05f, 0.72f));
+                DrawRect(new Rect2(0, size.Y - 26, size.X, 26), new Color(Ui.Panel.R, Ui.Panel.G, Ui.Panel.B, 0.9f));
                 DrawString(font, new Vector2(10, size.Y - 8), hint,
                     HorizontalAlignment.Left, size.X - 20, 12, new Color(1, 1, 1, 0.55f));
             }
@@ -991,9 +991,9 @@ public sealed partial class ChartPreviewScreen : Screen
             MouseDefaultCursorShape = CursorShape.Hsize;
             Visible = false;
 
-            _trackStyle = Ui.Style(0, new Color("141a23"), new Color(1, 1, 1, 0.06f), 1, 3);
-            _thumbStyle = Ui.Style(0, new Color("3c4a5e"), new Color(1, 1, 1, 0.10f), 0, 3);
-            _thumbHoverStyle = Ui.Style(0, Ui.AccentDim, new Color(1, 1, 1, 0.15f), 0, 3);
+            _trackStyle = Ui.Style(0, new Color("14110d"), new Color("3a3329"), 1, Ui.Px(3));
+            _thumbStyle = Ui.Style(0, new Color("625748"), new Color("897966"), 0, Ui.Px(3));
+            _thumbHoverStyle = Ui.Style(0, Ui.AccentDim, Ui.Accent with { A = 0.45f }, 0, Ui.Px(3));
         }
 
         public void Configure(float contentWidth, float viewportWidth)

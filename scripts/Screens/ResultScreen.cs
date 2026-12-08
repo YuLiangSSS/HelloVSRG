@@ -159,7 +159,8 @@ public sealed partial class ResultScreen : Screen
         if (_record.HasReplay && !_record.Autoplay)
             actions.AddChild(Ui.MakeGhostButton(Ui.T("result.watchReplay"), () => OnWatchReplay(), Ui.Fs(14)));
 
-        bool compactLayout = Size.X < Ui.Px(1200);
+        var viewportSize = GetViewportRect().Size;
+        bool compactLayout = viewportSize.X < Ui.Px(1200);
         var scoreHero = BuildScoreHero(accentResult, compactLayout);
         column.AddChild(scoreHero);
 
@@ -212,7 +213,7 @@ public sealed partial class ResultScreen : Screen
     private Control BuildScoreHero(bool accentResult, bool compactLayout)
     {
         var card = Ui.MakeCard(accentResult ? Ui.Presets.AccentCardBg : Ui.Presets.CardBgHi,
-            accentResult ? Ui.Accent : new Color("463b2d"), 26, 0);
+            accentResult ? Ui.Accent with { A = 0.7f } : new Color("3a3329"), 26, 0);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.CustomMinimumSize = new Vector2(0, Ui.Px(272));
 
@@ -247,6 +248,16 @@ public sealed partial class ResultScreen : Screen
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         stats.AddThemeConstantOverride("separation", Ui.Px(28));
+        if (!compactLayout)
+        {
+            scoreRow.AddChild(new ColorRect
+            {
+                Color = new Color(1f, 0.95f, 0.86f, 0.09f),
+                CustomMinimumSize = new Vector2(Ui.Px(1), Ui.Px(92)),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                MouseFilter = MouseFilterEnum.Ignore,
+            });
+        }
         scoreRow.AddChild(stats);
         stats.AddChild(BuildScoreMetric(Ui.T("result.accuracy"), $"{_dAcc * 100:0.00}%", Ui.Accent, out _accValueLabel));
         stats.AddChild(BuildScoreMetric(Ui.T("result.maxCombo"), _dMaxCombo.ToString(),
@@ -288,7 +299,7 @@ public sealed partial class ResultScreen : Screen
 
     private Control BuildTrackCard()
     {
-        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("302b23"), 20, 0);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.CustomMinimumSize = new Vector2(0, Ui.Px(190));
 
@@ -298,7 +309,7 @@ public sealed partial class ResultScreen : Screen
 
         var head = new HBoxContainer();
         head.AddThemeConstantOverride("separation", Ui.Px(8));
-        head.AddChild(Ui.MakeKicker(Ui.T("result.track"), Ui.Pink));
+        head.AddChild(Ui.MakeSectionTitle(Ui.T("result.track"), 17));
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         box.AddChild(head);
 
@@ -404,7 +415,7 @@ public sealed partial class ResultScreen : Screen
 
     private Control BuildSessionCard()
     {
-        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("463b2d"), 18, 0);
+        var card = Ui.MakeCard(Ui.Presets.CardBgHi, new Color("302b23"), 20, 0);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.CustomMinimumSize = new Vector2(0, Ui.Px(340));
 
@@ -461,7 +472,7 @@ public sealed partial class ResultScreen : Screen
 
     private Control BuildJudgeDistributionCard()
     {
-        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        var card = Ui.MakeCard(Ui.Presets.CardBg, new Color("302b23"), 20, 0);
         card.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         card.CustomMinimumSize = new Vector2(0, Ui.Px(370));
 
@@ -499,22 +510,20 @@ public sealed partial class ResultScreen : Screen
             SizeFlagsStretchRatio = 0.92f,
             CustomMinimumSize = new Vector2(0, Ui.Px(370)),
         };
-        row.AddThemeConstantOverride("separation", 12);
+        row.AddThemeConstantOverride("separation", Ui.Px(12));
 
         bool hasTiming = _record.HitHistogram is { Length: > 0 } h && h.Sum() > 0;
         bool hasCurve = _record.AccCurve is { Length: > 1 };
 
         // 左：打击误差直方图
-        var left = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
+        var left = Ui.MakeCard(Ui.Presets.CardBg, new Color("302b23"), 18, 0);
         left.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         left.SizeFlagsVertical = SizeFlags.ExpandFill;
         var leftBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        leftBox.AddThemeConstantOverride("separation", 4);
+        leftBox.AddThemeConstantOverride("separation", Ui.Px(7));
         left.AddChild(leftBox);
 
-        var leftTitle = Ui.MakeMonoLabel(Ui.T("result.timing"), Ui.Fs(15), Ui.Accent);
-        leftTitle.HorizontalAlignment = HorizontalAlignment.Center;
-        leftBox.AddChild(leftTitle);
+        leftBox.AddChild(Ui.MakeSectionTitle(Ui.T("result.timing"), 16));
 
         if (hasTiming)
         {
@@ -540,16 +549,14 @@ public sealed partial class ResultScreen : Screen
         row.AddChild(left);
 
         // 右：准确率 / 连击曲线
-        var right = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 16, 0);
+        var right = Ui.MakeCard(Ui.Presets.CardBg, new Color("302b23"), 18, 0);
         right.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         right.SizeFlagsVertical = SizeFlags.ExpandFill;
         var rightBox = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        rightBox.AddThemeConstantOverride("separation", 4);
+        rightBox.AddThemeConstantOverride("separation", Ui.Px(7));
         right.AddChild(rightBox);
 
-        var rightTitle = Ui.MakeMonoLabel(Ui.T("result.curve"), Ui.Fs(15), Ui.Accent);
-        rightTitle.HorizontalAlignment = HorizontalAlignment.Center;
-        rightBox.AddChild(rightTitle);
+        rightBox.AddChild(Ui.MakeSectionTitle(Ui.T("result.curve"), 16));
 
         if (hasCurve)
         {
@@ -687,7 +694,7 @@ public sealed partial class ResultScreen : Screen
     /// <summary>结算页的判定集换算条：选判定集即临时换算本局成绩。</summary>
     private Control BuildJudgeConvertBar()
     {
-        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 18, 0);
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color("302b23"), 20, 0);
         panel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         panel.CustomMinimumSize = new Vector2(0, Ui.Px(190));
 

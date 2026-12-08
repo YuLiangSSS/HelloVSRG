@@ -132,7 +132,7 @@ public sealed partial class SettingsScreen : Screen
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        _content.AddThemeConstantOverride("separation", 16);
+        _content.AddThemeConstantOverride("separation", Ui.Px(14));
 
         // 内容过长时可滚动（右侧显示滚动条，支持鼠标滚轮 / 拖动条）
         _scroll = new ScrollContainer
@@ -387,6 +387,9 @@ public sealed partial class SettingsScreen : Screen
         ["settings.uiScale"] = new[] { "scale", "ui", "zoom", "缩放", "界面" },
         ["settings.resolution"] = new[] { "resolution", "render", "size", "分辨率", "渲染" },
         ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
+        ["settings.lowPerformanceMode"] = new[] { "performance", "low performance", "low end", "effects", "slow", "低性能", "低配", "性能", "特效", "卡顿" },
+        ["settings.screenTransitions"] = new[] { "transition", "transitions", "screen", "animation", "切换", "转场", "动画" },
+        ["settings.screenTransitionStyle"] = new[] { "transition", "style", "fade", "wipe", "scanline", "转场", "样式", "淡入", "扫描线" },
         ["settings.difficulty"] = new[] { "difficulty", "star", "sunny", "osu", "sr", "rating", "难度", "星级" },
         ["settings.diffFilterMetric"] = new[] { "difficulty", "filter", "range", "sunny", "osu", "难度", "筛选", "区间", "太阳", "月亮" },
         ["settings.sunnyParamsSection"] = new[] { "sunny", "star", "difficulty", "难度", "星级" },
@@ -859,7 +862,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 辅助 / 视觉 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.assistSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.assistSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         // 斜轨倾斜度（伪 3D）
@@ -908,7 +911,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 搜索延迟 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.searchDelaySection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.searchDelaySection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var delayToggle = new CheckBox
@@ -966,7 +969,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 轨道配色入口 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("colors.title"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("colors.title"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var colorsNote = Ui.MakeLabel(Ui.T("colors.settingsNote"), 14, TextDim);
@@ -982,7 +985,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 自动回放 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.autoplaySection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.autoplaySection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var autoplayOption = Ui.MakeOption();
@@ -1014,7 +1017,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 音乐播放 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.musicSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.musicSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         // 启动时：继续上次 / 随机
@@ -1048,7 +1051,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 界面操作 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.uiSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var escToggle = new CheckBox
@@ -1074,7 +1077,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 跳段（前奏 / 休息段） ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.skipSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.skipSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         // 休息段阈值（秒）
@@ -1139,7 +1142,7 @@ public sealed partial class SettingsScreen : Screen
         var (panel, box) = MakeSection(Ui.T("settings.interfacePanel"));
 
         // ---- 操作辅助 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.operationSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.operationSection"), 17));
         box.AddChild(Ui.Spacer(4));
         var guardToggle = new CheckBox
         {
@@ -1149,11 +1152,63 @@ public sealed partial class SettingsScreen : Screen
         guardToggle.Toggled += on => Settings.SetSliderGuard(on);
         box.AddChild(guardToggle);
         box.AddChild(Ui.MakeLabel(Ui.T("settings.sliderGuardNote"), 13, TextDim, true));
+
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.visualEffectsSection"), 17));
+        box.AddChild(Ui.Spacer(4));
+
+        var lowPerformanceToggle = new CheckBox
+        {
+            Text = Ui.T("settings.lowPerformanceMode"),
+            ButtonPressed = Settings.LowPerformanceMode,
+        };
+        lowPerformanceToggle.Toggled += Settings.SetLowPerformanceMode;
+        box.AddChild(lowPerformanceToggle);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.lowPerformanceModeNote"), 13, TextDim, true));
+
+        var transitionsToggle = new CheckBox
+        {
+            Text = Ui.T("settings.screenTransitions"),
+            ButtonPressed = Settings.ScreenTransitionsEnabled,
+        };
+        box.AddChild(transitionsToggle);
+
+        var transitionStyle = Ui.MakeOption();
+        Ui.FillOption(transitionStyle,
+            Ui.T("settings.transitionFade"),
+            Ui.T("settings.transitionWipe"),
+            Ui.T("settings.transitionScanline"));
+        transitionStyle.Selected = Settings.ScreenTransitionStyle switch
+        {
+            "wipe" => 1,
+            "scanline" => 2,
+            _ => 0,
+        };
+        transitionStyle.Disabled = !Settings.ScreenTransitionsEnabled;
+        transitionStyle.ItemSelected += index =>
+        {
+            string style = index switch
+            {
+                1 => "wipe",
+                2 => "scanline",
+                _ => "fade",
+            };
+            Settings.SetScreenTransitionStyle(style);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.screenTransitionStyle"), transitionStyle));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.screenTransitionsNote"), 13, TextDim, true));
+
+        transitionsToggle.Toggled += enabled =>
+        {
+            Settings.SetScreenTransitionsEnabled(enabled);
+            transitionStyle.Disabled = !enabled;
+        };
+
         box.AddChild(Ui.MakeDivider());
         box.AddChild(Ui.Spacer(8));
 
         // ---- 选歌列表 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.listSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.listSection"), 17));
         box.AddChild(Ui.Spacer(4));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.listNote"), 14, TextDim));
         box.AddChild(Ui.Spacer(4));
@@ -1229,7 +1284,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 界面缩放 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiScaleSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.uiScaleSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var scaleOption = Ui.MakeOption();
@@ -1266,7 +1321,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- 主题色 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.themeSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.themeSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var themeOption = Ui.MakeOption();
@@ -1291,7 +1346,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // ---- Mod 菜单右侧面板 ----
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.modMenuSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.modMenuSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
         var showAllToggle = new CheckBox
@@ -1322,7 +1377,7 @@ public sealed partial class SettingsScreen : Screen
 
         // ---- 谱面概览显示 ----
         box.AddChild(Ui.Spacer(10));
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.vizSection"), 21, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.vizSection"), 17));
         box.AddChild(Ui.Spacer(4));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.vizNote"), 13, TextDim, true));
 
@@ -1354,7 +1409,7 @@ public sealed partial class SettingsScreen : Screen
 
         // 各键型段位表来源（4/6/7K 任选；按 Sunny SR 换算，段位图随表）
         box.AddChild(Ui.Spacer(6));
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.danTableSection"), 17, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.danTableSection"), 15));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.danTableNote"), 13, TextDim, true));
         for (int k = 4; k <= 10; k++)
         {
@@ -1411,7 +1466,7 @@ public sealed partial class SettingsScreen : Screen
         foreach (var scope in KeyBindings.Scopes)
         {
             box.AddChild(Ui.Spacer(4));
-            box.AddChild(Ui.MakeLabel(Ui.T(KeyBindings.ScopeLabelKey(scope)), 18, Accent));
+            box.AddChild(Ui.MakeSectionTitle(Ui.T(KeyBindings.ScopeLabelKey(scope)), 16));
 
             foreach (var action in KeyBindings.ForScope(scope))
             {
@@ -1663,7 +1718,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(8));
 
         // 显示哪些算法
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffShowSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffShowSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
         var sunnyToggle = new CheckBox
@@ -1685,7 +1740,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeLabel(Ui.T("settings.diffShowNote"), 14, TextDim, true));
 
         box.AddChild(Ui.Spacer(8));
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffFilterMetricSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffFilterMetricSection"), 16));
         var filterMetric = Ui.MakeOption(15);
         Ui.FillOption(filterMetric,
             Ui.T("settings.diffFilterMetricSunny"),
@@ -1699,7 +1754,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // 难度缓存 / 选中重算
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffCacheSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffCacheSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
         var realtimeToggle = new CheckBox
@@ -1717,7 +1772,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // OD 来源
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.diffOdSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffOdSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
         var odOption = Ui.MakeOption();
@@ -1748,7 +1803,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // Sunny Star 可调参数
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.sunnyParamsSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.sunnyParamsSection"), 16));
         box.AddChild(Ui.Spacer(2));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.sunnyParamsNote"), 14, TextDim, true));
         box.AddChild(Ui.Spacer(4));
@@ -1784,7 +1839,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(10));
 
         // 谱面分析（技巧雷达）
-        box.AddChild(Ui.MakeLabel(Ui.T("settings.analysisSection"), 19, Accent));
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.analysisSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
         var analysisToggle = new CheckBox
@@ -2031,13 +2086,14 @@ public sealed partial class SettingsScreen : Screen
     /// <summary>统一的分区面板：标题 + 若干行。</summary>
     private static (PanelContainer Panel, VBoxContainer Box) MakeSection(string title)
     {
-        var panel = Ui.MakePanel();
+        var panel = Ui.MakeCard(Ui.Presets.CardBg, new Color("3a3329"), 22, 0);
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 4);
+        box.AddThemeConstantOverride("separation", Ui.Px(7));
         panel.AddChild(box);
 
-        box.AddChild(Ui.MakeLabel(title, 21, Accent));
-        box.AddChild(Ui.Spacer(6));
+        box.AddChild(Ui.MakeDisplayLabel(title, Ui.Fs(22), Colors.White));
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.Spacer(Ui.Px(3)));
         return (panel, box);
     }
 

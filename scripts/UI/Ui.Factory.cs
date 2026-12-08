@@ -69,7 +69,7 @@ public static partial class Ui
         return button;
     }
 
-    /// <summary>主操作按钮：键帽立体样式，金字塔顶端只应该有一个。</summary>
+    /// <summary>主操作按钮：低装饰度的实色表面，突出当前页面的首要动作。</summary>
     public static Button MakePrimaryButton(string text, Action onPressed, int fontSize = 19, bool compact = false)
     {
         return new KeyCapButton(KeyCapKind.Primary, text, onPressed, fontSize)
@@ -78,7 +78,7 @@ public static partial class Ui
         };
     }
 
-    /// <summary>次级按钮：深色常态底与细描边，悬停和按下使用主色强调。</summary>
+    /// <summary>次级按钮：轻表面与细描边，悬停和按下使用主色强调。</summary>
     public static Button MakeGhostButton(string text, Action onPressed, int fontSize = 16)
     {
         var button = MakeButton(text, onPressed, fontSize);
@@ -197,26 +197,26 @@ public static partial class Ui
         {
             FillColor = bg ?? Panel,
             LineColor = new Color("3a3329"),
-            Cut = Px(12),
+            Cut = Px(5),
             AccentEdge = false,
             DrawShadow = false,
-            DrawTicks = true,
+            DrawTicks = false,
         };
         return panel;
     }
 
-    /// <summary>前景卡片：暖黑表面 + 切角 + 细线 + 硬投影。</summary>
+    /// <summary>通用内容卡片：轻切角、细线边界和安静的平面底色。</summary>
     public static PanelContainer MakeCard(Color? bg = null, Color? border = null, int padding = 24, int radius = 16)
     {
         var panel = new SignalPanel(Px(padding))
         {
             FillColor = bg ?? Presets.CardBg,
-            LineColor = border ?? new Color("3a3329"),
+            LineColor = border ?? new Color("302b23"),
             AccentColor = Accent,
-            Cut = Px(12),
-            AccentEdge = true,
-            DrawShadow = (bg ?? Presets.CardBg).A > 0.1f,
-            DrawTicks = true,
+            Cut = Px(5),
+            AccentEdge = false,
+            DrawShadow = false,
+            DrawTicks = false,
         };
         return panel;
     }
@@ -420,14 +420,14 @@ public static partial class Ui
         bool disabled = false, bool compactGlyph = false)
     {
         Color bg = disabled ? new Color("100e0b")
-            : pressed ? Accent with { A = 0.18f }
-            : hover ? Accent with { A = 0.11f }
-            : new Color("17140f");
+            : pressed ? Accent with { A = 0.16f }
+            : hover ? Accent with { A = 0.09f }
+            : new Color("15120e");
         Color border = disabled ? new Color("393329")
-            : pressed ? Accent
-            : hover ? Accent with { A = 0.85f }
-            : new Color("504535");
-        return Style(0, bg, border, 1, Px(2), Px(compactGlyph ? 4 : 12), Px(5));
+            : pressed ? Accent with { A = 0.95f }
+            : hover ? Accent with { A = 0.68f }
+            : new Color("443b30");
+        return Style(0, bg, border, 1, Px(3), Px(compactGlyph ? 5 : 13), Px(5));
     }
 
     private static bool IsCompactGlyph(string text)

@@ -20,6 +20,8 @@ public enum VisualizerStyle
 /// </summary>
 public sealed partial class MusicVisualizer : Control
 {
+    private const double LowPerformanceRedrawInterval = 0.10;
+
     public VisualizerStyle Style = VisualizerStyle.Radial;
     public Color Accent = Ui.Accent;
 
@@ -27,6 +29,8 @@ public sealed partial class MusicVisualizer : Control
     private readonly float[] _target = new float[BandCount];
     private readonly float[] _disp = new float[BandCount];
     private double _t;
+    private double _lowPerformanceRedrawClock;
+    private bool _lowPerformanceMode;
 
     public MusicVisualizer()
     {
@@ -34,8 +38,24 @@ public sealed partial class MusicVisualizer : Control
         ClipContents = true;
     }
 
+    public void SetLowPerformanceMode(bool enabled)
+    {
+        if (_lowPerformanceMode == enabled) return;
+        _lowPerformanceMode = enabled;
+        _lowPerformanceRedrawClock = 0;
+        QueueRedraw();
+    }
+
     public override void _Process(double delta)
     {
+        if (_lowPerformanceMode)
+        {
+            _lowPerformanceRedrawClock += delta;
+            if (_lowPerformanceRedrawClock < LowPerformanceRedrawInterval) return;
+            delta = _lowPerformanceRedrawClock;
+            _lowPerformanceRedrawClock = 0;
+        }
+
         _t += delta;
 
         bool ok = AudioSpectrum.Sample(_target);
@@ -67,12 +87,36 @@ public sealed partial class MusicVisualizer : Control
         var size = Size;
         if (size.X < 20 || size.Y < 20) return;
 
+        if (_lowPerformanceMode)
+        {
+            DrawLowPerformanceBars(size);
+            return;
+        }
+
         switch (Style)
         {
             case VisualizerStyle.Wave: DrawWave(size); break;
             case VisualizerStyle.SWave: DrawSWave(size); break;
             case VisualizerStyle.Bars: DrawBars(size); break;
             default: DrawRadial(size); break;
+        }
+    }
+
+    private void DrawLowPerformanceBars(Vector2 size)
+    {
+        const int bars = 24;
+        float pad = Ui.Px(24);
+        float width = Mathf.Max(1f, size.X - pad * 2);
+        float step = width / bars;
+        float floorY = size.Y * 0.78f;
+        float availableHeight = size.Y * 0.62f;
+
+        for (int i = 0; i < bars; i++)
+        {
+            int band = i * BandCount / bars;
+            float height = Mathf.Max(Ui.Px(2), _disp[band] * availableHeight);
+            DrawRect(new Rect2(pad + i * step, floorY - height, Mathf.Max(1f, step - Ui.Px(2)), height),
+                Accent with { A = 0.72f });
         }
     }
 

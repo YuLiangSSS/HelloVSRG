@@ -340,6 +340,7 @@ public sealed partial class ListeningScreen : Screen
 
     public override void _Process(double delta)
     {
+        _visual.SetLowPerformanceMode(Settings.LowPerformanceMode);
         var music = Music;
         if (music == null) return;
 

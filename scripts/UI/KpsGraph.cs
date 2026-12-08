@@ -40,7 +40,7 @@ public sealed partial class KpsGraph : Control
             ZIndex = 10,
         };
         _hoverCard.AddThemeStyleboxOverride("panel",
-            Ui.Style(0, new Color(0.02f, 0.03f, 0.05f, 0.94f), Ui.Accent with { A = 0.55f }, 1, 8, 10, 6));
+            Ui.Style(0, new Color(Ui.Bg.R, Ui.Bg.G, Ui.Bg.B, 0.96f), Ui.Accent with { A = 0.55f }, 1, Ui.Px(3), Ui.Px(10), Ui.Px(6)));
         _hoverLabel = Ui.MakeLabel("", 12, Colors.White);
         _hoverLabel.MouseFilter = MouseFilterEnum.Ignore;
         _hoverCard.AddChild(_hoverLabel);
@@ -144,7 +144,7 @@ public sealed partial class KpsGraph : Control
         if (size.X < 8 || size.Y < 8) return;
 
         // 背景
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.06f, 0.08f, 0.11f, 0.6f));
+        DrawRect(new Rect2(Vector2.Zero, size), new Color(Ui.Panel.R, Ui.Panel.G, Ui.Panel.B, 0.72f));
 
         if (_kps.Length == 0)
         {

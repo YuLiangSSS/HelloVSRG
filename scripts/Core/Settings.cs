@@ -59,6 +59,40 @@ public static class Settings
     private static string _language = Loc.ZhCn;
     private static double _scrollMs = 700;
 
+    /// <summary>关闭非必要的界面动效，减少低配置设备的渲染开销。</summary>
+    private static bool _lowPerformanceMode;
+
+    /// <summary>界面切换时是否播放转场。</summary>
+    private static bool _screenTransitionsEnabled = true;
+
+    /// <summary>界面转场样式标识：fade、wipe 或 scanline。</summary>
+    private static string _screenTransitionStyle = "fade";
+
+    public static bool LowPerformanceMode => _lowPerformanceMode;
+    public static bool ScreenTransitionsEnabled => _screenTransitionsEnabled;
+    public static string ScreenTransitionStyle => _screenTransitionStyle;
+
+    public static void SetLowPerformanceMode(bool enabled)
+    {
+        _lowPerformanceMode = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetScreenTransitionsEnabled(bool enabled)
+    {
+        _screenTransitionsEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetScreenTransitionStyle(string style)
+    {
+        _screenTransitionStyle = style is "fade" or "wipe" or "scanline" ? style : "fade";
+        MarkModified();
+        Save();
+    }
+
     /// <summary>变速时音调是否跟随速率变化（关闭 = 保持原音高）。</summary>
     private static bool _pitchFollowsRate = true;
 
@@ -882,6 +916,10 @@ public static class Settings
 
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
+        _lowPerformanceMode = (bool)config.GetValue(Section, "low_performance_mode", false);
+        _screenTransitionsEnabled = (bool)config.GetValue(Section, "screen_transitions_enabled", true);
+        string transitionStyle = (string)config.GetValue(Section, "screen_transition_style", "fade");
+        _screenTransitionStyle = transitionStyle is "fade" or "wipe" or "scanline" ? transitionStyle : "fade";
         _pitchFollowsRate = (bool)config.GetValue(Section, "pitch_follows_rate", true);
         _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 2000.0), MinPreRollMs, MaxPreRollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
@@ -1043,6 +1081,9 @@ public static class Settings
         _fullscreen = false;
         _language = Loc.ZhCn;
         _scrollMs = 700;
+        _lowPerformanceMode = false;
+        _screenTransitionsEnabled = true;
+        _screenTransitionStyle = "fade";
         _pitchFollowsRate = true;
         _preRollMs = 2000;
         _globalOffsetMs = 0;
@@ -1127,6 +1168,9 @@ public static class Settings
         config.SetValue(Section, "fullscreen", _fullscreen);
         config.SetValue(Section, "language", _language);
         config.SetValue(Section, "scroll_ms", _scrollMs);
+        config.SetValue(Section, "low_performance_mode", _lowPerformanceMode);
+        config.SetValue(Section, "screen_transitions_enabled", _screenTransitionsEnabled);
+        config.SetValue(Section, "screen_transition_style", _screenTransitionStyle);
         config.SetValue(Section, "pitch_follows_rate", _pitchFollowsRate);
         config.SetValue(Section, "pre_roll_ms", _preRollMs);
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);

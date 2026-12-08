@@ -59,9 +59,9 @@ public static partial class Ui
     {
         int px = Px(PadButtonX);
         int py = Px(PadButtonY);
-        var normal = Style(0, new Color("17140f"), new Color("3a3329"), 1, 0, px, py);
-        var hover = Style(0, new Color("211c15"), Accent with { A = 0.95f }, 1, 0, px, py);
-        var pressed = Style(0, new Color("0f0d0a"), Accent, 1, 0, px, py);
+        var normal = Style(0, new Color("15120e"), new Color("443b30"), 1, Px(3), px, py);
+        var hover = Style(0, new Color("211a13"), Accent with { A = 0.72f }, 1, Px(3), px, py);
+        var pressed = Style(0, new Color("0f0d0a"), Accent, 1, Px(3), px, py);
         var disabled = Style(0, new Color("100e0b"), new Color("2b261f"), 1, 0, px, py);
         var focus = FocusStyle(Accent with { A = 0.85f }, Px(1));
 
@@ -82,13 +82,13 @@ public static partial class Ui
             theme.SetConstant("h_separation", type, Px(8));
         }
 
-        var optionNormal = Style(0, new Color("14110d"), new Color("3b342a"), 1, 0, px, py);
+        var optionNormal = Style(0, new Color("14110d"), new Color("443b30"), 1, Px(3), px, py);
         optionNormal.ContentMarginRight = px + Px(20);
-        var optionHover = Style(0, new Color("1d1812"), Accent with { A = 0.95f }, 1, 0, px, py);
+        var optionHover = Style(0, new Color("1d1812"), Accent with { A = 0.72f }, 1, Px(3), px, py);
         optionHover.ContentMarginRight = px + Px(20);
-        var optionPressed = Style(0, new Color("0c0a08"), Accent, 1, 0, px, py);
+        var optionPressed = Style(0, new Color("0c0a08"), Accent, 1, Px(3), px, py);
         optionPressed.ContentMarginRight = px + Px(20);
-        var optionDisabled = Style(0, new Color("100e0b"), new Color("2b261f"), 1, 0, px, py);
+        var optionDisabled = Style(0, new Color("100e0b"), new Color("2b261f"), 1, Px(3), px, py);
         optionDisabled.ContentMarginRight = px + Px(20);
         var optionFocus = FocusStyle(Accent with { A = 0.85f }, Px(1));
         optionFocus.ContentMarginRight = px + Px(20);

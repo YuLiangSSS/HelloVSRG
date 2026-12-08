@@ -658,7 +658,7 @@ public sealed partial class QuitConfirmOverlay : Control
         box.AddThemeConstantOverride("separation", Ui.Px(8));
         card.AddChild(box);
 
-        box.AddChild(Ui.MakeKicker("QUIT / EXIT"));
+        box.AddChild(Ui.MakeKicker("EXIT / " + Ui.T("menu.quit")));
         var ask = Ui.MakeDisplayLabel(Ui.T("menu.quitAsk"), Ui.Fs(32), Colors.White);
         box.AddChild(ask);
 
