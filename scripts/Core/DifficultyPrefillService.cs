@@ -99,7 +99,9 @@ public static class DifficultyPrefillService
     {
         var star = ChartDifficulty.GetPersisted(chart);
         if (star == null) return true;
-        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys && !star.HasSunny) return true;
+        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys
+            && star.SunnyApplicable && !star.HasSunny)
+            return true;
         return false;
     }
 
@@ -220,7 +222,7 @@ public static class DifficultyPrefillService
                     && !HasRunningFolderLocked();
             if (start) _warmupDirty = false;
         }
-        if (start) ScheduleLibraryWarmup(resumeFolders: false);
+        if (start) ScheduleLibraryWarmup(resumeFolders: false, queueIfRunning: false);
     }
 
     /// <summary>
@@ -231,15 +233,28 @@ public static class DifficultyPrefillService
     {
         if (song == null || song.Charts.Count == 0) return;
 
+        List<ChartInfo> charts = force
+            ? new List<ChartInfo>(song.Charts)
+            : song.Charts.Where(chart => !ChartDifficulty.HasCompleteCurrent(chart, mods)).ToList();
         var modsSnapshot = mods.Clone();
         var request = new SelectedRecalcRequest
         {
             Generation = Interlocked.Increment(ref _selectedGeneration),
-            Charts = new List<ChartInfo>(song.Charts),
+            Charts = charts,
             Mods = modsSnapshot,
             Persist = modsSnapshot.IsVanilla && ChartDifficulty.IsBaselineOdActive,
             Force = force,
         };
+
+        if (charts.Count == 0)
+        {
+            lock (SelectedQueueGate)
+            {
+                _pendingSelected = null;
+                lock (Gate) _selectedCts?.Cancel();
+            }
+            return;
+        }
 
         bool startWorker = false;
         lock (SelectedQueueGate)
@@ -359,14 +374,17 @@ public static class DifficultyPrefillService
     /// 导入完成后调用（可从任意线程）：增量补齐新谱面的难度库。
     /// 调用方需先 SongLibraryCache.Invalidate()，让选歌快照重新扫描。
     /// </summary>
-    public static void ScheduleImportedWarmup() => ScheduleLibraryWarmup(resumeFolders: false);
+    public static void ScheduleImportedWarmup() => ScheduleLibraryWarmup(resumeFolders: false, queueIfRunning: true);
+
+    /// <summary>难度算法相关设置变化后重查曲库；若任务正在运行，完成后再按新签名检查。</summary>
+    public static void ScheduleSettingsWarmup() => ScheduleLibraryWarmup(resumeFolders: false, queueIfRunning: true);
 
     /// <summary>
     /// 启动时调用：先等 lazer 曲库预热完，再自动从各 SQLite 的断点续算。
     /// </summary>
-    public static void ScheduleStartupResume() => ScheduleLibraryWarmup(resumeFolders: true);
+    public static void ScheduleStartupResume() => ScheduleLibraryWarmup(resumeFolders: true, queueIfRunning: false);
 
-    private static void ScheduleLibraryWarmup(bool resumeFolders)
+    private static void ScheduleLibraryWarmup(bool resumeFolders, bool queueIfRunning)
     {
         _ = Task.Run(async () =>
         {
@@ -379,7 +397,7 @@ public static class DifficultyPrefillService
                 Callable.From(() =>
                 {
                     if (resumeFolders) ResumeInterruptedFolderJobs(songs);
-                    StartWarmup(songs, notify: true, queueIfRunning: true);
+                    StartWarmup(songs, notify: true, queueIfRunning);
                 }).CallDeferred();
             }
             catch (Exception e)
@@ -552,7 +570,7 @@ public static class DifficultyPrefillService
                 rerun = _warmupDirty && !HasRunningFolderLocked();
                 if (rerun) _warmupDirty = false;
             }
-            if (rerun) ScheduleLibraryWarmup(resumeFolders: false);
+            if (rerun) ScheduleLibraryWarmup(resumeFolders: false, queueIfRunning: false);
         }
     }
 

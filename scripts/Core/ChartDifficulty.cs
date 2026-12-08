@@ -80,7 +80,7 @@ public static class ChartDifficulty
     /// 因此切换 OD 不会污染或重写持久化难度库。
     /// </summary>
     public static string SettingsSignature =>
-        $"{Settings.ShowSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
+        $"{Settings.RequiresSunnyStar}|{Settings.SunnyHighThreshold:0.###}|{Settings.SunnyHighFactor:0.####}|" +
         $"{Settings.SunnyFinalScale:0.####}|{Settings.SunnyLengthBonus:0.##}";
 
     /// <summary>实时计算缓存键里的 OD 参数；持久化库永远只存谱面 OD 的基准结果。</summary>
@@ -228,7 +228,21 @@ public static class ChartDifficulty
     {
         var star = GetPersisted(chart);
         if (star == null) return false;
-        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys && !star.HasSunny)
+        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys
+            && star.SunnyApplicable && !star.HasSunny)
+            return false;
+        return true;
+    }
+
+    /// <summary>当前 OD 与 Mod 下是否已有足够完整的难度结果。</summary>
+    public static bool HasCompleteCurrent(ChartInfo chart, GameMods mods)
+    {
+        if (IsBaselineOdActive && mods.IsVanilla) return HasCompletePersisted(chart);
+
+        var star = TryPeekCurrent(chart, mods);
+        if (star == null) return false;
+        if (Settings.RequiresSunnyStar && chart.KeyCount <= SunnyStarRating.MaxKeys
+            && star.SunnyApplicable && !star.HasSunny)
             return false;
         return true;
     }
@@ -423,12 +437,36 @@ public static class ChartDifficulty
 
         if (!force)
         {
-            if (IsBaselineOdActive && mods.IsVanilla && GetPersisted(chart) is { } persisted) return persisted;
+            if (IsBaselineOdActive && mods.IsVanilla && GetPersisted(chart) is { } persisted)
+            {
+                if (persisted.SunnyApplicable && !persisted.HasSunny)
+                {
+                    EnsureSunny(chart, mods, persisted);
+                    if (persistIfVanilla) Store(chart, persisted);
+                }
+                return persisted;
+            }
+            ChartStar? cachedNeedingSunny = null;
             lock (Gate)
             {
                 if (Cache.TryGetValue(key, out var cached) && cached.Mtime == mtime &&
                     string.Equals(cached.Signature, signature, StringComparison.Ordinal))
-                    return cached.Value;
+                {
+                    if (cached.Value.SunnyApplicable && !cached.Value.HasSunny)
+                        cachedNeedingSunny = cached.Value.Clone();
+                    else
+                        return cached.Value;
+                }
+            }
+
+            if (cachedNeedingSunny != null)
+            {
+                EnsureSunny(chart, mods, cachedNeedingSunny);
+                lock (Gate)
+                    Cache[key] = new CacheEntry { Mtime = mtime, Signature = signature, Value = cachedNeedingSunny };
+                if (persistIfVanilla && mods.IsVanilla && IsBaselineOdActive)
+                    Store(chart, cachedNeedingSunny);
+                return cachedNeedingSunny;
             }
         }
 
@@ -457,7 +495,7 @@ public static class ChartDifficulty
     /// <summary>把结果整理成 SQLite 行（调用方批量 PutMany，避免一张谱开一次连接）。</summary>
     public static StoredChartStar MakeStored(ChartInfo chart, ChartStar star) => new()
     {
-        ChartPath = chart.ChartPath,
+        ChartPath = DifficultyDatabase.NormalizeChartPath(chart.ChartPath),
         MtimeTicks = GetMtime(chart),
         SizeBytes = GetSize(chart),
         Signature = SettingsSignature,

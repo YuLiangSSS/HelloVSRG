@@ -69,6 +69,14 @@ public static class DifficultyDatabase
         catch { return sourceFolder.Trim(); }
     }
 
+    /// <summary>规范化谱面路径，兼容旧缓存中混用正斜杠与反斜杠的记录。</summary>
+    public static string NormalizeChartPath(string chartPath)
+    {
+        if (string.IsNullOrWhiteSpace(chartPath)) return "";
+        try { return Path.GetFullPath(chartPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch { return chartPath.Trim(); }
+    }
+
     /// <summary>某个歌曲文件夹对应的 SQLite 文件名（按绝对路径取稳定哈希）。</summary>
     public static string FileFor(string sourceFolder)
     {
@@ -272,7 +280,9 @@ public static class DifficultyDatabase
                     FullPp = reader.GetDouble(11),
                     UpdatedUtc = DateTime.TryParse(reader.GetString(12), out var when) ? when : DateTime.UtcNow,
                 };
-                map[row.ChartPath] = row;
+                string normalizedPath = NormalizeChartPath(row.ChartPath);
+                if (!map.TryGetValue(normalizedPath, out var existing) || row.UpdatedUtc >= existing.UpdatedUtc)
+                    map[normalizedPath] = row;
             }
         }
         catch (Exception e)
@@ -289,7 +299,7 @@ public static class DifficultyDatabase
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(chartPath)) return null;
         var snapshot = LoadSnapshot(source);
         lock (Gate)
-            return snapshot.TryGetValue(chartPath, out var row) ? row : null;
+            return snapshot.TryGetValue(NormalizeChartPath(chartPath), out var row) ? row : null;
     }
 
     public static bool Put(string source, StoredChartStar row)
@@ -351,7 +361,7 @@ public static class DifficultyDatabase
 
                 foreach (var row in data)
                 {
-                    pPath.Value = row.ChartPath;
+                    pPath.Value = NormalizeChartPath(row.ChartPath);
                     pMtime.Value = row.MtimeTicks;
                     pSize.Value = row.SizeBytes;
                     pSig.Value = row.Signature;
@@ -382,8 +392,11 @@ public static class DifficultyDatabase
                     Snapshots[key] = snapshot = new Dictionary<string, StoredChartStar>(StringComparer.OrdinalIgnoreCase);
                 foreach (var row in data)
                 {
-                    if (!overwrite && snapshot.ContainsKey(row.ChartPath)) continue;
-                    snapshot[row.ChartPath] = row;
+                    string normalizedPath = NormalizeChartPath(row.ChartPath);
+                    if (!overwrite && snapshot.ContainsKey(normalizedPath)) continue;
+                    var snapshotRow = row.Clone();
+                    snapshotRow.ChartPath = normalizedPath;
+                    snapshot[normalizedPath] = snapshotRow;
                 }
             }
             return true;
@@ -531,6 +544,7 @@ public static class DifficultyDatabase
                 if (!string.Equals(signature, currentSignature, StringComparison.Ordinal)) continue;
 
                 string chartPath = parts[0];
+                string normalizedChartPath = NormalizeChartPath(chartPath);
                 string? source = FindSource(chartPath, sourceFolders);
                 if (source == null) continue;
                 if (!long.TryParse(parts[1], out long mtime)) continue;
@@ -538,12 +552,19 @@ public static class DifficultyDatabase
                 long size = 0;
                 try { var info = new FileInfo(chartPath); if (info.Exists) size = info.Length; } catch { }
 
-                if (!bySource.TryGetValue(source, out var rows))
-                    bySource[source] = rows = new List<StoredChartStar>();
+                string normalizedSource = NormalizeSource(source);
+                if (LoadSnapshot(source).TryGetValue(normalizedChartPath, out var existing)
+                    && existing.MtimeTicks == mtime
+                    && existing.SizeBytes == size
+                    && string.Equals(existing.Signature, currentSignature, StringComparison.Ordinal))
+                    continue;
+
+                if (!bySource.TryGetValue(normalizedSource, out var rows))
+                    bySource[normalizedSource] = rows = new List<StoredChartStar>();
 
                 rows.Add(new StoredChartStar
                 {
-                    ChartPath = chartPath,
+                    ChartPath = normalizedChartPath,
                     MtimeTicks = mtime,
                     SizeBytes = size,
                     Signature = currentSignature,
@@ -564,7 +585,8 @@ public static class DifficultyDatabase
             {
                 EnsureSchema(source);
                 if (TryGetMeta(source, "legacy_json_imported", out string done) && done == "1") continue;
-                if (bySource.TryGetValue(source, out var rows))
+                string normalizedSource = NormalizeSource(source);
+                if (bySource.TryGetValue(normalizedSource, out var rows))
                 {
                     PutMany(source, rows, overwrite: false);
                     imported += rows.Count;

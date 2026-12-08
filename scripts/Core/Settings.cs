@@ -280,7 +280,7 @@ public static class Settings
         if (requiredSunnyBefore != RequiresSunnyStar)
         {
             ChartDifficulty.Invalidate();
-            DifficultyPrefillService.ScheduleStartupResume();
+            DifficultyPrefillService.ScheduleSettingsWarmup();
         }
         MarkModified();
         Save();
@@ -301,7 +301,7 @@ public static class Settings
         _showSunnyStar = on;
         ChartDifficulty.Invalidate();
         if (requiredSunnyBefore != RequiresSunnyStar)
-            DifficultyPrefillService.ScheduleStartupResume();
+            DifficultyPrefillService.ScheduleSettingsWarmup();
         MarkModified();
         Save();
     }

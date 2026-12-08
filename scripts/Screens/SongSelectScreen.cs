@@ -44,6 +44,8 @@ public sealed partial class SongSelectScreen : Screen
     private SongFilterEngine? _filter;
     private bool _libraryLoading;
     private int _lazerVersionSeen;
+    private int _currentViewLibraryVersion = -1;
+    private string _currentViewFilterKey = "";
 
     /// <summary>搜索/筛选参数。用 static 记住上次选择，跨界面返回时不丢。</summary>
     private static string _query = "";
@@ -147,6 +149,9 @@ public sealed partial class SongSelectScreen : Screen
     private int _lastDiffRevision = -1;
     private int _lastDataRevision = -1;
 
+    private bool UsesDifficultyDataForView =>
+        _starMinimum > 0 || _starMaximum < 20 || _sort is SongSort.Rating or SongSort.Level;
+
     /// <summary>只看收藏。</summary>
     private static bool _favoritesOnly;
 
@@ -248,10 +253,7 @@ public sealed partial class SongSelectScreen : Screen
     private static LibraryView? _cachedView;
     private static string _cachedViewKey = "";
     private static int _cachedViewVersion = -1;
-
-    /// <summary>已经为哪个曲库版本/难度设置启动过整库难度补齐，避免每次进选歌都重复扫一遍全库。</summary>
-    private static int _prefillStartedVersion = -1;
-    private static int _prefillStartedRevision = -1;
+    private static int _cachedViewStarRevision = -1;
 
     /// <summary>最近一次跟随过的「正在播放的歌」。选中与音频不强关联：
     /// 手动选中没音频的歌时音乐还停在上一首，只有播放的歌真的切了才跟随。</summary>
@@ -496,16 +498,6 @@ public sealed partial class SongSelectScreen : Screen
             {
                 ShowEmptyState();
                 return;
-            }
-
-            // 缺失/过期的谱面在后台补齐，像导入一样走右上角通知，不卡列表。
-            // 同一曲库版本/难度设置只启动一次，重复进出选歌界面不再反复扫全库。
-            if (_prefillStartedVersion != SongLibraryCache.Version
-                || _prefillStartedRevision != ChartDifficulty.Revision)
-            {
-                _prefillStartedVersion = SongLibraryCache.Version;
-                _prefillStartedRevision = ChartDifficulty.Revision;
-                DifficultyPrefillService.StartWarmup(_songs);
             }
 
             // 条件没变就复用上次筛选结果，列表当帧出现；否则才走后台筛选。
@@ -2458,7 +2450,10 @@ public sealed partial class SongSelectScreen : Screen
             Collections.FavoritesSnapshot(), BuildPlaylistFilter(), _starMinimum, _starMaximum,
             Settings.SongSelectDifficultyMetric);
         _requestedViewKey = BuildViewKey();
-        _loadingLabel.Visible = true;
+        _loadingLabel.Visible = _currentView == null
+                                || _currentViewLibraryVersion != SongLibraryCache.Version
+                                || !string.Equals(_currentViewFilterKey, BuildViewKey(includeStarDataRevision: false),
+                                    StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -2509,6 +2504,7 @@ public sealed partial class SongSelectScreen : Screen
         _cachedView = view;
         _cachedViewKey = BuildViewKey();
         _cachedViewVersion = SongLibraryCache.Version;
+        _cachedViewStarRevision = ChartDifficulty.DataRevision;
         ApplyView(view);
     }
 
@@ -2520,6 +2516,8 @@ public sealed partial class SongSelectScreen : Screen
     {
         _loadingLabel.Visible = false;
         _currentView = view;
+        _currentViewLibraryVersion = SongLibraryCache.Version;
+        _currentViewFilterKey = BuildViewKey(includeStarDataRevision: false);
         ApplyAutoCollapseIfPending(view);
 
         var previous = _song;
@@ -2633,7 +2631,7 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>当前筛选条件的缓存键；任一条件或曲库版本变化都不能复用旧视图。</summary>
-    private string BuildViewKey()
+    private string BuildViewKey(bool includeStarDataRevision = true)
     {
         // 歌单内容没有版本号，用「名字 + 数量」作为轻量指纹；未游玩筛选每次直接重算。
         string collectionStamp = "";
@@ -2649,7 +2647,7 @@ public sealed partial class SongSelectScreen : Screen
             collectionStamp = $"fav:{Collections.FavoriteCount}";
         }
 
-        int starDataRevision = _starMinimum > 0 || _starMaximum < 20
+        int starDataRevision = includeStarDataRevision && UsesDifficultyDataForView
             ? ChartDifficulty.DataRevision
             : 0;
         return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{(int)Settings.SongSelectDifficultyMetric}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
@@ -2664,6 +2662,7 @@ public sealed partial class SongSelectScreen : Screen
         int version = SongLibraryCache.Version;
 
         if (_cachedView != null && _cachedViewVersion == version
+            && (!UsesDifficultyDataForView || _cachedViewStarRevision == ChartDifficulty.DataRevision)
             && string.Equals(_cachedViewKey, BuildViewKey(), StringComparison.Ordinal))
         {
             ApplyView(_cachedView);
@@ -4170,10 +4169,20 @@ public sealed partial class SongSelectScreen : Screen
             _lastDataRevision = ChartDifficulty.DataRevision;
             RefreshSongItemTexts();
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
-            if ((_sort is SongSort.Rating or SongSort.Level) && _resortTimer <= 0) _resortTimer = 0.6;
-            _cachedView = null;
-            _starFilterPending = true;
-            _starFilterDebounceTimer = 0.55;
+            if (UsesDifficultyDataForView)
+            {
+                _cachedView = null;
+                bool starFilterActive = _starMinimum > 0 || _starMaximum < 20;
+                if (starFilterActive)
+                {
+                    _starFilterPending = true;
+                    _starFilterDebounceTimer = 0.55;
+                }
+                else if (_resortTimer <= 0)
+                {
+                    _resortTimer = 0.6;
+                }
+            }
         }
 
         if (_resortTimer > 0)
