@@ -53,15 +53,17 @@ public sealed partial class MenuTileButton : Button
         if (font == null || strong == null || mono == null) return;
 
         float h = Size.Y;
-        var hair = new Color(1f, 0.95f, 0.86f, 0.085f);
+        var hair = new Color(1f, 0.95f, 0.86f, 0.14f);
         if (_hover)
         {
             DrawRect(new Rect2(0, 0, Size.X, h), Tint with { A = _pressed ? 0.14f : 0.065f });
             DrawRect(new Rect2(0, 0, 2, h), Tint);
         }
-        else if (Featured)
+        else
         {
-            DrawRect(new Rect2(0, 0, Size.X, h), Tint with { A = 0.045f });
+            DrawRect(new Rect2(0, 0, Size.X, h), Featured
+                ? Tint with { A = 0.055f }
+                : new Color(1f, 0.95f, 0.86f, 0.018f));
         }
         DrawRect(new Rect2(0, h - 1, Size.X, 1), hair);
 
@@ -75,7 +77,7 @@ public sealed partial class MenuTileButton : Button
 
         float textX = dividerX + Ui.Px(15) + (_hover ? Ui.Px(3) : 0);
         int titleSize = Ui.Fs(Featured ? 20 : 18);
-        int captionSize = Ui.Fs(11);
+        int captionSize = Ui.Fs(12);
         bool hasCaption = !string.IsNullOrEmpty(Caption);
         float titleBaseline = hasCaption ? h * 0.47f : h * 0.5f + titleSize * 0.35f;
         if (!string.IsNullOrEmpty(Kicker))
@@ -96,7 +98,7 @@ public sealed partial class MenuTileButton : Button
 
         float ax = Size.X - Ui.Px(24);
         float ay = h * 0.5f;
-        var arrow = _hover ? Tint : Ui.TextDim with { A = 0.62f };
+        var arrow = _hover ? Tint : Ui.TextDim with { A = 0.88f };
         DrawLine(new Vector2(ax - 4, ay - 5), new Vector2(ax + 3, ay), arrow, 1.4f, true);
         DrawLine(new Vector2(ax + 3, ay), new Vector2(ax - 4, ay + 5), arrow, 1.4f, true);
 

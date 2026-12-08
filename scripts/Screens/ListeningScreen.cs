@@ -198,10 +198,12 @@ public sealed partial class ListeningScreen : Screen
         controls.AddChild(Ui.HSpacer(Ui.Px(8)));
 
         _modeBtn = Ui.MakeGhostButton("", CyclePlayMode, Ui.Fs(12));
+        _modeBtn.CustomMinimumSize = new Vector2(Ui.Px(94), Ui.Px(38));
         controls.AddChild(_modeBtn);
         UpdateModeButton();
 
         _styleBtn = Ui.MakeGhostButton("", CycleStyle, Ui.Fs(12));
+        _styleBtn.CustomMinimumSize = new Vector2(Ui.Px(102), Ui.Px(38));
         controls.AddChild(_styleBtn);
         _styleBtn.Text = Ui.T("listen.style", StyleName(_visual.Style));
 

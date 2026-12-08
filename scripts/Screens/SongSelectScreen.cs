@@ -690,8 +690,8 @@ public sealed partial class SongSelectScreen : Screen
         chartHead.AddChild(Ui.MakeSectionTitle(Ui.T("select.difficulties"), 15));
         chartHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var historyBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(11));
-        historyBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        var historyBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(13));
+        historyBtn.CustomMinimumSize = new Vector2(0, Ui.Px(34));
         historyBtn.TooltipText = Ui.T("scores.openResult");
         chartHead.AddChild(historyBtn);
 
@@ -723,9 +723,9 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.ItemClicked += OnChartItemRightClicked;
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 10));
 
-        // 预览行：细线滑条 + 次级操作。
-        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(32)) };
-        previewRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        // 试听进度独立一行，预览相关操作放在下一行，避免右侧工作台把按钮挤成小字。
+        var previewRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(34)) };
+        previewRow.AddThemeConstantOverride("separation", Ui.Px(10));
         info.AddChild(previewRow);
 
         var previewLabel = Ui.MakeMonoLabel(Ui.T("select.preview"), Ui.Fs(10), TextDim);
@@ -749,23 +749,31 @@ public sealed partial class SongSelectScreen : Screen
         _previewTime.VerticalAlignment = VerticalAlignment.Center;
         previewRow.AddChild(_previewTime);
 
-        var previewBtn = Ui.MakeGhostButton(Ui.T("preview.open"), OnOpenPreviewPressed, Ui.Fs(11));
-        previewBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
-        previewRow.AddChild(previewBtn);
+        var previewActions = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(44)) };
+        previewActions.AddThemeConstantOverride("separation", Ui.Px(8));
+        info.AddChild(previewActions);
 
-        var autoplayBtn = Ui.MakeGhostButton(Ui.T("select.autoplay"), OnAutoplayPressed, Ui.Fs(11));
-        autoplayBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
-        previewRow.AddChild(autoplayBtn);
+        var previewBtn = Ui.MakeGhostButton(Ui.T("preview.open"), OnOpenPreviewPressed, Ui.Fs(15));
+        previewBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        previewBtn.CustomMinimumSize = new Vector2(0, Ui.Px(42));
+        previewActions.AddChild(previewBtn);
 
-        var previewHistoryBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(11));
-        previewHistoryBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        var autoplayBtn = Ui.MakeGhostButton(Ui.T("select.autoplay"), OnAutoplayPressed, Ui.Fs(15));
+        autoplayBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        autoplayBtn.CustomMinimumSize = new Vector2(0, Ui.Px(42));
+        previewActions.AddChild(autoplayBtn);
+
+        var previewHistoryBtn = Ui.MakeGhostButton(Ui.T("scores.titleShort"), ToggleHistoryDrawer, Ui.Fs(15));
+        previewHistoryBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        previewHistoryBtn.CustomMinimumSize = new Vector2(0, Ui.Px(42));
         previewHistoryBtn.TooltipText = Ui.T("scores.openResult");
-        previewRow.AddChild(previewHistoryBtn);
+        previewActions.AddChild(previewHistoryBtn);
 
-        var analysisBtn = Ui.MakeGhostButton(Ui.T("analysis.open"), OnAnalysisPressed, Ui.Fs(11));
-        analysisBtn.CustomMinimumSize = new Vector2(0, Ui.Px(30));
+        var analysisBtn = Ui.MakeGhostButton(Ui.T("analysis.open"), OnAnalysisPressed, Ui.Fs(15));
+        analysisBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        analysisBtn.CustomMinimumSize = new Vector2(0, Ui.Px(42));
         analysisBtn.Visible = Settings.ShowAnalysis;
-        previewRow.AddChild(analysisBtn);
+        previewActions.AddChild(analysisBtn);
 
         // 谱面设置与 Mod 面板。
         _chartPanel = Ui.MakePanel(null, 12);
@@ -3489,11 +3497,12 @@ public sealed partial class SongSelectScreen : Screen
             var rowBtn = new Button
             {
                 Flat = true,
-                CustomMinimumSize = new Vector2(0, 52),
+                CustomMinimumSize = new Vector2(0, Ui.Px(58)),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
                 TooltipText = Ui.T("scores.openResult"),
             };
+            Ui.ApplyGhostButtonStyle(rowBtn);
             if (chart != null)
                 rowBtn.Pressed += () => Game.Instance?.ShowResult(chart, rawRef, null, false);
 

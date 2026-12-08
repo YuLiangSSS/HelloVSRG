@@ -30,7 +30,7 @@ public static partial class Ui
 
     public static readonly Color Pink = new("ff9f1c");
     public static readonly Color Text = new("f2ede3");
-    public static readonly Color TextDim = new("958d7e");
+    public static readonly Color TextDim = new("b7ac98");
     public static readonly Color Danger = new("ff4438");
     public static readonly Color Success = new("c9ef5a");
     public static readonly Color Gold = new("f3c969");

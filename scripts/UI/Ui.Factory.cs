@@ -78,19 +78,37 @@ public static partial class Ui
         };
     }
 
-    /// <summary>次级 / 幽灵按钮：没有整块底色，用于工具栏和轻量操作。</summary>
+    /// <summary>次级按钮：深色常态底与细描边，悬停和按下使用主色强调。</summary>
     public static Button MakeGhostButton(string text, Action onPressed, int fontSize = 16)
     {
         var button = MakeButton(text, onPressed, fontSize);
-        button.CustomMinimumSize = new Vector2(0, Px(38));
-        button.AddThemeStyleboxOverride("normal", GhostStyle());
-        button.AddThemeStyleboxOverride("hover", GhostStyle(hover: true));
-        button.AddThemeStyleboxOverride("pressed", GhostStyle(pressed: true));
-        button.AddThemeStyleboxOverride("focus", FocusStyle(Accent with { A = 0.55f }, Px(1)));
-        button.AddThemeColorOverride("font_color", TextDim);
+        button.CustomMinimumSize = new Vector2(0, Px(40));
+        bool compactGlyph = IsCompactGlyph(text);
+        bool compactButton = compactGlyph || text.Length == 0;
+        ApplyGhostButtonStyle(button, compactButton);
+        button.AddThemeFontSizeOverride("font_size", compactGlyph ? fontSize : Math.Max(Fs(14), fontSize));
+        return button;
+    }
+
+    /// <summary>给自定义行按钮添加与幽灵操作一致的常态表面和交互反馈。</summary>
+    public static void ApplyGhostButtonStyle(Button button, bool compactGlyph = false)
+    {
+        button.AddThemeStyleboxOverride("normal", GhostStyle(compactGlyph: compactGlyph));
+        button.AddThemeStyleboxOverride("hover", GhostStyle(hover: true, compactGlyph: compactGlyph));
+        button.AddThemeStyleboxOverride("pressed", GhostStyle(pressed: true, compactGlyph: compactGlyph));
+        button.AddThemeStyleboxOverride("disabled", GhostStyle(disabled: true, compactGlyph: compactGlyph));
+        var focus = FocusStyle(Accent with { A = 0.55f }, Px(1));
+        int horizontalPadding = Px(compactGlyph ? 4 : 12);
+        focus.ContentMarginLeft = horizontalPadding;
+        focus.ContentMarginRight = horizontalPadding;
+        focus.ContentMarginTop = Px(5);
+        focus.ContentMarginBottom = Px(5);
+        button.AddThemeStyleboxOverride("focus", focus);
+        button.AddThemeColorOverride("font_color", Text);
         button.AddThemeColorOverride("font_hover_color", Text);
         button.AddThemeColorOverride("font_pressed_color", Accent);
-        return button;
+        button.AddThemeColorOverride("font_disabled_color", TextDim with { A = 0.8f });
+        button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
     }
 
     public static Button MakeDangerButton(string text, Action onPressed, int fontSize = 16)
@@ -107,7 +125,7 @@ public static partial class Ui
             Style(0, new Color("17140f"), new Color("3a3329"), 1, 0, Px(12), Px(7)));
         button.AddThemeStyleboxOverride("hover",
             Style(0, new Color("211c15"), Accent with { A = 0.7f }, 1, 0, Px(12), Px(7)));
-        button.AddThemeColorOverride("font_color", TextDim);
+        button.AddThemeColorOverride("font_color", Text);
         button.AddThemeColorOverride("font_hover_color", Colors.White);
         return button;
     }
@@ -118,12 +136,7 @@ public static partial class Ui
         var button = MakeButton(glyph, onPressed, fontSize);
         button.CustomMinimumSize = new Vector2(Px(size), Px(size));
         button.TooltipText = tooltip;
-        button.AddThemeStyleboxOverride("normal", GhostStyle());
-        button.AddThemeStyleboxOverride("hover", GhostStyle(hover: true));
-        button.AddThemeStyleboxOverride("pressed", GhostStyle(pressed: true));
-        button.AddThemeStyleboxOverride("focus", FocusStyle(Accent with { A = 0.55f }, Px(1)));
-        button.AddThemeColorOverride("font_color", TextDim);
-        button.AddThemeColorOverride("font_hover_color", Text);
+        ApplyGhostButtonStyle(button, compactGlyph: true);
         return button;
     }
 
@@ -403,13 +416,26 @@ public static partial class Ui
     // 样式细节
     // ---------------------------------------------------------------------
 
-    private static StyleBoxFlat GhostStyle(bool hover = false, bool pressed = false)
+    private static StyleBoxFlat GhostStyle(bool hover = false, bool pressed = false,
+        bool disabled = false, bool compactGlyph = false)
     {
-        Color bg = pressed ? new Color(1, 1, 1, 0.07f)
-            : hover ? new Color(1, 1, 1, 0.045f)
-            : new Color(0, 0, 0, 0);
-        Color border = hover ? new Color(1, 1, 1, 0.08f) : new Color(0, 0, 0, 0);
-        return Style(0, bg, border, 1, Px(9), Px(12), Px(8));
+        Color bg = disabled ? new Color("100e0b")
+            : pressed ? Accent with { A = 0.18f }
+            : hover ? Accent with { A = 0.11f }
+            : new Color("17140f");
+        Color border = disabled ? new Color("393329")
+            : pressed ? Accent
+            : hover ? Accent with { A = 0.85f }
+            : new Color("504535");
+        return Style(0, bg, border, 1, Px(2), Px(compactGlyph ? 4 : 12), Px(5));
+    }
+
+    private static bool IsCompactGlyph(string text)
+    {
+        if (text.Length == 0 || text.Length > 2) return false;
+        foreach (char character in text)
+            if (char.IsLetterOrDigit(character)) return false;
+        return true;
     }
 
     private static StyleBoxFlat FocusStyle(Color color, int width)

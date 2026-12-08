@@ -485,10 +485,11 @@ public sealed partial class NotificationCenter : Control
         {
             Text = Ui.T("notify.stopCalc"),
             Flat = true,
-            CustomMinimumSize = new Vector2(56, 24),
+            CustomMinimumSize = new Vector2(Ui.Px(64), Ui.Px(30)),
             SizeFlagsVertical = SizeFlags.ShrinkBegin,
         };
-        button.AddThemeFontSizeOverride("font_size", 12);
+        Ui.ApplyGhostButtonStyle(button);
+        button.AddThemeFontSizeOverride("font_size", Ui.Fs(13));
         button.AddThemeColorOverride("font_color", new Color("ffb45c"));
         button.AddThemeColorOverride("font_hover_color", new Color("ffd28a"));
         button.Pressed += onPressed;

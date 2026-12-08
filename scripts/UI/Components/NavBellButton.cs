@@ -45,14 +45,11 @@ public sealed partial class NavBellButton : Button
     public override void _Draw()
     {
         var rect = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
-        if (_hover || _pressed || HasFocus())
-        {
-            DrawRect(rect, Ui.Accent with { A = _pressed ? 0.12f : 0.06f });
-            DrawRect(rect, Ui.Accent with { A = 0.4f }, false, 1f);
-        }
+        DrawRect(rect, Ui.Accent with { A = _pressed ? 0.15f : _hover ? 0.1f : 0.035f });
+        DrawRect(rect, Ui.Accent with { A = _hover || _pressed || HasFocus() ? 0.7f : 0.28f }, false, 1f);
 
         var c = Size * 0.5f;
-        var color = _hover ? Colors.White : Ui.TextDim;
+        var color = _hover || _pressed ? Colors.White : Ui.Text;
         float w = Size.X * 0.3f;
 
         // 钟罩：上半圆 + 两道斜摆边 + 底线 + 顶钮 + 钟舌

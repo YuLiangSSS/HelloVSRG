@@ -935,11 +935,11 @@ public sealed partial class LibraryScreen : Screen
             {
                 Text = Ui.T("folders.removeOne"),
                 Flat = true,
-                CustomMinimumSize = new Vector2(64, 30),
+                CustomMinimumSize = new Vector2(Ui.Px(72), Ui.Px(36)),
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
-            remove.AddThemeFontSizeOverride("font_size", 13);
-            remove.AddThemeColorOverride("font_color", TextDim);
+            Ui.ApplyGhostButtonStyle(remove);
+            remove.AddThemeFontSizeOverride("font_size", Ui.Fs(14));
             remove.AddThemeColorOverride("font_hover_color", Ui.Danger);
             remove.Pressed += () => OnRemoveFolder(folder);
             box.AddChild(remove);
@@ -954,12 +954,12 @@ public sealed partial class LibraryScreen : Screen
         {
             Text = text,
             Flat = true,
-            CustomMinimumSize = new Vector2(112, 30),
+            CustomMinimumSize = new Vector2(Ui.Px(112), Ui.Px(36)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
-        button.AddThemeFontSizeOverride("font_size", 12);
-        button.AddThemeColorOverride("font_color", TextDim);
-        button.AddThemeColorOverride("font_hover_color", Accent);
+        Ui.ApplyGhostButtonStyle(button);
+        button.AddThemeFontSizeOverride("font_size", Ui.Fs(13));
+        button.AddThemeColorOverride("font_hover_color", Colors.White);
         button.Pressed += pressed;
         return button;
     }

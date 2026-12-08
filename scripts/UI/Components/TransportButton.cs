@@ -17,6 +17,7 @@ public sealed partial class TransportButton : Button
     public Color Tint { get; set; } = Ui.Text;
 
     private bool _hover;
+    private bool _pressed;
 
     public TransportButton()
     {
@@ -28,24 +29,23 @@ public sealed partial class TransportButton : Button
         foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" })
             AddThemeStyleboxOverride(state, new StyleBoxEmpty());
         MouseEntered += () => { _hover = true; QueueRedraw(); };
-        MouseExited += () => { _hover = false; QueueRedraw(); };
-        ButtonDown += QueueRedraw;
-        ButtonUp += QueueRedraw;
+        MouseExited += () => { _hover = false; _pressed = false; QueueRedraw(); };
+        ButtonDown += () => { _pressed = true; QueueRedraw(); };
+        ButtonUp += () => { _pressed = false; QueueRedraw(); };
+        FocusEntered += QueueRedraw;
+        FocusExited += QueueRedraw;
         Resized += QueueRedraw;
     }
 
     public override void _Draw()
     {
         var rect = new Rect2(1, 1, Size.X - 2, Size.Y - 2);
-        if (_hover || HasFocus())
-        {
-            DrawRect(rect, Tint with { A = 0.06f });
-            DrawRect(rect, Tint with { A = 0.45f }, false, 1f);
-        }
+        DrawRect(rect, Tint with { A = _pressed ? 0.16f : _hover ? 0.12f : 0.045f });
+        DrawRect(rect, Tint with { A = _hover || _pressed || HasFocus() ? 0.75f : 0.35f }, false, 1f);
 
         var c = Size * 0.5f;
         float u = Mathf.Min(Size.X, Size.Y) * 0.18f;
-        var color = _hover ? Colors.White : Tint;
+        var color = _hover || _pressed ? Colors.White : Tint;
 
         if (Kind == TransportKind.PlayPause)
         {

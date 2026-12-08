@@ -335,6 +335,7 @@ public sealed partial class StatsScreen : Screen
                 MouseDefaultCursorShape = Control.CursorShape.PointingHand,
                 TooltipText = Ui.T("scores.openResult"),
             };
+            Ui.ApplyGhostButtonStyle(rowBtn);
             rowBtn.Pressed += () => Game.Instance?.ShowResult(chartRef, recRef, null, false,
                 () => Game.Instance?.ShowStats());
 
