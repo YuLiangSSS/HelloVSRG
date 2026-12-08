@@ -59,6 +59,9 @@ public sealed class LibraryView
 /// </summary>
 public sealed class SongFilterEngine : IDisposable
 {
+    private const double MinimumStarGap = 0.1;
+    private static readonly GameMods StarFilterMods = new();
+
     /// <summary>计算完成回调（**在主线程的 Poll 中调用**，可安全操作 UI）。</summary>
     public event Action<LibraryView>? Completed;
 
@@ -73,7 +76,8 @@ public sealed class SongFilterEngine : IDisposable
     /// <summary>请求一次筛选（可频繁调用，旧的会被取消）。</summary>
     public void Request(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly = false,
-        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null)
+        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null,
+        double starMinimum = 0, double starMaximum = 20)
     {
         if (_disposed) return;
 
@@ -87,7 +91,7 @@ public sealed class SongFilterEngine : IDisposable
         var snapshot = new List<SongSet>(songs);
 
         _pending = Task.Run(() => Compute(snapshot, query, keyFilter, sort, group,
-            favoritesOnly, favorites, allowedCharts, token), token);
+            favoritesOnly, favorites, allowedCharts, starMinimum, starMaximum, token), token);
     }
 
     /// <summary>在主线程每帧调用；有结果就触发 Completed。</summary>
@@ -111,16 +115,23 @@ public sealed class SongFilterEngine : IDisposable
     /// </summary>
     public static LibraryView ComputeView(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly = false,
-        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null)
+        HashSet<string>? favorites = null, HashSet<string>? allowedCharts = null,
+        double starMinimum = 0, double starMaximum = 20)
         => Compute(songs, query, keyFilter, sort, group, favoritesOnly, favorites, allowedCharts,
-            CancellationToken.None) ?? new LibraryView();
+            starMinimum, starMaximum, CancellationToken.None) ?? new LibraryView();
 
     private static LibraryView? Compute(List<SongSet> songs, string query, int keyFilter,
         SongSort sort, SongGroup group, bool favoritesOnly, HashSet<string>? favorites,
-        HashSet<string>? allowedCharts, CancellationToken token)
+        HashSet<string>? allowedCharts, double starMinimum, double starMaximum,
+        CancellationToken token)
     {
         var view = new LibraryView();
         string q = query.Trim();
+        if (!double.IsFinite(starMinimum)) starMinimum = 0;
+        if (!double.IsFinite(starMaximum)) starMaximum = 20;
+        starMinimum = Math.Clamp(starMinimum, 0, 19.9);
+        starMaximum = Math.Clamp(starMaximum, starMinimum + MinimumStarGap, 20);
+        bool starFilterActive = starMinimum > 0 || starMaximum < 20;
 
         // ---- 筛选 ----
         var filtered = new List<SongSet>();
@@ -131,40 +142,46 @@ public sealed class SongFilterEngine : IDisposable
 
             var song = songs[i];
 
-            // 歌单 / 收藏过滤：任一难度被包含即显示
-            if (favoritesOnly)
+            // 收藏和歌单仍按整首歌曲判断是否有命中谱面。
+            bool favoriteMatch = !favoritesOnly;
+            bool allowedChartMatch = allowedCharts == null;
+            if (!favoriteMatch || !allowedChartMatch)
             {
-                bool fav = false;
-                if (favorites != null)
+                foreach (var chart in song.Charts)
                 {
-                    foreach (var c in song.Charts)
-                        if (favorites.Contains(c.ChartPath)) { fav = true; break; }
+                    if (token.IsCancellationRequested) return null;
+                    if (favorites != null && favorites.Contains(chart.ChartPath)) favoriteMatch = true;
+                    if (allowedCharts != null && allowedCharts.Contains(chart.ChartPath)) allowedChartMatch = true;
+                    if (favoriteMatch && allowedChartMatch) break;
                 }
-                if (!fav) continue;
             }
+            if (favoritesOnly && favorites?.Count == 0) favoriteMatch = false;
+            if (allowedCharts?.Count == 0) allowedChartMatch = false;
+            if (!favoriteMatch || !allowedChartMatch) continue;
 
-            if (allowedCharts != null)
+            // 一张谱面必须同时满足键数和星数。未预计算的难度暂时作为候选。
+            int matchingCharts = 0;
+            foreach (var chart in song.Charts)
             {
-                bool any = false;
-                foreach (var c in song.Charts)
-                    if (allowedCharts.Contains(c.ChartPath)) { any = true; break; }
-                if (!any) continue;
-            }
+                if (token.IsCancellationRequested) return null;
+                if (keyFilter > 0 && chart.KeyCount != keyFilter) continue;
 
-            // 键数过滤：任一难度匹配就保留
-            if (keyFilter > 0)
-            {
-                bool any = false;
-                foreach (var c in song.Charts)
+                bool matchesStar = true;
+                if (starFilterActive)
                 {
-                    if (c.KeyCount == keyFilter) { any = true; break; }
+                    var cachedStar = ChartDifficulty.TryPeek(chart, StarFilterMods);
+                    matchesStar = cachedStar == null
+                        || MatchesStarRange(cachedStar.Osu, starMinimum, starMaximum);
                 }
-                if (!any) continue;
+
+                if (matchesStar) matchingCharts++;
             }
+            if (matchingCharts == 0) continue;
 
             if (q.Length > 0 && !Matches(song, q)) continue;
 
             filtered.Add(song);
+            view.TotalCharts += matchingCharts;
         }
 
         if (token.IsCancellationRequested) return null;
@@ -178,18 +195,6 @@ public sealed class SongFilterEngine : IDisposable
 
         // ---- 统计 ----
         view.TotalSongs = filtered.Count;
-        foreach (var s in filtered)
-        {
-            if (keyFilter > 0)
-            {
-                foreach (var c in s.Charts)
-                    if (c.KeyCount == keyFilter) view.TotalCharts++;
-            }
-            else
-            {
-                view.TotalCharts += s.Charts.Count;
-            }
-        }
 
         // ---- 分组 ----
         if (group == SongGroup.None)
@@ -230,6 +235,9 @@ public sealed class SongFilterEngine : IDisposable
 
         return view;
     }
+
+    private static bool MatchesStarRange(double stars, double minimum, double maximum)
+        => stars >= minimum && (maximum >= 20 || stars <= maximum);
 
     private static Comparison<SongSet> Comparator(SongSort sort) => sort switch
     {

@@ -48,6 +48,8 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>搜索/筛选参数。用 static 记住上次选择，跨界面返回时不丢。</summary>
     private static string _query = "";
     private static int _keyFilter;
+    private static double _starMinimum;
+    private static double _starMaximum = 20;
     private static SongSort _sort = SongSort.Title;
     private static SongGroup _group;
 
@@ -69,8 +71,12 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>搜索延迟计时（0 = 立即）。</summary>
     private double _searchDelayTimer;
     private bool _searchPending;
+    private double _starFilterDebounceTimer;
+    private bool _starFilterPending;
+    private string _requestedViewKey = "";
 
     private LineEdit _searchBox = null!;
+    private StarRangeSlider _starRangeSlider = null!;
     private Label _loadingLabel = null!;
     private Label _countLabel = null!;
 
@@ -265,6 +271,12 @@ public sealed partial class SongSelectScreen : Screen
 
         _query = state.Query ?? "";
         _keyFilter = Math.Max(0, state.KeyFilter);
+        _starMinimum = double.IsFinite(state.StarMinimum)
+            ? Math.Clamp(state.StarMinimum, 0, 19.9)
+            : 0;
+        _starMaximum = double.IsFinite(state.StarMaximum)
+            ? Math.Clamp(state.StarMaximum, _starMinimum + 0.1, 20)
+            : 20;
         _sort = (SongSort)Math.Clamp(state.Sort, 0, (int)SongSort.Rating);
         _group = (SongGroup)Math.Clamp(state.Group, 0, (int)SongGroup.KeyMode);
         _chartSort = (ChartSortMode)Math.Clamp(state.ChartSort, 0, (int)ChartSortMode.Stars);
@@ -286,6 +298,8 @@ public sealed partial class SongSelectScreen : Screen
     {
         Query = _query,
         KeyFilter = _keyFilter,
+        StarMinimum = _starMinimum,
+        StarMaximum = _starMaximum,
         Sort = (int)_sort,
         Group = (int)_group,
         ChartSort = (int)_chartSort,
@@ -2207,6 +2221,33 @@ public sealed partial class SongSelectScreen : Screen
         suggestBtn.CustomMinimumSize = new Vector2(0, Ui.Px(32));
         suggestBtn.TooltipText = Ui.T("select.suggestNote");
         row2.AddChild(suggestBtn);
+
+        var starRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(48)) };
+        starRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        parent.AddChild(starRow);
+
+        var starLabel = Ui.MakeLabel(Ui.T("select.starRange"), Ui.Fs(12), Ui.Text);
+        starLabel.CustomMinimumSize = new Vector2(Ui.Px(82), 0);
+        starLabel.VerticalAlignment = VerticalAlignment.Center;
+        starRow.AddChild(starLabel);
+
+        _starRangeSlider = new StarRangeSlider
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TooltipText = Ui.T("select.starRangeNote"),
+        };
+        _starRangeSlider.SetRange(_starMinimum, _starMaximum);
+        _starRangeSlider.RangeChanged += OnStarRangeChanged;
+        starRow.AddChild(_starRangeSlider);
+    }
+
+    private void OnStarRangeChanged(double minimum, double maximum)
+    {
+        _starMinimum = minimum;
+        _starMaximum = maximum;
+        _cachedView = null;
+        _starFilterPending = true;
+        _starFilterDebounceTimer = 0.35;
     }
 
     /// <summary>推荐一首：优先挑难度接近当前曲目的（±2 级），没有就退回全随机。</summary>
@@ -2337,7 +2378,9 @@ public sealed partial class SongSelectScreen : Screen
         ChartDifficulty.SortMods = _mods.IsVanilla ? _mods : NoMods;
 
         _filter.Request(_songs, _query, _keyFilter, _sort, _group, _favoritesOnly,
-            Collections.FavoritesSnapshot(), BuildPlaylistFilter());
+            Collections.FavoritesSnapshot(), BuildPlaylistFilter(), _starMinimum, _starMaximum);
+        _requestedViewKey = BuildViewKey();
+        _loadingLabel.Visible = true;
         if (_filter.IsBusy) _loadingLabel.Visible = true;
     }
 
@@ -2379,6 +2422,13 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>筛选结果回到主线程后刷新列表，并缓存这次结果供下次进入复用。</summary>
     private void OnFilterCompleted(LibraryView view)
     {
+        if (!string.Equals(_requestedViewKey, BuildViewKey(), StringComparison.Ordinal))
+        {
+            _starFilterPending = true;
+            _starFilterDebounceTimer = Math.Min(_starFilterDebounceTimer, 0.15);
+            return;
+        }
+
         _cachedView = view;
         _cachedViewKey = BuildViewKey();
         _cachedViewVersion = SongLibraryCache.Version;
@@ -2522,7 +2572,10 @@ public sealed partial class SongSelectScreen : Screen
             collectionStamp = $"fav:{Collections.FavoriteCount}";
         }
 
-        return $"{_query.Trim()}|{_keyFilter}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
+        int starDataRevision = _starMinimum > 0 || _starMaximum < 20
+            ? ChartDifficulty.DataRevision
+            : 0;
+        return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
     }
 
     /// <summary>
@@ -2542,6 +2595,7 @@ public sealed partial class SongSelectScreen : Screen
 
         // 启动预热算好的默认视图：仅当当前条件就是默认条件时可用。
         bool isDefaultState = _query.Length == 0 && _keyFilter == 0
+            && _starMinimum == 0 && _starMaximum == 20
             && _sort == SongSort.Title && _group == SongGroup.None
             && !_favoritesOnly && _collectionMode == 0;
         if (!isDefaultState) return false;
@@ -4037,6 +4091,12 @@ public sealed partial class SongSelectScreen : Screen
             RefreshSongItemTexts();
             if (_song != null) { RefreshChartListScores(); RefreshRatingLabel(); }
             if ((_sort is SongSort.Rating or SongSort.Level) && _resortTimer <= 0) _resortTimer = 0.6;
+            _cachedView = null;
+            if (_starMinimum > 0 || _starMaximum < 20)
+            {
+                _starFilterPending = true;
+                _starFilterDebounceTimer = 0.55;
+            }
         }
 
         if (_resortTimer > 0)
@@ -4064,6 +4124,16 @@ public sealed partial class SongSelectScreen : Screen
         {
             _searchDelayTimer -= delta;
             if (_searchDelayTimer <= 0) RequestFilter();
+        }
+
+        if (_starFilterPending)
+        {
+            _starFilterDebounceTimer -= delta;
+            if (_starFilterDebounceTimer <= 0)
+            {
+                _starFilterPending = false;
+                RequestFilter();
+            }
         }
 
         // 后台筛选结果回收（主线程）

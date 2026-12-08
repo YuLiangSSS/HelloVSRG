@@ -12,6 +12,8 @@ public sealed class SongSelectStateData
 {
     public string Query { get; set; } = "";
     public int KeyFilter { get; set; }
+    public double StarMinimum { get; set; }
+    public double StarMaximum { get; set; } = 20;
     public int Sort { get; set; }
     public int Group { get; set; }
     public int ChartSort { get; set; }
