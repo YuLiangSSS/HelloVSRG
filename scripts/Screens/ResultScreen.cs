@@ -125,10 +125,25 @@ public sealed partial class ResultScreen : Screen
     protected override void Build()
     {
         bool accentResult = _isNewBest && _record.Ranked;
-        var margin = Ui.MakeScreenMargin(40, 16);
-        AddChild(margin);
 
-        var column = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+        };
+        Ui.Fill(scroll);
+        AddChild(scroll);
+
+        var margin = Ui.MakeScreenMargin(40, 16);
+        margin.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        margin.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        scroll.AddChild(margin);
+
+        var column = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkBegin,
+        };
         column.AddThemeConstantOverride("separation", Ui.Px(10));
         margin.AddChild(column);
 
@@ -146,28 +161,11 @@ public sealed partial class ResultScreen : Screen
 
         bool compactLayout = Size.X < Ui.Px(1200);
         var scoreHero = BuildScoreHero(accentResult, compactLayout);
-        if (!compactLayout) column.AddChild(scoreHero);
-
-        var scroll = new ScrollContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
-        column.AddChild(scroll);
-
-        var content = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-        };
-        content.AddThemeConstantOverride("separation", Ui.Px(12));
-        scroll.AddChild(content);
-        if (compactLayout) content.AddChild(scoreHero);
+        column.AddChild(scoreHero);
 
         BoxContainer analysis = compactLayout ? new VBoxContainer() : new HBoxContainer();
         analysis.AddThemeConstantOverride("separation", Ui.Px(12));
-        content.AddChild(analysis);
+        column.AddChild(analysis);
 
         var distribution = BuildJudgeDistributionCard();
         distribution.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -183,7 +181,7 @@ public sealed partial class ResultScreen : Screen
 
         BoxContainer details = compactLayout ? new VBoxContainer() : new HBoxContainer();
         details.AddThemeConstantOverride("separation", Ui.Px(12));
-        content.AddChild(details);
+        column.AddChild(details);
 
         if (compactLayout)
         {
