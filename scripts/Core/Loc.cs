@@ -1211,6 +1211,8 @@ public static class Loc
 
         // 结算
         ["result.header"] = ("结算", "RESULT"),
+        ["result.performance"] = ("本局表现", "PERFORMANCE"),
+        ["result.track"] = ("曲目信息", "TRACK"),
         ["result.localScore"] = ("本局成绩 / LOCAL SCORE", "LOCAL SCORE"),
         ["result.sessionData"] = ("成绩数据", "Score Data"),
         ["result.playedAt"] = ("游玩时间", "Played at"),
