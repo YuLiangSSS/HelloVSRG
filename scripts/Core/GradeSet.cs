@@ -11,7 +11,7 @@ public sealed class GradeRule
     /// <summary>显示名称（SS、S、A、D…）。</summary>
     public string Name = "";
 
-    /// <summary>最低准确率（百分比，0~100），低于此值不进入该档。</summary>
+    /// <summary>最低准确率（百分比，可低于 0；负权重判定可能产生负准确率），低于此值不进入该档。</summary>
     public double MinAccuracy;
 
     /// <summary>是否要求全连（例如 SS）。</summary>

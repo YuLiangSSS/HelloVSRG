@@ -481,7 +481,7 @@ public static class JudgeSets
                             Rules = sm.Grades.Select(g => new GradeRule
                             {
                                 Name = g.Name,
-                                MinAccuracy = Math.Max(g.MinAccuracy, 0),
+                                MinAccuracy = g.MinAccuracy,
                                 RequiresFullCombo = g.RequiresFullCombo,
                                 ColorHex = g.ColorHex,
                             }).ToList(),

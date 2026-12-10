@@ -776,8 +776,9 @@ public sealed partial class JudgeEditorScreen : Screen
 
         row.AddChild(NumberField(rule.MinAccuracy, editable, v =>
         {
-            // 准确率允许超过 100%（例如 CHUNITHM 风格的 101% 满准确率）。
-            rule.MinAccuracy = Math.Max(v, 0);
+            // 准确率允许超过 100%（例如 CHUNITHM 风格的 101% 满准确率），
+            // 也允许负数：负权重判定会让总准确率低于 0，可用于设置兜底评级。
+            rule.MinAccuracy = v;
             return rule.MinAccuracy;
         }, () =>
         {
