@@ -480,13 +480,17 @@ public sealed partial class SongSelectScreen : Screen
         _libraryLoading = true;
 
         // 已有快照时不闪「加载中」；真正第一次启动时才显示加载提示。
-        bool hasSnapshot = SongLibraryCache.IsReady;
+        // 关闭曲库缓存时不用 SongLibraryCache 的快照，每次进入选歌都重新扫描。
+        bool useProcessCache = Settings.SongLibraryCacheMode != Settings.LibraryCacheMode.Off;
+        bool hasSnapshot = useProcessCache && SongLibraryCache.IsReady;
         _loadingLabel.Visible = !hasSnapshot;
         _loadingLabel.Text = Ui.T("select.loadingLibrary");
 
         try
         {
-            var songs = await SongLibraryCache.GetAsync();
+            var songs = useProcessCache
+                ? await SongLibraryCache.GetAsync()
+                : await ChartLibrary.ScanAsync();
             if (!IsInstanceValid(this)) return;
 
             _songs.Clear();
@@ -501,7 +505,8 @@ public sealed partial class SongSelectScreen : Screen
             }
 
             // 条件没变就复用上次筛选结果，列表当帧出现；否则才走后台筛选。
-            if (!TryApplyCachedView()) RequestFilter();
+            // 关闭缓存时筛选视图也不复用，保证按这次扫描结果重算。
+            if (!useProcessCache || !TryApplyCachedView()) RequestFilter();
         }
         catch (Exception e)
         {

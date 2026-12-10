@@ -404,6 +404,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.listRowHeight"] = new[] { "row", "height", "list", "行高", "列表" },
         ["settings.modPanelShowAll"] = new[] { "mod", "panel", "mod面板" },
         ["settings.oszTarget"] = new[] { "import", "osz", "target", "导入", "曲库" },
+        ["settings.libraryCacheMode"] = new[] { "cache", "library", "scan", "memory", "disk", "缓存", "曲库", "扫描" },
         ["colors.openEditor"] = new[] { "color", "lane", "轨道", "颜色" },
         ["settings.restSkipThreshold"] = new[] { "skip", "rest", "跳段", "休息" },
         ["settings.skipLead"] = new[] { "skip", "lead", "跳段", "提前量" },
@@ -1922,6 +1923,18 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.libraryNote"), 15, TextDim));
         box.AddChild(Ui.Spacer(4));
+
+        var cacheMode = Ui.MakeOption();
+        Ui.FillOption(cacheMode,
+            Ui.T("settings.libraryCacheProcess"),
+            Ui.T("settings.libraryCacheExternal"),
+            Ui.T("settings.libraryCacheOff"));
+        cacheMode.Selected = (int)Settings.SongLibraryCacheMode;
+        cacheMode.ItemSelected += index => Settings.SetLibraryCacheMode(
+            (Settings.LibraryCacheMode)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.libraryCacheMode"), cacheMode));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.libraryCacheNote"), 14, TextDim, true));
+        box.AddChild(Ui.Spacer(8));
 
         var target = Ui.MakeOption();
         Ui.FillOption(target,

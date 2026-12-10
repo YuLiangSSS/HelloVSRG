@@ -104,6 +104,12 @@ public static class ChartLibrary
         WriteIndented = false,
     };
 
+    /// <summary>进程内扫描结果缓存是否启用（关闭缓存时连内存缓存也不用）。</summary>
+    private static bool ProcessCacheEnabled => Settings.SongLibraryCacheMode != Settings.LibraryCacheMode.Off;
+
+    /// <summary>外部扫描缓存（Cache/Charts/ScanCache.json）是否启用。</summary>
+    private static bool ExternalCacheEnabled => Settings.SongLibraryCacheMode == Settings.LibraryCacheMode.External;
+
     /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
     public static void InvalidateCache()
     {
@@ -269,10 +275,14 @@ public static class ChartLibrary
     /// <summary>扫描 Mapset 下所有歌曲文件夹（带缓存，直到显式失效）。</summary>
     public static List<SongSet> Scan()
     {
-        lock (ScanGate)
+        bool useProcessCache = ProcessCacheEnabled;
+        if (useProcessCache)
         {
-            if (_cache != null && _cacheVersion == _stateVersion)
-                return _cache;
+            lock (ScanGate)
+            {
+                if (_cache != null && _cacheVersion == _stateVersion)
+                    return _cache;
+            }
         }
 
         // 同步入口只给后台任务 / 自检使用；界面必须 await ScanAsync()。
@@ -280,10 +290,13 @@ public static class ChartLibrary
         try
         {
             // 等锁期间可能已有别的线程扫完，直接复用，避免大曲库重复扫。
-            lock (ScanGate)
+            if (useProcessCache)
             {
-                if (_cache != null && _cacheVersion == _stateVersion)
-                    return _cache;
+                lock (ScanGate)
+                {
+                    if (_cache != null && _cacheVersion == _stateVersion)
+                        return _cache;
+                }
             }
 
             while (true)
@@ -292,10 +305,12 @@ public static class ChartLibrary
                 Dictionary<string, List<SongSet>> folderCache;
                 lock (ScanGate)
                 {
-                    if (_cache != null && _cacheVersion == _stateVersion)
+                    if (useProcessCache && _cache != null && _cacheVersion == _stateVersion)
                         return _cache;
                     version = _stateVersion;
-                    folderCache = _folderCache;
+                    folderCache = useProcessCache
+                        ? _folderCache
+                        : new Dictionary<string, List<SongSet>>(StringComparer.OrdinalIgnoreCase);
                 }
 
                 var songs = ScanCore(folderCache);
@@ -304,11 +319,14 @@ public static class ChartLibrary
                 {
                     // 扫描途中被导入 / 增删文件夹 / 勾选变化打断时，这份结果不能写回缓存，
                     // 重新按最新状态扫一遍；旧结果也不会覆盖刚失效的缓存。
-                    if (version != _stateVersion) continue;
+                    if (useProcessCache)
+                    {
+                        if (version != _stateVersion) continue;
 
-                    _cache = songs;
-                    _cacheVersion = version;
-                    _folderCache = folderCache;
+                        _cache = songs;
+                        _cacheVersion = version;
+                        _folderCache = folderCache;
+                    }
                     return songs;
                 }
             }
@@ -352,8 +370,8 @@ public static class ChartLibrary
         const string cacheKey = "<mapset>";
         if (folderCache.TryGetValue(cacheKey, out var cached)) return cached;
 
-        string signature = FolderSignature(root);
-        if (TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
+        string signature = ExternalCacheEnabled ? FolderSignature(root) : "";
+        if (signature.Length > 0 && TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
         {
             folderCache[cacheKey] = cachedSongs;
             return cachedSongs;
@@ -376,7 +394,7 @@ public static class ChartLibrary
         }
 
         folderCache[cacheKey] = songs;
-        SaveFolderScanCache(cacheKey, signature, songs);
+        if (signature.Length > 0) SaveFolderScanCache(cacheKey, signature, songs);
         return songs;
     }
 
@@ -415,15 +433,15 @@ public static class ChartLibrary
         }
         else if (SongFolders.IsSupported(reg.Type) && Directory.Exists(reg.Path))
         {
-            string signature = FolderSignature(reg.Path);
-            if (TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
+            string signature = ExternalCacheEnabled ? FolderSignature(reg.Path) : "";
+            if (signature.Length > 0 && TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
             {
                 folderCache[cacheKey] = cachedSongs;
                 return cachedSongs;
             }
 
             ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
-            SaveFolderScanCache(cacheKey, signature, songs);
+            if (signature.Length > 0) SaveFolderScanCache(cacheKey, signature, songs);
         }
 
         folderCache[cacheKey] = songs;
@@ -470,6 +488,7 @@ public static class ChartLibrary
     private static bool TryGetFolderScanCache(string cacheKey, string signature, out List<SongSet> songs)
     {
         songs = new List<SongSet>();
+        if (!ExternalCacheEnabled) return false;
         lock (FolderScanCacheGate)
         {
             var cache = LoadFolderScanCacheLocked();
@@ -488,7 +507,7 @@ public static class ChartLibrary
     /// <summary>写入外部文件夹的磁盘扫描缓存（只缓存成功的扫描结果）。</summary>
     private static void SaveFolderScanCache(string cacheKey, string signature, List<SongSet> songs)
     {
-        if (songs.Count == 0) return;
+        if (!ExternalCacheEnabled || songs.Count == 0) return;
 
         lock (FolderScanCacheGate)
         {

@@ -704,15 +704,43 @@ public static class Settings
     /// <summary>导入完成后是否立即刷新歌曲列表（关掉则保持旧行为：重进选歌界面才看到新歌）。</summary>
     private static bool _importAutoRefresh = true;
 
+    /// <summary>曲库扫描缓存的存放方式。</summary>
+    public enum LibraryCacheMode
+    {
+        /// <summary>只使用本次进程内的内存缓存。</summary>
+        Process = 0,
+        /// <summary>使用跨启动的磁盘扫描缓存（默认）。</summary>
+        External = 1,
+        /// <summary>关闭曲库扫描缓存，每次重新扫描。</summary>
+        Off = 2,
+    }
+
+    private static LibraryCacheMode _libraryCacheMode = LibraryCacheMode.External;
+
     public static OszImportTarget OszTarget => _oszTarget;
     public static string OsuSongsFolder => _osuSongsFolder;
     public static string LazerDataRoot => _lazerDataRoot;
     public static IReadOnlyList<string> LazerRealms => _lazerRealms;
     public static bool ImportAutoRefresh => _importAutoRefresh;
+    public static LibraryCacheMode SongLibraryCacheMode => _libraryCacheMode;
 
     public static void SetImportAutoRefresh(bool on)
     {
         _importAutoRefresh = on;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetLibraryCacheMode(LibraryCacheMode mode)
+    {
+        var next = mode is LibraryCacheMode.Process or LibraryCacheMode.External or LibraryCacheMode.Off
+            ? mode
+            : LibraryCacheMode.External;
+        if (_libraryCacheMode == next) return;
+
+        _libraryCacheMode = next;
+        // 切换缓存策略后旧的扫描缓存不再适用，清掉让下一次扫描按新模式执行。
+        ChartLibrary.InvalidateCache();
         MarkModified();
         Save();
     }
@@ -936,6 +964,8 @@ public static class Settings
         int oszTarget = (int)config.GetValue(Section, "osz_import_target", (int)OszImportTarget.Mapset);
         _oszTarget = oszTarget is >= 0 and <= 2 ? (OszImportTarget)oszTarget : OszImportTarget.Mapset;
         _importAutoRefresh = (bool)config.GetValue(Section, "import_auto_refresh", true);
+        int cacheMode = (int)config.GetValue(Section, "library_cache_mode", (int)LibraryCacheMode.External);
+        _libraryCacheMode = cacheMode is >= 0 and <= 2 ? (LibraryCacheMode)cacheMode : LibraryCacheMode.External;
         _osuSongsFolder = (string)config.GetValue(Section, "osu_songs_folder", DefaultOsuSongsFolder());
         _lazerDataRoot = (string)config.GetValue(Section, "lazer_data_root", DefaultLazerDataRoot());
         _lazerRealms.Clear();
@@ -1096,6 +1126,7 @@ public static class Settings
         _lastSongPosMs = 0;
         _oszTarget = OszImportTarget.Mapset;
         _importAutoRefresh = true;
+        _libraryCacheMode = LibraryCacheMode.External;
         _osuSongsFolder = DefaultOsuSongsFolder();
         _lazerDataRoot = DefaultLazerDataRoot();
         _lazerRealms.Clear();
@@ -1183,6 +1214,7 @@ public static class Settings
         config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
         config.SetValue(Section, "osz_import_target", (int)_oszTarget);
         config.SetValue(Section, "import_auto_refresh", _importAutoRefresh);
+        config.SetValue(Section, "library_cache_mode", (int)_libraryCacheMode);
         config.SetValue(Section, "osu_songs_folder", _osuSongsFolder);
         config.SetValue(Section, "lazer_data_root", _lazerDataRoot);
         config.SetValue(Section, "lazer_realms", string.Join('|', _lazerRealms));
