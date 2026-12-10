@@ -5064,10 +5064,15 @@ public sealed partial class PlayScreen : Screen
                     float headHeight = _noteHeightRef;
                     if (headTexture is { DisplayWidth: > 0.001f })
                         headHeight = headTexture.DisplayHeight * _noteHeightRef / headTexture.DisplayWidth;
-                    bool tailSwallowed = _game._tuning.HideShortHoldTail
-                        && (up
-                            ? tailY <= y + headHeight * 0.5f
-                            : tailY >= y - headHeight * 0.5f);
+
+                    // 极端缩尾会让面尾越过面头到另一侧：正常面条的面身/面尾不应该出现在
+                    // 面头外侧，直接不绘制这部分，只保留面头（超短面常见）。
+                    bool tailCrossedHead = up ? tailY <= y : tailY >= y;
+                    bool tailSwallowed = tailCrossedHead
+                        || (_game._tuning.HideShortHoldTail
+                            && (up
+                                ? tailY <= y + headHeight * 0.5f
+                                : tailY >= y - headHeight * 0.5f));
 
                     if (!tailSwallowed)
                     {
