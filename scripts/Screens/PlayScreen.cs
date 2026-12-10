@@ -5056,11 +5056,18 @@ public sealed partial class PlayScreen : Screen
                         tailTint = _game.ColorFxColorAt(note.Data.EndTime, c);
                     }
 
-                    // 缩尾 / 极短面条：面尾越过面头贴图的边缘（面条缩得比一颗音符还短），
-                    // 此时不再绘制面身与面尾，只保留面头，避免身体翻到面头的另一侧
-                    bool tailSwallowed = up
-                        ? tailY <= y + _noteHeightRef * 0.5f
-                        : tailY >= y - _noteHeightRef * 0.5f;
+                    // 缩尾 / 极短面条：面尾越过面头贴图的边缘（面条缩得比一颗音符还短）。
+                    // 默认关闭时仍绘制面身与面尾，由后绘制的面头盖住重叠部分，只露出一小截面尾；
+                    // 开启「短面自动消除面尾」后才不绘制面身与面尾，只保留面头。
+                    // 短面判断用实际绘制出来的面头高度，而不是谱面时值比例。
+                    var headTexture = skin?.NoteHead[c] ?? skin?.Note[c];
+                    float headHeight = _noteHeightRef;
+                    if (headTexture is { DisplayWidth: > 0.001f })
+                        headHeight = headTexture.DisplayHeight * _noteHeightRef / headTexture.DisplayWidth;
+                    bool tailSwallowed = _game._tuning.HideShortHoldTail
+                        && (up
+                            ? tailY <= y + headHeight * 0.5f
+                            : tailY >= y - headHeight * 0.5f);
 
                     if (!tailSwallowed)
                     {
@@ -5126,8 +5133,7 @@ public sealed partial class PlayScreen : Screen
 
                     if (!note.Hit && !note.Missed && y >= clipTop && y <= clipBottom && headAlpha > 0.01f)
                     {
-                        var head = skin?.NoteHead[c] ?? skin?.Note[c];
-                        if (head != null) DrawSkinNote(head, c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
+                        if (headTexture != null) DrawSkinNote(headTexture, c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
                         else DrawFallbackNote(c, x, w, y, headAlpha, holdGrad ? headTint : (Color?)null);
                     }
                 }

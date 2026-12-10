@@ -164,6 +164,18 @@ public sealed partial class SkinEditorScreen : Screen
         alignNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(alignNote);
 
+        var shortHideToggle = new CheckBox
+        {
+            Text = Ui.T("skin.hideShortHoldTail"),
+            ButtonPressed = _tuning.HideShortHoldTail,
+        };
+        shortHideToggle.Toggled += on => { _tuning.HideShortHoldTail = on; ApplyAndPreview(); };
+        _paramBox.AddChild(shortHideToggle);
+
+        var shortHideNote = Ui.MakeLabel(Ui.T("skin.hideShortHoldTailNote"), 13, TextDim);
+        shortHideNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(shortHideNote);
+
         // 对齐微调
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.tailOffset"),

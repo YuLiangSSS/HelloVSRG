@@ -334,6 +334,9 @@ public static class Loc
         ["skin.alignTail"] = ("拼接自动对齐（osu 原生机制）", "Auto-align stitching (osu native)"),
         ["skin.alignTailNote"] = ("osu 的面尾图靠底部透明留白把图形推到尾巴位置，手动加透明容易算不准。\n开启后自动检测贴图的不透明区域并对齐尾巴末端，不需要再手动加透明。",
             "osu hold tails rely on bottom transparent padding to push the graphic into place, which is easy to get wrong by hand.\nWith this on, the opaque region is detected and aligned to the tail end automatically — no manual padding needed."),
+        ["skin.hideShortHoldTail"] = ("短面自动消除面尾", "Auto-hide tail on short holds"),
+        ["skin.hideShortHoldTailNote"] = ("关闭（默认）：面身太短时仍绘制面尾，面尾缩进面头下方，只露出一小截面尾。\n开启：面身被压缩完毕的短面直接消失，只保留面头。是否短面按实际绘制出来的面身长度判断。",
+            "Off (default): short holds still draw the tail, tucked behind the head note so only a small tail section is visible.\nOn: a short hold whose body is fully compressed disappears entirely except for the head note. Shortness is based on the actual rendered body length."),
         ["skin.tailOffset"] = ("对齐微调 (px)", "Align Offset (px)"),
         ["skin.tailNoImage"] = ("当前皮肤没有面尾贴图（会用面头代替）。", "This skin has no hold tail texture (the head is used instead)."),
 

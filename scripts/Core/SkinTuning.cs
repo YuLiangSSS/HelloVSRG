@@ -52,6 +52,13 @@ public sealed class SkinTuning
     /// <summary>拼接对齐的额外微调（逻辑像素，正值让尾巴往外伸）。</summary>
     public float HoldTailOffset { get; set; }
 
+    /// <summary>
+    /// 短面自动消除面尾。
+    /// 关闭（默认）：面身过短时仍绘制面尾，只把面尾缩进面头，露出一小截面尾；
+    /// 开启：面身被压缩完毕的短面直接不再绘制面身与面尾，只保留面头。
+    /// </summary>
+    public bool HideShortHoldTail { get; set; }
+
     // ---------- 上隐 / 下隐（视觉，不做成 Mod） ----------
 
     /// <summary>上隐（Sudden）：顶部隐藏区域高度，占「判定线到屏幕顶部」的比例（0~0.9）。</summary>
