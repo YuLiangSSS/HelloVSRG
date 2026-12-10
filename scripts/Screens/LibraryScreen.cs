@@ -332,6 +332,7 @@ public sealed partial class LibraryScreen : Screen
         _rescanBusy = true;
         try
         {
+            ChartLibrary.ClearFolderScanCache();
             await RefreshLibraryAfterChangeAsync(invalidate: true, updateStatus: true, showBusy: true);
         }
         finally

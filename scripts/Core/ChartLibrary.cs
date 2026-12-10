@@ -3,6 +3,8 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,6 +43,67 @@ public static class ChartLibrary
     /// </summary>
     private static Dictionary<string, List<SongSet>> _folderCache = new(StringComparer.OrdinalIgnoreCase);
 
+    // ---- 外部文件夹扫描结果磁盘缓存 ----
+    // 外部 osu 文件夹可能很大且位于机械盘 / 网络盘；每次启动重新解析 .osu、
+    // 读音频头会花十几秒。这里按「文件夹路径 + 目录修改签名」缓存扫描结果，
+    // 下次启动直接反序列化；目录内容变化时签名不匹配，自动重新扫描。
+    private sealed class FolderScanCacheEntry
+    {
+        public int Version = 1;
+        public string Signature = "";
+        public List<CachedSong> Songs = new();
+    }
+
+    /// <summary>只缓存扫描得到的元数据，避免把 Notes 等懒加载内容写进缓存。</summary>
+    private sealed class CachedSong
+    {
+        public string FolderPath = "";
+        public string FolderName = "";
+        public string Artist = "";
+        public string Title = "";
+        public string? DisplayTitleOverride;
+        public string? DisplayArtistOverride;
+        public string BackgroundPath = "";
+        public List<CachedChart> Charts = new();
+        public DateTime LastPlayedUtc;
+        public DateTime AddedUtc;
+        public string SourceRoot = "";
+        public string SourceFolderPath = "";
+    }
+
+    private sealed class CachedChart
+    {
+        public string ChartPath = "";
+        public string Artist = "";
+        public string Title = "";
+        public string Creator = "";
+        public string Version = "";
+        public int KeyCount;
+        public double OverallDifficulty;
+        public bool HasFileMetadata;
+        public long FileMtimeTicks;
+        public long FileSizeBytes;
+        public double HpDrain;
+        public bool IsOsu;
+        public string MD5Hash = "";
+        public string SourceFolderPath = "";
+        public double PreviewTime;
+        public double AudioLength;
+        public string AudioPath = "";
+        public string BackgroundPath = "";
+    }
+
+    private const string FolderScanCacheFile = "ScanCache.json";
+    private static readonly object FolderScanCacheGate = new();
+    private static Dictionary<string, FolderScanCacheEntry>? _folderScanCache;
+
+    private static readonly JsonSerializerOptions FolderScanJsonOptions = new()
+    {
+        IncludeFields = true,
+        IgnoreReadOnlyProperties = true,
+        WriteIndented = false,
+    };
+
     /// <summary>清掉扫描缓存，下次 Scan() 重新扫盘。导入 / 增删文件夹 / 手动刷新后调用。</summary>
     public static void InvalidateCache()
     {
@@ -49,6 +112,24 @@ public static class ChartLibrary
             _stateVersion++;
             _cache = null;
             _folderCache = new Dictionary<string, List<SongSet>>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>彻底清掉外部文件夹的磁盘扫描缓存（「重新扫描曲库」用）。</summary>
+    public static void ClearFolderScanCache()
+    {
+        lock (FolderScanCacheGate)
+        {
+            _folderScanCache = new Dictionary<string, FolderScanCacheEntry>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = Path.Combine(AppPaths.ChartCachePath, FolderScanCacheFile);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"曲库扫描缓存清理失败：{e.Message}");
+            }
         }
     }
 
@@ -271,6 +352,13 @@ public static class ChartLibrary
         const string cacheKey = "<mapset>";
         if (folderCache.TryGetValue(cacheKey, out var cached)) return cached;
 
+        string signature = FolderSignature(root);
+        if (TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
+        {
+            folderCache[cacheKey] = cachedSongs;
+            return cachedSongs;
+        }
+
         var songs = new List<SongSet>();
         foreach (var folder in Directory.GetDirectories(root))
         {
@@ -288,6 +376,7 @@ public static class ChartLibrary
         }
 
         folderCache[cacheKey] = songs;
+        SaveFolderScanCache(cacheKey, signature, songs);
         return songs;
     }
 
@@ -326,11 +415,198 @@ public static class ChartLibrary
         }
         else if (SongFolders.IsSupported(reg.Type) && Directory.Exists(reg.Path))
         {
+            string signature = FolderSignature(reg.Path);
+            if (TryGetFolderScanCache(cacheKey, signature, out var cachedSongs))
+            {
+                folderCache[cacheKey] = cachedSongs;
+                return cachedSongs;
+            }
+
             ScanExternal(songs, reg.Path, reg.Type, SourceDisplayName(reg), reg.Path);
+            SaveFolderScanCache(cacheKey, signature, songs);
         }
 
         folderCache[cacheKey] = songs;
         return songs;
+    }
+
+    /// <summary>目录内容签名：根目录及一级子目录的修改时间 + 子目录数量。</summary>
+    private static string FolderSignature(string root)
+    {
+        try
+        {
+            var info = new DirectoryInfo(root);
+            if (!info.Exists) return "missing";
+
+            decimal childTicks = 0;
+            int childCount = 0;
+            foreach (var child in info.EnumerateDirectories())
+            {
+                childCount++;
+                childTicks += child.LastWriteTimeUtc.Ticks;
+            }
+
+            // .osu 文件被编辑时目录时间不一定变化，再把谱面文件签名算进去。
+            decimal chartTicks = 0;
+            int chartCount = 0;
+            long chartBytes = 0;
+            foreach (var chartFile in info.EnumerateFiles("*.osu", SearchOption.AllDirectories))
+            {
+                chartCount++;
+                chartTicks += chartFile.LastWriteTimeUtc.Ticks;
+                chartBytes += chartFile.Length;
+            }
+
+            return $"{info.LastWriteTimeUtc.Ticks}:{childCount}:{childTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                 + $":{chartCount}:{chartTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{chartBytes}";
+        }
+        catch
+        {
+            return "error";
+        }
+    }
+
+    /// <summary>尝试读取外部文件夹的磁盘扫描缓存。</summary>
+    private static bool TryGetFolderScanCache(string cacheKey, string signature, out List<SongSet> songs)
+    {
+        songs = new List<SongSet>();
+        lock (FolderScanCacheGate)
+        {
+            var cache = LoadFolderScanCacheLocked();
+            if (!cache.TryGetValue(cacheKey, out var entry)) return false;
+            if (entry.Version != 1) return false;
+            if (!string.Equals(entry.Signature, signature, StringComparison.Ordinal)) return false;
+            songs = entry.Songs.Select(ToSongSet).ToList();
+        }
+
+        // 最近游玩时间可能已更新；缓存只保存扫描元数据，排序用的时间从 LibraryMeta 补最新值。
+        foreach (var song in songs)
+            song.LastPlayedUtc = LibraryMeta.GetLastPlayed(song.FolderPath);
+        return true;
+    }
+
+    /// <summary>写入外部文件夹的磁盘扫描缓存（只缓存成功的扫描结果）。</summary>
+    private static void SaveFolderScanCache(string cacheKey, string signature, List<SongSet> songs)
+    {
+        if (songs.Count == 0) return;
+
+        lock (FolderScanCacheGate)
+        {
+            var cache = LoadFolderScanCacheLocked();
+            cache[cacheKey] = new FolderScanCacheEntry
+            {
+                Version = 1,
+                Signature = signature,
+                Songs = songs.Select(ToCachedSong).ToList(),
+            };
+
+            try
+            {
+                Directory.CreateDirectory(AppPaths.ChartCachePath);
+                File.WriteAllText(Path.Combine(AppPaths.ChartCachePath, FolderScanCacheFile),
+                    JsonSerializer.Serialize(cache, FolderScanJsonOptions));
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"曲库扫描缓存写入失败：{e.Message}");
+            }
+        }
+    }
+
+    private static CachedSong ToCachedSong(SongSet song) => new()
+    {
+        FolderPath = song.FolderPath,
+        FolderName = song.FolderName,
+        Artist = song.Artist,
+        Title = song.Title,
+        DisplayTitleOverride = song.DisplayTitleOverride,
+        DisplayArtistOverride = song.DisplayArtistOverride,
+        BackgroundPath = song.BackgroundPath,
+        Charts = song.Charts.Select(ToCachedChart).ToList(),
+        LastPlayedUtc = song.LastPlayedUtc,
+        AddedUtc = song.AddedUtc,
+        SourceRoot = song.SourceRoot,
+        SourceFolderPath = song.SourceFolderPath,
+    };
+
+    private static CachedChart ToCachedChart(ChartInfo chart) => new()
+    {
+        ChartPath = chart.ChartPath,
+        Artist = chart.Artist,
+        Title = chart.Title,
+        Creator = chart.Creator,
+        Version = chart.Version,
+        KeyCount = chart.KeyCount,
+        OverallDifficulty = chart.OverallDifficulty,
+        HasFileMetadata = chart.HasFileMetadata,
+        FileMtimeTicks = chart.FileMtimeTicks,
+        FileSizeBytes = chart.FileSizeBytes,
+        HpDrain = chart.HpDrain,
+        IsOsu = chart.IsOsu,
+        MD5Hash = chart.MD5Hash,
+        SourceFolderPath = chart.SourceFolderPath,
+        PreviewTime = chart.PreviewTime,
+        AudioLength = chart.AudioLength,
+        AudioPath = chart.AudioPath,
+        BackgroundPath = chart.BackgroundPath,
+    };
+
+    private static SongSet ToSongSet(CachedSong cached) => new()
+    {
+        FolderPath = cached.FolderPath,
+        FolderName = cached.FolderName,
+        Artist = cached.Artist,
+        Title = cached.Title,
+        DisplayTitleOverride = cached.DisplayTitleOverride,
+        DisplayArtistOverride = cached.DisplayArtistOverride,
+        BackgroundPath = cached.BackgroundPath,
+        Charts = cached.Charts.Select(ToChartInfo).ToList(),
+        LastPlayedUtc = cached.LastPlayedUtc,
+        AddedUtc = cached.AddedUtc,
+        SourceRoot = cached.SourceRoot,
+        SourceFolderPath = cached.SourceFolderPath,
+    };
+
+    private static ChartInfo ToChartInfo(CachedChart cached) => new()
+    {
+        ChartPath = cached.ChartPath,
+        Artist = cached.Artist,
+        Title = cached.Title,
+        Creator = cached.Creator,
+        Version = cached.Version,
+        KeyCount = cached.KeyCount,
+        OverallDifficulty = cached.OverallDifficulty,
+        HasFileMetadata = cached.HasFileMetadata,
+        FileMtimeTicks = cached.FileMtimeTicks,
+        FileSizeBytes = cached.FileSizeBytes,
+        HpDrain = cached.HpDrain,
+        IsOsu = cached.IsOsu,
+        MD5Hash = cached.MD5Hash,
+        SourceFolderPath = cached.SourceFolderPath,
+        PreviewTime = cached.PreviewTime,
+        AudioLength = cached.AudioLength,
+        AudioPath = cached.AudioPath,
+        BackgroundPath = cached.BackgroundPath,
+    };
+
+    private static Dictionary<string, FolderScanCacheEntry> LoadFolderScanCacheLocked()
+    {
+        if (_folderScanCache != null) return _folderScanCache;
+        _folderScanCache = new Dictionary<string, FolderScanCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string path = Path.Combine(AppPaths.ChartCachePath, FolderScanCacheFile);
+            if (!File.Exists(path)) return _folderScanCache;
+            var loaded = JsonSerializer.Deserialize<Dictionary<string, FolderScanCacheEntry>>(
+                File.ReadAllText(path), FolderScanJsonOptions);
+            if (loaded != null)
+                _folderScanCache = new Dictionary<string, FolderScanCacheEntry>(loaded, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"曲库扫描缓存读取失败：{e.Message}");
+        }
+        return _folderScanCache;
     }
 
     /// <summary>
