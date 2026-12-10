@@ -161,6 +161,17 @@ public sealed class JudgeSet
         : Windows[WorstIndex];
 
     /// <summary>
+    /// 偏移是否落在完整判定窗口内（以最差档的早/晚边界为准）。
+    /// 用于过滤按键候选：窗口外的按下不应命中、也不应消费音符。
+    /// </summary>
+    public bool InJudgeWindow(double offsetMs)
+    {
+        if (Windows.Count == 0) return false;
+        var worst = Windows[WorstIndex];
+        return offsetMs >= worst.Early && offsetMs <= worst.Late;
+    }
+
+    /// <summary>
     /// 根据时间偏移判定档位：从好到差线性扫描，第一个包含该偏移的档位即结果。
     /// 都用「绝对值」比较，因此正负偏移对称的档位行为一致。
     /// </summary>

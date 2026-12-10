@@ -79,19 +79,27 @@ public sealed class JudgeRange
     /// </summary>
     public int ApplyToOffset(JudgeSet set, double offsetMs, int judge, double windowScale = 1.0)
     {
+        if (set.Windows.Count == 0) return judge;
         int worst = set.WorstIndex;
         double scale = Math.Max(0.01, windowScale);
+        var maxWindow = set.Windows[worst];
+        double maxEarly = maxWindow.Early * scale;
+        double maxLate = maxWindow.Late * scale;
 
+        // 只有落在完整判定窗口内的「按下」才会触发偏早落判。
+        // 窗口外的偏移保持原判定（通常是 Miss），不能被落判抬高。
         if (EarlyEnabled && EarlyCutoffTier < set.Windows.Count && EarlyCutoffTier < set.WorstIndex)
         {
             var w = set.Windows[EarlyCutoffTier];
-            if (offsetMs < w.Early * scale) return EarlyFallbackIndex(worst);
+            if (offsetMs >= maxEarly && offsetMs < w.Early * scale)
+                return EarlyFallbackIndex(worst);
         }
 
         if (LateEnabled && LateCutoffTier < set.Windows.Count && LateCutoffTier < set.WorstIndex)
         {
             var w = set.Windows[LateCutoffTier];
-            if (offsetMs > w.Late * scale) return LateFallbackIndex(worst);
+            if (offsetMs <= maxLate && offsetMs > w.Late * scale)
+                return LateFallbackIndex(worst);
         }
 
         return judge;
@@ -115,9 +123,13 @@ public sealed class JudgeRange
     /// <summary>该偏移是否落在偏早 / 偏晚的截止区域（用于长条事件和提示）。</summary>
     public bool IsForced(JudgeSet set, double offsetMs)
     {
+        if (set.Windows.Count == 0) return false;
+        var maxWindow = set.Windows[set.WorstIndex];
         if (EarlyEnabled && EarlyCutoffTier < set.Windows.Count && EarlyCutoffTier < set.WorstIndex
+            && offsetMs >= maxWindow.Early
             && offsetMs < set.Windows[EarlyCutoffTier].Early) return true;
         if (LateEnabled && LateCutoffTier < set.Windows.Count && LateCutoffTier < set.WorstIndex
+            && offsetMs <= maxWindow.Late
             && offsetMs > set.Windows[LateCutoffTier].Late) return true;
         return false;
     }

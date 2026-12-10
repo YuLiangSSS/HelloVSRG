@@ -2892,7 +2892,8 @@ public sealed partial class PlayScreen : Screen
         {
             if (note.Hit || note.Missed) continue;
             if (note.Data.Column != column) continue;
-            if (Math.Abs(note.Data.Time - pressTime) > ResolveForNote(note.Data.Time).MaxWindow) continue;
+            var noteJudgeSet = ResolveForNote(note.Data.Time);
+            if (!noteJudgeSet.InJudgeWindow(pressTime - note.Data.Time)) continue;
             candidates.Add(note);
         }
 
