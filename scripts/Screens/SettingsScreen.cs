@@ -387,6 +387,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.uiScale"] = new[] { "scale", "ui", "zoom", "缩放", "界面" },
         ["settings.resolution"] = new[] { "resolution", "render", "size", "分辨率", "渲染" },
         ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
+        ["settings.performanceMode"] = new[] { "performance", "priority", "gpu", "stutter", "frame", "性能", "优先", "优先级", "卡顿", "帧", "显卡" },
         ["settings.lowPerformanceMode"] = new[] { "performance", "low performance", "low end", "effects", "slow", "低性能", "低配", "性能", "特效", "卡顿" },
         ["settings.screenTransitions"] = new[] { "transition", "transitions", "screen", "animation", "切换", "转场", "动画" },
         ["settings.screenTransitionStyle"] = new[] { "transition", "style", "fade", "wipe", "scanline", "转场", "样式", "淡入", "扫描线" },
@@ -518,6 +519,16 @@ public sealed partial class SettingsScreen : Screen
         matchNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         matchRow.AddChild(matchNote);
         box.AddChild(matchRow);
+
+        box.AddChild(Ui.Spacer(6));
+        var performanceToggle = new CheckBox
+        {
+            Text = Ui.T("settings.performanceMode"),
+            ButtonPressed = Settings.PerformanceMode,
+        };
+        performanceToggle.Toggled += Settings.SetPerformanceMode;
+        box.AddChild(performanceToggle);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.performanceModeNote"), 13, TextDim, true));
 
         return panel;
     }

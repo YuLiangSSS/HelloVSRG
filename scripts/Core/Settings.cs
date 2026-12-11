@@ -62,6 +62,12 @@ public static class Settings
     /// <summary>关闭非必要的界面动效，减少低配置设备的渲染开销。</summary>
     private static bool _lowPerformanceMode;
 
+    /// <summary>
+    /// 性能优先调度：提高进程/主线程优先级、关闭 Windows 能效节流、
+    /// 提高计时器精度，并让全屏游玩使用独占全屏。
+    /// </summary>
+    private static bool _performanceMode = true;
+
     /// <summary>界面切换时是否播放转场。</summary>
     private static bool _screenTransitionsEnabled = true;
 
@@ -69,12 +75,23 @@ public static class Settings
     private static string _screenTransitionStyle = "fade";
 
     public static bool LowPerformanceMode => _lowPerformanceMode;
+    public static bool PerformanceMode => _performanceMode;
     public static bool ScreenTransitionsEnabled => _screenTransitionsEnabled;
     public static string ScreenTransitionStyle => _screenTransitionStyle;
 
     public static void SetLowPerformanceMode(bool enabled)
     {
         _lowPerformanceMode = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetPerformanceMode(bool enabled)
+    {
+        _performanceMode = enabled;
+        if (enabled) WindowsPerformance.Apply();
+        else WindowsPerformance.Shutdown();
+
         MarkModified();
         Save();
     }
@@ -945,6 +962,7 @@ public static class Settings
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
         _lowPerformanceMode = (bool)config.GetValue(Section, "low_performance_mode", false);
+        _performanceMode = (bool)config.GetValue(Section, "performance_mode", true);
         _screenTransitionsEnabled = (bool)config.GetValue(Section, "screen_transitions_enabled", true);
         string transitionStyle = (string)config.GetValue(Section, "screen_transition_style", "fade");
         _screenTransitionStyle = transitionStyle is "fade" or "wipe" or "scanline" ? transitionStyle : "fade";
@@ -1112,6 +1130,7 @@ public static class Settings
         _language = Loc.ZhCn;
         _scrollMs = 700;
         _lowPerformanceMode = false;
+        _performanceMode = true;
         _screenTransitionsEnabled = true;
         _screenTransitionStyle = "fade";
         _pitchFollowsRate = true;
@@ -1200,6 +1219,7 @@ public static class Settings
         config.SetValue(Section, "language", _language);
         config.SetValue(Section, "scroll_ms", _scrollMs);
         config.SetValue(Section, "low_performance_mode", _lowPerformanceMode);
+        config.SetValue(Section, "performance_mode", _performanceMode);
         config.SetValue(Section, "screen_transitions_enabled", _screenTransitionsEnabled);
         config.SetValue(Section, "screen_transition_style", _screenTransitionStyle);
         config.SetValue(Section, "pitch_follows_rate", _pitchFollowsRate);
@@ -1347,6 +1367,45 @@ public static class Settings
         ApplyDisplay();
         MarkModified();
         Save();
+    }
+
+    /// <summary>本次游玩是否临时切到了独占全屏。</summary>
+    private static bool _playDisplayOverride;
+
+    /// <summary>
+    /// 进入游玩时，在性能模式开启且当前为全屏的情况下切到独占全屏。
+    /// 普通 Fullscreen 在 Windows 上仍是 DWM 合成的无边框窗口，
+    /// 副屏 QQ 动图、浏览器视频之类的内容会和它抢合成队列；独占全屏可绕开这一层。
+    /// </summary>
+    public static void ApplyPlayDisplayMode()
+    {
+        if (!OperatingSystem.IsWindows() || !_performanceMode || !_fullscreen
+            || DisplayServer.GetName() == "headless") return;
+        if (GetMainWindow() == null) return;
+
+        _playDisplayOverride = true;
+        ApplyDisplay();
+
+        var window = GetMainWindow();
+        if (window != null
+            && DisplayServer.WindowGetMode(window.GetWindowId()) != DisplayServer.WindowMode.ExclusiveFullscreen)
+        {
+            // 驱动/窗口管理器拒绝独占全屏时回退到普通全屏，不能把玩家卡在黑屏状态。
+            _playDisplayOverride = false;
+            ApplyDisplay();
+            GD.PushWarning("[Perf] 独占全屏不可用，已回退普通全屏");
+            return;
+        }
+
+        GD.Print("[Perf] Play display mode: ExclusiveFullscreen");
+    }
+
+    /// <summary>离开游玩时恢复到设置页选择的普通全屏/窗口模式。</summary>
+    public static void RestorePlayDisplayMode()
+    {
+        if (!_playDisplayOverride) return;
+        _playDisplayOverride = false;
+        ApplyDisplay();
     }
 
     public static void SetLanguage(string language)
@@ -1586,18 +1645,29 @@ public static class Settings
     }
 
     /// <summary>
-    /// 进入游玩时的临时帧率覆盖：高刷新显示器下把主循环/输入采样频率拉高，
-    /// 减少按键事件被 165Hz 帧边界量化造成的 6ms 级误差。
+    /// 进入游玩时的临时帧率覆盖：高刷新显示器下把主循环/输入采样频率拉到限制值的 2 倍，
+    /// 既减少按键事件被 165Hz 帧边界量化造成的 6ms 级误差，也给 GPU 保留余量。
+    /// 直接跑 1000Hz 会把 GPU 队列塞满，副屏动图一来反而更容易出现帧时间尖刺。
     /// 只在用户选择「限制」且限制值不低于 120 时启用；离开游玩恢复原设置。
     /// </summary>
     private static bool _playFrameOverride;
+
+    private const int PlayFpsMultiplier = 2;
+    private const int MinPlayFps = 240;
+    private const int MaxPlayFps = 480;
+
+    /// <summary>游玩时实际使用的帧率上限，供设置说明/诊断显示。</summary>
+    public static int PlaybackFrameLimit
+        => Math.Clamp(_frameLimit * PlayFpsMultiplier, MinPlayFps, MaxPlayFps);
 
     public static void ApplyPlayFrameRate()
     {
         if (_frameMode != FrameMode.Limited || _frameLimit < 120) return;
         _playFrameOverride = true;
+        int target = PlaybackFrameLimit;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-        Engine.MaxFps = 1000;
+        Engine.MaxFps = target;
+        GD.Print($"[Perf] Play frame cap: {target} FPS (configured {_frameLimit} FPS)");
     }
 
     public static void RestorePlayFrameRate()
@@ -1722,11 +1792,17 @@ public static class Settings
         var window = GetMainWindow();
         if (window == null) return;
 
+        if (!_fullscreen) _playDisplayOverride = false;
+
         if (_fullscreen)
         {
             // 全屏：窗口铺满屏幕，但渲染仍按设定分辨率，画面等比拉伸到全屏。
             // 这是给低配机器留的余地——分辨率调低就是实打实地少渲染像素。
-            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            // 游玩时优先用独占全屏，避免 DWM 把副屏动图合成进同一个呈现队列。
+            var mode = _playDisplayOverride && _performanceMode
+                ? DisplayServer.WindowMode.ExclusiveFullscreen
+                : DisplayServer.WindowMode.Fullscreen;
+            DisplayServer.WindowSetMode(mode, window.GetWindowId());
             ApplyRenderScale(window, _resolution, keepAspect: true);
             return;
         }
@@ -1768,6 +1844,7 @@ public static class Settings
         ApplyDisplay();
         ApplyFrameRate();
         ApplyVolumes();
+        if (_performanceMode) WindowsPerformance.Apply();
     }
 
     private static Window? GetMainWindow()

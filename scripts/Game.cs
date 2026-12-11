@@ -211,6 +211,9 @@ public sealed partial class Game : Control
         // 先停掉常驻音乐播放器，释放 AudioStreamPlayback，避免退出时残留音频对象
         Music?.Stop();
 
+        // 恢复为进程启动前的调度状态，避免把高优先级/1ms 计时器留在别的程序里。
+        WindowsPerformance.Shutdown();
+
         // 退出时兜底存一次设置，避免最后几步改动没落盘
         SongSelectScreen.PersistSessionStateOnExit();
         Settings.FlushOnExit();
@@ -335,12 +338,17 @@ public sealed partial class Game : Control
         // 游玩时把后台难度预计算降速，优先保证判定/渲染
         ChartDifficulty.BackgroundLowPriority = next is PlayScreen;
 
-        // 游玩时临时把主循环拉到 1000Hz，减少输入事件按 165Hz 帧边界量化；
-        // 离开游玩恢复设置页的帧率选项。
+        // 游玩时临时提高采样帧率并切独占全屏，离开游玩恢复设置页的显示/帧率选项。
         if (_current is PlayScreen && next is not PlayScreen)
+        {
             Settings.RestorePlayFrameRate();
+            Settings.RestorePlayDisplayMode();
+        }
         if (next is PlayScreen)
+        {
+            Settings.ApplyPlayDisplayMode();
             Settings.ApplyPlayFrameRate();
+        }
 
         // 音乐与界面切换协调：
         // 全局音乐常驻播放，切任何界面都继续放，不因离开选歌/回主菜单而暂停或重启——
@@ -408,17 +416,13 @@ public sealed partial class Game : Control
         await _transitionOverlay.CoverAsync(style, Settings.LowPerformanceMode);
         if (!IsInsideTree()) return;
 
-        // 遮罩盖满后隐藏应用内容，接着让透明窗口露出桌面。
+        // 遮罩盖满后隐藏应用内容，再淡出到主题背景色后退出。
+        // 不再开启 per-pixel transparency：透明交换链会强制 Windows 走 DWM 合成，
+        // 在副屏有动图/视频时正是帧时间尖刺的重要来源。
         if (_current != null) _current.Visible = false;
         if (_notifications != null) _notifications.Visible = false;
         if (_volumeOverlay != null) _volumeOverlay.Visible = false;
         if (_helpOverlay != null) _helpOverlay.Visible = false;
-
-        ProjectSettings.SetSetting("display/window/per_pixel_transparency/allowed", true);
-        RenderingServer.SetDefaultClearColor(new Color(0, 0, 0, 0));
-        GetViewport().TransparentBg = true;
-        GetWindow().Transparent = true;
-        DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Transparent, true, GetWindow().GetWindowId());
 
         await _transitionOverlay.RevealAsync(style, Settings.LowPerformanceMode);
         if (IsInsideTree()) GetTree().Quit();
@@ -765,6 +769,10 @@ public sealed partial class Game : Control
             if (KeyBindings.Matches(key, BindAction.ToggleFullscreen))
             {
                 Settings.SetFullscreen(!Settings.Fullscreen);
+
+                // 游玩中按 F11 重新进全屏时，继续保持独占全屏这条低干扰呈现路径。
+                if (_current is PlayScreen && Settings.Fullscreen)
+                    Settings.ApplyPlayDisplayMode();
 
                 // 设置页开着的话刷新一下控件状态（保留原来的返回目标）
                 if (_current is SettingsScreen settings) ShowSettings(settings.OnBack);
