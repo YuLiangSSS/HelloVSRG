@@ -372,11 +372,28 @@ public sealed class NtoMAnotherMod : ModDef
         var checkColumn = new List<ChartNote>();
         bool isFirst = true;
 
+        // 每个新增的非空列尽量来自不同的原列；1K 这类 fromKeys 很小的谱面
+        // 没有足够的唯一原列可分配，剩余列改为复用原列，避免 num 永远减不到 0。
+        var copyCandidates = new List<int>(fromKeys);
+        for (int i = 0; i < fromKeys; i++) copyCandidates.Add(i);
+
         int num = toKeys - fromKeys - blankNum;
         while (num > 0)
         {
-            int copy = rng.Next(fromKeys);
-            if (!copyColumn.Contains((copy, false))) { copyColumn.Add((copy, false)); num--; }
+            int copy;
+            if (copyCandidates.Count > 0)
+            {
+                int pick = rng.Next(copyCandidates.Count);
+                copy = copyCandidates[pick];
+                copyCandidates.RemoveAt(pick);
+            }
+            else
+            {
+                copy = rng.Next(fromKeys);
+            }
+
+            copyColumn.Add((copy, false));
+            num--;
         }
         num = blankNum;
         while (num > 0) { copyColumn.Add((-1, true)); num--; }
