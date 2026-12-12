@@ -35,14 +35,32 @@ public sealed partial class PlayScreen : Screen
     private double _scrollMs = 700;
 
     /// <summary>
+    /// 当前音频/谱面实际播放速率（Rate 叠加 Mod 的额外音频倍率）。
+    /// 判定时钟、音频 seek 与视觉滚动都以它为准。
+    /// </summary>
+    private double AudioPlaybackRate
+        => Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(), GameMods.MinRate, GameMods.MaxRate);
+
+    /// <summary>
     /// 绘制用的谱面滚动时长：Rate 越高，谱面时间相对实时时间跑得越快，
     /// 所以按 Rate 放大谱面时间，保证不同速率下音符落下的真实时长都等于 <see cref="_scrollMs"/>。
     /// </summary>
-    private double EffectiveScrollMs
-        => _scrollMs * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+    private double EffectiveScrollMs => _scrollMs * AudioPlaybackRate;
 
     /// <summary>当前生效的音频偏移（全局 + 谱面）。</summary>
     private double _offsetMs;
+
+    /// <summary>
+    /// 把「实时时间」换算成当前速率下的谱面时间偏移。
+    ///
+    /// 输出延迟、用户校准偏移、变调补偿延迟都发生在真实时间里：
+    /// 1x 时 100ms 延迟对应 100ms 谱面时间；2x 时 100ms 实时只对应 200ms 谱面时间。
+    /// 若这里不乘播放速率，倍速下判定时钟会比实际听到的声音超前，表现就是音符偏晚。
+    /// </summary>
+    private double AudioClockOffsetMs
+        => (AudioServer.GetOutputLatency() * 1000.0
+            + AudioBuses.MusicPitchShiftLatencyMs
+            + _offsetMs) * AudioPlaybackRate;
 
     /// <summary>谱面的滚动速度时间轴（SV）。无 SV 时是平直时间轴。</summary>
     private SvTimeline _svTimeline = SvTimeline.Flat;
@@ -1041,9 +1059,7 @@ public sealed partial class PlayScreen : Screen
             _audio.Stream = stream;
             // 速率 mod：默认音高与速度一起变（和 osu 的 DT/HT 一致）；
             // 关闭「变速变调」时用总线 PitchShift 反向补偿，保持原音高。
-            double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
-                GameMods.MinRate, GameMods.MaxRate);
-            ApplyAudioPitch(audioRate);
+            ApplyAudioPitch(AudioPlaybackRate);
         }
 
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
@@ -1432,9 +1448,7 @@ public sealed partial class PlayScreen : Screen
         _mods.Rate = Math.Clamp(rate, GameMods.MinRate, GameMods.MaxRate);
         if (_audio.Stream != null)
         {
-            double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
-                GameMods.MinRate, GameMods.MaxRate);
-            ApplyAudioPitch(audioRate);
+            ApplyAudioPitch(AudioPlaybackRate);
         }
         _toast?.Show($"{Ui.T("replay.speed")}  {_mods.Rate:0.##}x");
     }
@@ -1603,7 +1617,7 @@ public sealed partial class PlayScreen : Screen
         if (_audio.Stream != null)
         {
             float sec = (float)Math.Max(0,
-                (targetMs + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
+                (targetMs + AudioClockOffsetMs) / 1000.0);
             double cur = _audio.GetPlaybackPosition();
             if (Math.Abs(cur - sec) > 0.05)
             {
@@ -1652,7 +1666,7 @@ public sealed partial class PlayScreen : Screen
         if (_audio.Stream != null)
         {
             float sec = (float)Math.Max(0,
-                (targetMs + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
+                (targetMs + AudioClockOffsetMs) / 1000.0);
             if (Math.Abs(_audio.GetPlaybackPosition() - sec) > 0.05)
             {
                 _audio.Seek(sec);
@@ -1713,7 +1727,7 @@ public sealed partial class PlayScreen : Screen
             if (!_seekDragging)
             {
                 // 速率 mod 下回放时间也按 rate 推进
-                _autoplay.Advance(delta * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate));
+                _autoplay.Advance(delta * AudioPlaybackRate);
                 _songTime = _autoplay.Time;
                 UpdateStutter();
                 SyncAudioToAutoplay();
@@ -1838,9 +1852,7 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>音频播放位置为 0 时对应的歌曲时间（毫秒）。</summary>
     private double AudioStartSongTime()
-        => _audio.Stream != null
-            ? -(AudioServer.GetOutputLatency() * 1000.0 + _offsetMs)
-            : 0.0;
+        => _audio.Stream != null ? -AudioClockOffsetMs : 0.0;
 
     private void UpdateTime(double delta)
     {
@@ -1884,16 +1896,16 @@ public sealed partial class PlayScreen : Screen
         }
         if (_audio.Stream != null && _audio.Playing)
         {
-            // 减去输出延迟，让判定对齐「听到的声音」而不是混音器进度
-            double latency = AudioServer.GetOutputLatency() * 1000.0;
-            // 再叠加音频偏移：正偏移时音符整体延后，等价于把「歌曲时间」往回拨。
-            double raw = _audio.GetPlaybackPosition() * 1000.0 - latency - _offsetMs;
+            // 减去输出延迟/变调补偿/用户偏移，让判定对齐「听到的声音」而不是混音器进度。
+            // AudioClockOffsetMs 已经把实时延迟按播放速率换算成谱面时间。
+            double raw = _audio.GetPlaybackPosition() * 1000.0 - AudioClockOffsetMs;
 
             _songTime = SmoothAudioTime(raw, delta);
         }
         else
         {
-            _songTime += delta * 1000.0;
+            // 无音频/音频暂停时仍按游戏速率推进谱面时间。
+            _songTime += delta * 1000.0 * AudioPlaybackRate;
             _audioClockValid = false;
         }
 
@@ -1913,8 +1925,7 @@ public sealed partial class PlayScreen : Screen
         if (now <= _songTimeStampUsec) return _songTime;
 
         double elapsed = Math.Min(0.05, (now - _songTimeStampUsec) / 1_000_000.0);
-        double rate = Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
-        return _songTime + elapsed * 1000.0 * rate;
+        return _songTime + elapsed * 1000.0 * AudioPlaybackRate;
     }
 
     /// <summary>回放模式：音频随回放时间播放（简单跟帧，回放不需要判定级同步）。</summary>
@@ -1924,7 +1935,7 @@ public sealed partial class PlayScreen : Screen
 
         // 与真实游玩共用同一套时间换算：音频位置 = 歌曲时间 + 输出延迟 + 偏移。
         double targetSec = Math.Max(0, (_autoplay!.Time
-            + AudioServer.GetOutputLatency() * 1000.0 + _offsetMs) / 1000.0);
+            + AudioClockOffsetMs) / 1000.0);
         // 音频落后或超前超过 0.15s 就 seek，否则微调播放速度即可忽略
         double current = _audio.GetPlaybackPosition();
         if (Math.Abs(current - targetSec) > 0.15)
@@ -2013,7 +2024,7 @@ public sealed partial class PlayScreen : Screen
 
         // 时间轴自身匀速推进（这是画面的主要驱动，保证逐帧均匀）。
         // 速率 mod 下音频时间比真实时间快，这里按 rate 换算，避免持续追赶。
-        double advance = frameMs * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+        double advance = frameMs * AudioPlaybackRate;
 
         // 与音频位置的偏差：正值表示画面落后了，需要多推进一点追上
         double error = raw - (_smoothSongTime + advance);
@@ -2031,7 +2042,7 @@ public sealed partial class PlayScreen : Screen
         double correction = error * Math.Min(1.0, CorrectionRate * delta);
 
         // 再限制单帧总量，避免视觉上突然加速
-        double maxStep = frameMs * MaxRate * Math.Clamp(_mods.Rate, GameMods.MinRate, GameMods.MaxRate);
+        double maxStep = frameMs * MaxRate * AudioPlaybackRate;
         double step = advance + correction;
         if (step > maxStep) step = maxStep;
         if (step < 0) step = 0;
@@ -4347,8 +4358,7 @@ public sealed partial class PlayScreen : Screen
     {
         if (_audio.Stream == null) return;
 
-        double latency = AudioServer.GetOutputLatency() * 1000.0;
-        float sec = (float)((targetMs + latency + _offsetMs) / 1000.0);
+        float sec = (float)((targetMs + AudioClockOffsetMs) / 1000.0);
         sec = Mathf.Max(0, sec);
         _audio.Seek(sec);
         if (forcePlay && !_audio.Playing) _audio.Play();
@@ -4522,8 +4532,7 @@ public sealed partial class PlayScreen : Screen
         var song = FindSongForContinuation();
         if (song == null) return;
 
-        double audioRate = Math.Clamp(_mods.Rate * _mods.AudioRateMultiplier(),
-            GameMods.MinRate, GameMods.MaxRate);
+        double audioRate = AudioPlaybackRate;
 
         // 先停掉游玩音频，再由常驻播放器从同一位置接管，避免两路声音短暂重叠。
         _audio.Stop();

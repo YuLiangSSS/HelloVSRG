@@ -25,6 +25,27 @@ public static class AudioBuses
     /// <summary>Music 总线的变调补偿效果（关闭「变速变调」时使用）。</summary>
     private static AudioEffectPitchShift? _musicPitchEffect;
     private static int _musicPitchEffectIndex = -1;
+    private static bool _musicPitchEffectActive;
+
+    // 变调补偿的 FFT 尺寸/过采样。FFT 越小延迟越低；512 + 4x 仍有可接受的音质，
+    // 估算延迟 = fft * (1 - 1 / oversampling) / mixRate，PlayScreen 会据此修正判定时钟。
+    private const int PitchShiftFftSize = 512;
+    private const int PitchShiftOversampling = 4;
+
+    /// <summary>
+    /// 当前 Music 总线变调补偿引入的延迟（毫秒）。效果旁路时为 0。
+    /// 这是实时时间，换算到谱面时间时还要乘播放速率。
+    /// </summary>
+    public static double MusicPitchShiftLatencyMs
+    {
+        get
+        {
+            if (!_musicPitchEffectActive) return 0.0;
+            float mixRate = AudioServer.GetMixRate();
+            if (mixRate <= 0f) return 0.0;
+            return PitchShiftFftSize * (1.0 - 1.0 / PitchShiftOversampling) * 1000.0 / mixRate;
+        }
+    }
 
     /// <summary>各总线由设置决定的基准音量（0~1）。</summary>
     private static readonly Dictionary<string, float> BaseVolumes = new(StringComparer.Ordinal);
@@ -62,13 +83,18 @@ public static class AudioBuses
 
         if (_musicPitchEffect == null)
         {
-            _musicPitchEffect = new AudioEffectPitchShift();
+            _musicPitchEffect = new AudioEffectPitchShift
+            {
+                FftSize = AudioEffectPitchShift.FftSizeEnum.Size512,
+                Oversampling = PitchShiftOversampling,
+            };
             AudioServer.AddBusEffect(bus, _musicPitchEffect);
             _musicPitchEffectIndex = AudioServer.GetBusEffectCount(bus) - 1;
         }
 
         bool active = Mathf.Abs(pitchScale - 1f) > 0.0001f;
         _musicPitchEffect.PitchScale = Mathf.Clamp(pitchScale, 0.1f, 4f);
+        _musicPitchEffectActive = active;
         if (_musicPitchEffectIndex >= 0)
             AudioServer.SetBusEffectEnabled(bus, _musicPitchEffectIndex, active);
     }
