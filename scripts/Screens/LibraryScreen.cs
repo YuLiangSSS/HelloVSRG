@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 using HelloVSRG.Core;
@@ -33,6 +34,20 @@ public sealed partial class LibraryScreen : Screen
     private List<string> _pendingRealms = new();
 
     private VBoxContainer _folderRows = null!;
+
+    // 谱面清洁 / 隐藏管理
+    private Window? _cleanupWindow;
+    private VBoxContainer? _cleanupCandidateRows;
+    private VBoxContainer? _cleanupHiddenRows;
+    private Label? _cleanupStatus;
+    private Label? _cleanupHiddenStatus;
+    private Button? _cleanupScanButton;
+    private Button? _cleanupHideAllButton;
+    private List<ChartCleanupCandidate> _cleanupCandidates = new();
+    private List<SongSet> _cleanupSongs = new();
+    private int _cleanupGeneration;
+    private bool _cleanupBusy;
+
     private readonly List<string> _lines = new();
     private bool _busy;
     private bool _rescanBusy;
@@ -58,6 +73,7 @@ public sealed partial class LibraryScreen : Screen
             out var actions, "HELLOVSRG / LIBRARY", 30);
         column.AddChild(header);
 
+        actions.AddChild(Ui.MakeGhostButton(Ui.T("library.cleanup"), OpenCleanupWindow, Ui.Fs(12)));
         actions.AddChild(Ui.MakeGhostButton(Ui.T("common.openFolder"), OpenDataFolder, Ui.Fs(12)));
         actions.AddChild(Ui.MakeGhostButton(Ui.T("library.rescan"), OnRescanPressed, Ui.Fs(12)));
 
@@ -224,7 +240,7 @@ public sealed partial class LibraryScreen : Screen
 
         try
         {
-            songs ??= await ChartLibrary.ScanAsync();
+            songs ??= LibraryVisibility.FilterForSelection(await SongLibraryCache.GetAsync());
             int skinCount = (await SkinLibrary.ScanAsync()).Count;
             if (!IsInstanceValid(this) || request != _overviewVersion) return;
 
@@ -324,6 +340,258 @@ public sealed partial class LibraryScreen : Screen
     {
         AppPaths.EnsureDataDirectories();
         OS.ShellShowInFileManager(AppPaths.DataRoot);
+    }
+
+    // ---------- 谱面清洁 / 隐藏管理 ----------
+
+    private void OpenCleanupWindow()
+    {
+        _cleanupWindow ??= BuildCleanupWindow();
+        if (_cleanupWindow.GetParent() == null) AddChild(_cleanupWindow);
+        _cleanupWindow.PopupCentered(new Vector2I(980, 720));
+        _ = RefreshCleanupAsync();
+    }
+
+    private Window BuildCleanupWindow()
+    {
+        var window = new Window
+        {
+            Title = Ui.T("library.cleanup"),
+            Size = new Vector2I(980, 720),
+            MinSize = new Vector2I(760, 520),
+            Exclusive = true,
+            Transient = true,
+            Theme = Theme,
+        };
+        window.CloseRequested += window.Hide;
+
+        var margin = new MarginContainer();
+        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        margin.AddThemeConstantOverride("margin_left", 18);
+        margin.AddThemeConstantOverride("margin_right", 18);
+        margin.AddThemeConstantOverride("margin_top", 14);
+        margin.AddThemeConstantOverride("margin_bottom", 14);
+        window.AddChild(margin);
+
+        var root = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", Ui.Px(7));
+        margin.AddChild(root);
+
+        root.AddChild(Ui.MakeDisplayLabel(Ui.T("library.cleanupTitle"), Ui.Fs(24), Colors.White));
+        var desc = Ui.MakeLabel(Ui.T("library.cleanupDesc"), Ui.Fs(13), TextDim, true);
+        desc.CustomMinimumSize = new Vector2(0, Ui.Px(46));
+        root.AddChild(desc);
+
+        var actionRow = new HBoxContainer();
+        actionRow.AddThemeConstantOverride("separation", Ui.Px(8));
+        root.AddChild(actionRow);
+
+        _cleanupScanButton = Ui.MakeGhostButton(Ui.T("library.cleanupScan"), () => _ = RefreshCleanupAsync(), Ui.Fs(12));
+        _cleanupScanButton.CustomMinimumSize = new Vector2(150, 36);
+        actionRow.AddChild(_cleanupScanButton);
+
+        _cleanupHideAllButton = Ui.MakeGhostButton(Ui.T("library.cleanupHideAll"), HideAllCleanupCandidates, Ui.Fs(12));
+        _cleanupHideAllButton.CustomMinimumSize = new Vector2(150, 36);
+        _cleanupHideAllButton.Disabled = true;
+        actionRow.AddChild(_cleanupHideAllButton);
+
+        _cleanupStatus = Ui.MakeMonoLabel("", Ui.Fs(10), TextDim);
+        _cleanupStatus.VerticalAlignment = VerticalAlignment.Center;
+        actionRow.AddChild(_cleanupStatus);
+
+        root.AddChild(Ui.MakeDivider());
+        root.AddChild(Ui.MakeSectionTitle(Ui.T("library.cleanupCandidates"), 15));
+
+        var candidateScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0, 260),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        root.AddChild(candidateScroll);
+
+        _cleanupCandidateRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _cleanupCandidateRows.AddThemeConstantOverride("separation", Ui.Px(2));
+        candidateScroll.AddChild(_cleanupCandidateRows);
+
+        root.AddChild(Ui.MakeDivider());
+        var hiddenHead = new HBoxContainer();
+        hiddenHead.AddThemeConstantOverride("separation", Ui.Px(8));
+        hiddenHead.AddChild(Ui.MakeSectionTitle(Ui.T("library.cleanupHidden"), 15));
+        hiddenHead.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        root.AddChild(hiddenHead);
+
+        _cleanupHiddenStatus = Ui.MakeMonoLabel("", Ui.Fs(10), TextDim);
+        root.AddChild(_cleanupHiddenStatus);
+
+        var hiddenScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0, 150),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        root.AddChild(hiddenScroll);
+
+        _cleanupHiddenRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _cleanupHiddenRows.AddThemeConstantOverride("separation", Ui.Px(2));
+        hiddenScroll.AddChild(_cleanupHiddenRows);
+
+        RebuildCleanupLists();
+        return window;
+    }
+
+    private async Task RefreshCleanupAsync()
+    {
+        if (_cleanupBusy) return;
+        _cleanupBusy = true;
+        int generation = ++_cleanupGeneration;
+        if (_cleanupStatus != null) _cleanupStatus.Text = Ui.T("library.cleanupScanning");
+        if (_cleanupScanButton != null) _cleanupScanButton.Disabled = true;
+
+        try
+        {
+            LibraryVisibility.Load();
+            var songs = await SongLibraryCache.GetAsync();
+            var candidates = await Task.Run(() => ChartCleanup.FindCandidates(songs));
+            if (!IsInstanceValid(this) || generation != _cleanupGeneration) return;
+
+            _cleanupSongs = songs;
+            _cleanupCandidates = candidates;
+            RebuildCleanupLists();
+        }
+        catch (Exception e)
+        {
+            if (IsInstanceValid(this) && generation == _cleanupGeneration)
+            {
+                if (_cleanupStatus != null) _cleanupStatus.Text = Ui.T("library.cleanupFailed");
+                GD.PushWarning($"谱面清洁扫描失败：{e.Message}");
+            }
+        }
+        finally
+        {
+            if (IsInstanceValid(this) && generation == _cleanupGeneration)
+            {
+                _cleanupBusy = false;
+                if (_cleanupScanButton != null) _cleanupScanButton.Disabled = false;
+            }
+        }
+    }
+
+    private void RebuildCleanupLists()
+    {
+        if (_cleanupCandidateRows == null || _cleanupHiddenRows == null) return;
+
+        ClearChildren(_cleanupCandidateRows);
+        ClearChildren(_cleanupHiddenRows);
+
+        const int maxDisplayedCandidates = 200;
+        if (_cleanupStatus != null)
+        {
+            _cleanupStatus.Text = _cleanupCandidates.Count == 0
+                ? Ui.T("library.cleanupNone")
+                : _cleanupCandidates.Count > maxDisplayedCandidates
+                    ? Ui.T("library.cleanupFoundLimited", _cleanupCandidates.Count, maxDisplayedCandidates)
+                    : Ui.T("library.cleanupFound", _cleanupCandidates.Count);
+        }
+
+        if (_cleanupHideAllButton != null)
+            _cleanupHideAllButton.Disabled = _cleanupCandidates.Count == 0;
+
+        foreach (var candidate in _cleanupCandidates.Take(maxDisplayedCandidates))
+            _cleanupCandidateRows.AddChild(BuildCleanupCandidateRow(candidate));
+
+        int hiddenSongs = LibraryVisibility.HiddenSongCount;
+        int hiddenCharts = LibraryVisibility.HiddenChartCount;
+        if (_cleanupHiddenStatus != null)
+            _cleanupHiddenStatus.Text = Ui.T("library.cleanupHiddenCount", hiddenSongs, hiddenCharts);
+
+        var songsByFolder = new Dictionary<string, SongSet>(StringComparer.OrdinalIgnoreCase);
+        var chartsByPath = new Dictionary<string, (SongSet Song, ChartInfo Chart)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var song in _cleanupSongs)
+        {
+            songsByFolder[song.FolderPath] = song;
+            foreach (var chart in song.Charts)
+                chartsByPath[chart.ChartPath] = (song, chart);
+        }
+
+        foreach (string folder in LibraryVisibility.HiddenSongPaths())
+        {
+            songsByFolder.TryGetValue(folder, out var song);
+            string label = song?.DisplayName ?? folder;
+            _cleanupHiddenRows.AddChild(BuildHiddenRow(label, Ui.T("library.cleanupUnhideSong"), () =>
+            {
+                LibraryVisibility.UnhideSong(folder);
+                RebuildCleanupLists();
+            }));
+        }
+
+        foreach (string path in LibraryVisibility.HiddenChartPaths())
+        {
+            chartsByPath.TryGetValue(path, out var pair);
+            string label = pair.Chart != null
+                ? $"{pair.Song.DisplayName}  ·  {pair.Chart.DiffTag}"
+                : path;
+            _cleanupHiddenRows.AddChild(BuildHiddenRow(label, Ui.T("library.cleanupUnhideChart"), () =>
+            {
+                LibraryVisibility.UnhideChart(path);
+                RebuildCleanupLists();
+            }));
+        }
+    }
+
+    private Control BuildCleanupCandidateRow(ChartCleanupCandidate candidate)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+
+        var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        text.AddThemeConstantOverride("separation", 0);
+        text.AddChild(Ui.MakeLabel($"{candidate.Song.DisplayName}  ·  {candidate.Chart.DiffTag}", 13, Ui.Text));
+        text.AddChild(Ui.MakeMonoLabel(candidate.Reason, Ui.Fs(10), TextDim));
+        row.AddChild(text);
+
+        var hide = Ui.MakeGhostButton(Ui.T("library.cleanupHideOne"), () => HideCleanupCandidate(candidate), Ui.Fs(11));
+        hide.CustomMinimumSize = new Vector2(70, 30);
+        row.AddChild(hide);
+        return row;
+    }
+
+    private Control BuildHiddenRow(string label, string buttonText, Action action)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 34) };
+        row.AddThemeConstantOverride("separation", Ui.Px(8));
+        var text = Ui.MakeLabel(label, 12, TextDim);
+        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        row.AddChild(text);
+        var button = Ui.MakeGhostButton(buttonText, action, Ui.Fs(10));
+        button.CustomMinimumSize = new Vector2(70, 28);
+        row.AddChild(button);
+        return row;
+    }
+
+    private void HideCleanupCandidate(ChartCleanupCandidate candidate)
+    {
+        if (!LibraryVisibility.HideChart(candidate.Chart)) return;
+        _cleanupCandidates.Remove(candidate);
+        RebuildCleanupLists();
+    }
+
+    private void HideAllCleanupCandidates()
+    {
+        int count = LibraryVisibility.HideCharts(_cleanupCandidates.Select(c => c.Chart));
+        _cleanupCandidates.Clear();
+        RebuildCleanupLists();
+        if (count > 0) Game.Instance?.Notify(Ui.T("library.cleanupDone", count), "success", 2.5);
+    }
+
+    private static void ClearChildren(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            node.RemoveChild(child);
+            child.QueueFree();
+        }
     }
 
     private async void OnRescanPressed()

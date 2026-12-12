@@ -184,7 +184,9 @@ public sealed partial class Game : Control
 
         // 直接用预热好的快照；不在这里重新 Scan，否则大曲库会卡主线程。
         var snapshot = SongLibraryCache.TryGetSnapshot();
-        var library = snapshot != null ? new List<SongSet>(snapshot) : new List<SongSet>();
+        var library = snapshot != null
+            ? LibraryVisibility.FilterForSelection(snapshot)
+            : new List<SongSet>();
         Music.SetLibrary(library);
 
         if (Settings.PlayOnLaunch == Settings.PlayOnLaunchMode.Random)

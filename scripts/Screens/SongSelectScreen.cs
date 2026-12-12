@@ -122,10 +122,6 @@ public sealed partial class SongSelectScreen : Screen
     private int _songLevelCacheDataRevision = -1;
     private int _songLevelCacheLibraryVersion = -1;
 
-    /// <summary>当前谱面的 BPM 分析缓存（切换难度时按路径重建，避免拖动速率时反复解析谱面）。</summary>
-    private string _bpmCachePath = "";
-    private ChartBpmInfo? _bpmCache;
-
     // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
     private TransportButton _ppPlay = null!;
     private CheckBox _listenToggle = null!;
@@ -187,6 +183,32 @@ public sealed partial class SongSelectScreen : Screen
     // 选中歌曲/难度后，耗时统计与概览延后一帧刷新，保证列表先响应切歌
     private SongSet? _detailsPendingSong;
     private string _detailsPendingChartPath = "";
+    private int _detailsRequestVersion;
+    private bool _detailsRefreshQueued;
+
+    /// <summary>谱面详情的只读计算结果：全部在后台线程算完，再回主线程建控件。</summary>
+    private sealed class ChartDetailsData
+    {
+        public int NoteCount;
+        public int LongNoteCount;
+        public bool HasSv;
+        public int SvCount;
+        public double Rate = 1.0;
+        public double Od;
+        public double Hp;
+        public bool IsOsu;
+        public ChartBpmInfo Bpm = new();
+        public double[] Kps = Array.Empty<double>();
+        public double KpsLength;
+        public int[] Rice = Array.Empty<int>();
+        public int[] Noodle = Array.Empty<int>();
+        public int VizKeys;
+        public ChartSkillset.Result? Skills;
+        public bool ShowBars;
+        public bool ShowKps;
+        public bool ShowRadar;
+        public bool ShowDan;
+    }
 
     /// <summary>练习设置对话框（懒创建）。</summary>
     private ConfirmationDialog? _practiceDialog;
@@ -215,9 +237,11 @@ public sealed partial class SongSelectScreen : Screen
     private SongSet? _contextSong;
     private ChartInfo? _contextChart;
 
-    /// <summary>右键菜单项 id：1 = 删除歌曲，2 = 删除谱面（左侧谱面子菜单里的项 id = song.Charts 的下标）。</summary>
+    /// <summary>右键菜单项 id：1 = 删除歌曲，2 = 删除谱面，3 = 隐藏歌曲，4 = 隐藏谱面。</summary>
     private const int SongMenuDeleteSong = 1;
     private const int SongMenuDeleteChart = 2;
+    private const int SongMenuHideSong = 3;
+    private const int SongMenuHideChart = 4;
 
     // ---------- 右侧「历史成绩」滑出抽屉 ----------
     private Control? _historyRoot;
@@ -495,7 +519,7 @@ public sealed partial class SongSelectScreen : Screen
             if (!IsInstanceValid(this)) return;
 
             _songs.Clear();
-            _songs.AddRange(songs);
+            _songs.AddRange(LibraryVisibility.FilterForSelection(songs));
             _lazerVersionSeen = LazerLibrary.Version;
 
             _loadingLabel.Visible = false;
@@ -1144,8 +1168,8 @@ public sealed partial class SongSelectScreen : Screen
         RefreshBestScore();
         // 最佳成绩按速率区分：切换速率后难度列表里的成绩后缀也要跟着刷新。
         RefreshChartListScores();
-        // BPM 和难度列表里的时长都按当前速率实时预览。
-        RefreshChartStats();
+        // BPM 和难度列表里的时长都按当前速率实时预览；统计与概览放到后台计算。
+        QueueChartDetailsRefresh();
         _starDirty = true;
         _starDebounceTimer = 0.15;
     }
@@ -1926,12 +1950,16 @@ public sealed partial class SongSelectScreen : Screen
         _contextSong = song;
         menu.Clear();
 
+        // 隐藏不触碰磁盘，因此 lazer 虚拟歌也可以直接隐藏。
+        menu.AddItem(Ui.T("songmenu.hideSong"), SongMenuHideSong);
+
         // 只做零 I/O 的虚拟路径判断；真正的磁盘可删除性由后台 DeleteSongAsync 再校验一次。
         if (song.FolderPath.Contains("::", StringComparison.Ordinal))
         {
             // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
+            menu.AddSeparator();
             menu.AddItem(Ui.T("songmenu.lazerHint"));
-            menu.SetItemDisabled(0, true);
+            menu.SetItemDisabled(menu.ItemCount - 1, true);
             return;
         }
 
@@ -1947,8 +1975,9 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongMenuPressed(long id)
     {
-        if (id == SongMenuDeleteSong && _contextSong != null)
-            ConfirmDeleteSong(_contextSong);
+        if (_contextSong == null) return;
+        if (id == SongMenuDeleteSong) ConfirmDeleteSong(_contextSong);
+        else if (id == SongMenuHideSong) HideSongFromSelection(_contextSong);
     }
 
     private void OnChartMenuPressed(long id)
@@ -1991,12 +2020,16 @@ public sealed partial class SongSelectScreen : Screen
         _contextChart = chart;
         menu.Clear();
 
+        // 隐藏不触碰磁盘，因此 lazer 虚拟歌也可以直接隐藏。
+        menu.AddItem(Ui.T("songmenu.hideChart"), SongMenuHideChart);
+
         // 只做零 I/O 的虚拟路径判断；真正的磁盘可删除性由后台删除流程再校验一次。
         if (song.FolderPath.Contains("::", StringComparison.Ordinal))
         {
             // lazer 虚拟歌的文件在 lazer 的 files 哈希库里，游戏侧删文件会弄坏它的数据库
+            menu.AddSeparator();
             menu.AddItem(Ui.T("songmenu.lazerHint"));
-            menu.SetItemDisabled(0, true);
+            menu.SetItemDisabled(menu.ItemCount - 1, true);
             return;
         }
 
@@ -2013,6 +2046,26 @@ public sealed partial class SongSelectScreen : Screen
 
         if (id == SongMenuDeleteChart) ConfirmDeleteChart(song, chart);
         else if (id == SongMenuDeleteSong) ConfirmDeleteSong(song);
+        else if (id == SongMenuHideChart) HideChartFromSelection(song, chart);
+    }
+
+    private void HideSongFromSelection(SongSet song)
+    {
+        if (!LibraryVisibility.HideSong(song)) return;
+        Game.Instance?.Notify(Ui.T("songmenu.hiddenSong", song.DisplayName), "success", 2.5);
+        _cachedView = null;
+        if (_song == song) _song = null;
+        LoadLibraryAsync();
+    }
+
+    private void HideChartFromSelection(SongSet song, ChartInfo chart)
+    {
+        if (!LibraryVisibility.HideChart(chart)) return;
+        Game.Instance?.Notify(Ui.T("songmenu.hiddenChart", chart.DiffTag), "success", 2.5);
+        _cachedView = null;
+        if (_song != null && string.Equals(_song.FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase))
+            _song = null;
+        LoadLibraryAsync();
     }
 
     private void ConfirmDeleteSong(SongSet song)
@@ -2083,6 +2136,7 @@ public sealed partial class SongSelectScreen : Screen
 
         ScoreStore.RemoveCharts(song.Charts.Select(c => c.ChartPath));
         Collections.ForgetCharts(song.Charts.Select(c => c.ChartPath));
+        LibraryVisibility.UnhideSongAndCharts(song);
         SongLibraryCache.RemoveSong(song);
 
         if (!IsInstanceValid(this)) return;
@@ -2108,6 +2162,7 @@ public sealed partial class SongSelectScreen : Screen
 
         ScoreStore.RemoveCharts(new[] { chart.ChartPath });
         Collections.ForgetCharts(new[] { chart.ChartPath });
+        LibraryVisibility.UnhideChart(chart.ChartPath);
         if (!IsInstanceValid(this)) return;
 
         Game.Instance?.Notify(Ui.T("songmenu.chartDeleted", chart.DiffTag), "success", 2.5);
@@ -2664,7 +2719,7 @@ public sealed partial class SongSelectScreen : Screen
         int starDataRevision = includeStarDataRevision && UsesDifficultyDataForView
             ? ChartDifficulty.DataRevision
             : 0;
-        return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{(int)Settings.SongSelectDifficultyMetric}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}";
+        return $"{_query.Trim()}|{_keyFilter}|{_starMinimum:0.0}|{_starMaximum:0.0}|{(int)Settings.SongSelectDifficultyMetric}|{starDataRevision}|{(int)_sort}|{(int)_group}|{_favoritesOnly}|{_collectionMode}|{collectionStamp}|hidden:{LibraryVisibility.Version}";
     }
 
     /// <summary>
@@ -2684,11 +2739,12 @@ public sealed partial class SongSelectScreen : Screen
         }
 
         // 启动预热算好的默认视图：仅当当前条件就是默认条件时可用。
+        // 有隐藏内容时不能用它，因为预热视图基于未过滤的原始快照。
         bool isDefaultState = _query.Length == 0 && _keyFilter == 0
             && _starMinimum == 0 && _starMaximum == 20
             && _sort == SongSort.Title && _group == SongGroup.None
             && !_favoritesOnly && _collectionMode == 0;
-        if (!isDefaultState) return false;
+        if (!isDefaultState || LibraryVisibility.AnyHidden) return false;
 
         var defaultView = SongLibraryCache.TryGetDefaultView();
         if (defaultView == null) return false;
@@ -3717,7 +3773,7 @@ public sealed partial class SongSelectScreen : Screen
     }
 
     /// <summary>刷新谱面统计行：普通音符数 / 长条数 /（osu）OD / HP。</summary>
-    private void RefreshChartStats()
+    private void RefreshChartStats(ChartDetailsData data)
     {
         if (_statsRow == null) return;
 
@@ -3733,31 +3789,29 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        var chart = _song.Charts[index];
         _statsRow.Visible = true;
 
         // 普通音符（米）/ 长条（面）
-        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statNote", chart.NoteCount), Ui.Accent, 13));
-        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statLong", chart.LongNoteCount), Ui.Pink, 13));
+        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statNote", data.NoteCount), Ui.Accent, 13));
+        _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statLong", data.LongNoteCount), Ui.Pink, 13));
 
-        if (chart.HasSv)
-            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statSv", chart.ScrollVelocities.Length), Ui.Pink, 13));
+        if (data.HasSv)
+            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statSv", data.SvCount), Ui.Pink, 13));
 
         // osu 谱面额外显示 OD / HP
-        if (chart.IsOsu)
+        if (data.IsOsu)
         {
-            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statOd", $"{chart.OverallDifficulty:0.#}"), TextDim, 13));
-            if (chart.HpDrain >= 0)
-                _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statHp", $"{chart.HpDrain:0.#}"), TextDim, 13));
+            _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statOd", $"{data.Od:0.#}"), TextDim, 13));
+            if (data.Hp >= 0)
+                _statsRow.AddChild(Ui.MakeChip(Ui.T("select.statHp", $"{data.Hp:0.#}"), TextDim, 13));
         }
 
         // 谱面 BPM：单一 BPM 显示主值；多 BPM 显示范围，悬停可看主 BPM 与范围。
         // 当前速率会改变实际播放 BPM，这里按当前速率实时换算。
-        var bpm = GetChartBpm(chart);
+        var bpm = data.Bpm;
         if (bpm.HasChart)
         {
-            double rate = Math.Max(0.01, _mods.Rate);
+            double rate = Math.Max(0.01, data.Rate);
             double dominantBpm = bpm.DominantBpm * rate;
             double minBpm = bpm.MinBpm * rate;
             double maxBpm = bpm.MaxBpm * rate;
@@ -3782,17 +3836,6 @@ public sealed partial class SongSelectScreen : Screen
             }
             _statsRow.AddChild(bpmChip);
         }
-    }
-
-    /// <summary>取当前谱面的 BPM 分析（按路径缓存，速率变化不重复解析谱面文件）。</summary>
-    private ChartBpmInfo GetChartBpm(ChartInfo chart)
-    {
-        if (_bpmCache == null || !string.Equals(_bpmCachePath, chart.ChartPath, StringComparison.OrdinalIgnoreCase))
-        {
-            _bpmCachePath = chart.ChartPath;
-            _bpmCache = ChartBpm.Analyze(chart);
-        }
-        return _bpmCache;
     }
 
     private int SelectedChartIndex()
@@ -3843,20 +3886,101 @@ public sealed partial class SongSelectScreen : Screen
     {
         _detailsPendingSong = _song;
         _detailsPendingChartPath = CurrentChartPath();
+        if (_detailsRefreshQueued) return;
+        _detailsRefreshQueued = true;
         CallDeferred(nameof(RefreshChartDetailsDeferred));
     }
 
     private void RefreshChartDetailsDeferred()
     {
+        _detailsRefreshQueued = false;
         if (!IsInstanceValid(this) || _song == null) return;
         if (!ReferenceEquals(_song, _detailsPendingSong)) return;
         if (!string.Equals(CurrentChartPath(), _detailsPendingChartPath, StringComparison.OrdinalIgnoreCase)) return;
-        RefreshChartStats();
-        RefreshViz();
+
+        var song = _song;
+        string chartPath = _detailsPendingChartPath;
+        int index = Math.Clamp(SelectedChartIndex(), 0, song.Charts.Count - 1);
+        if (index < 0 || index >= song.Charts.Count) return;
+        var chart = song.Charts[index];
+        var mods = _mods.Clone();
+        bool showBars = Settings.VizShowBars, showKps = Settings.VizShowKps;
+        bool showRadar = Settings.VizShowRadar, showDan = Settings.VizShowDan;
+        bool useSongLength = Settings.KpsLength == Settings.KpsLengthMode.Song;
+        int version = ++_detailsRequestVersion;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var data = ComputeChartDetails(chart, mods, showBars, showKps, showRadar, showDan, useSongLength);
+                if (version != System.Threading.Volatile.Read(ref _detailsRequestVersion)) return;
+                Callable.From(() => ApplyChartDetails(version, song, chartPath, data)).CallDeferred();
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"谱面详情计算失败 {chart.ChartPath}: {e.Message}");
+            }
+        });
+    }
+
+    private static ChartDetailsData ComputeChartDetails(ChartInfo chart, GameMods mods,
+        bool showBars, bool showKps, bool showRadar, bool showDan, bool useSongLength)
+    {
+        var data = new ChartDetailsData
+        {
+            NoteCount = chart.NoteCount,
+            LongNoteCount = chart.LongNoteCount,
+            HasSv = chart.HasSv,
+            SvCount = chart.ScrollVelocities.Length,
+            Od = chart.OverallDifficulty,
+            Hp = chart.HpDrain,
+            IsOsu = chart.IsOsu,
+            Rate = mods.Rate,
+            Bpm = ChartBpm.Analyze(chart),
+            ShowBars = showBars,
+            ShowKps = showKps,
+            ShowRadar = showRadar,
+            ShowDan = showDan,
+        };
+
+        if (showKps)
+        {
+            var (kps, length) = ChartDensity.Kps(chart, mods, useSongLength);
+            data.Kps = kps;
+            data.KpsLength = length;
+        }
+
+        if (showBars || showDan)
+        {
+            var (rice, noodle, keys) = ChartDensity.RiceNoodle(chart, mods);
+            data.Rice = rice;
+            data.Noodle = noodle;
+            data.VizKeys = keys;
+        }
+
+        if (showRadar || showDan)
+            data.Skills = ChartSkillset.Compute(chart, mods);
+
+        return data;
+    }
+
+    private void ApplyChartDetails(int version, SongSet song, string chartPath, ChartDetailsData data)
+    {
+        if (!IsInstanceValid(this) || version != _detailsRequestVersion) return;
+        if (!ReferenceEquals(_song, song)) return;
+        if (!string.Equals(CurrentChartPath(), chartPath, StringComparison.OrdinalIgnoreCase)) return;
+
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        if (index < 0 || index >= _song.Charts.Count) return;
+        var chart = _song.Charts[index];
+
+        RefreshChartStats(data);
+        ApplyChartViz(chart, data);
     }
 
     /// <summary>刷新谱面概览：KPS 密度折线与米/面比例。</summary>
-    private void RefreshViz()
+    private void ApplyChartViz(ChartInfo chart, ChartDetailsData data)
     {
         if (_vizPanel == null) return;
 
@@ -3866,40 +3990,32 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        bool showBars = Settings.VizShowBars, showKps = Settings.VizShowKps;
-        bool showRadar = Settings.VizShowRadar, showDan = Settings.VizShowDan;
-        bool any = showBars || showKps || showRadar || showDan;
+        bool any = data.ShowBars || data.ShowKps || data.ShowRadar || data.ShowDan;
         _vizPanel.Visible = any;
         if (!any) return;
 
-        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
-        var chart = _song.Charts[index];
+        _laneRow.Visible = data.ShowBars;
+        _kpsGraph.Visible = data.ShowKps;
+        _radarRow.Visible = data.ShowRadar;
+        _danRow.Visible = data.ShowDan;
 
-        _laneRow.Visible = showBars;
-        _kpsGraph.Visible = showKps;
-        _radarRow.Visible = showRadar;
-        _danRow.Visible = showDan;
-
-        var (kps, len) = ChartDensity.Kps(chart, _mods, Settings.KpsLength == Settings.KpsLengthMode.Song);
         _kpsGraph.HoverWindowSec = Settings.KpsHoverWindowSec;
-        _kpsGraph.SetData(kps, len);
+        _kpsGraph.SetData(data.Kps, data.KpsLength);
 
-        var (rice, noodle, keys) = ChartDensity.RiceNoodle(chart, _mods);
-        _riceNoodle.SetData(rice, noodle, keys);
+        _riceNoodle.SetData(data.Rice, data.Noodle, Math.Max(1, data.VizKeys));
         int tr = 0, tn = 0;
-        foreach (var v in rice) tr += v;
-        foreach (var v in noodle) tn += v;
+        foreach (var v in data.Rice) tr += v;
+        foreach (var v in data.Noodle) tn += v;
         _rnValue.Text = Ui.T("viz.rnValue", tr, tn);
-        _rnValue.Visible = showBars;
+        _rnValue.Visible = data.ShowBars;
 
-        ChartSkillset.Result? sk = (showRadar || showDan) ? ChartSkillset.Compute(chart, _mods) : null;
-        if (showRadar && sk != null)
+        if (data.ShowRadar && data.Skills != null)
         {
-            SetRadar(_radarRc, ChartSkillset.RcAxisKeys, sk.Rc);
-            SetRadar(_radarLn, ChartSkillset.LnAxisKeys, sk.Ln);
+            SetRadar(_radarRc, ChartSkillset.RcAxisKeys, data.Skills.Rc);
+            SetRadar(_radarLn, ChartSkillset.LnAxisKeys, data.Skills.Ln);
         }
-        if (showDan)
-            RebuildDanRow(chart);
+        if (data.ShowDan)
+            RebuildDanRow(chart, data);
     }
 
     private Control MakeRadarBox(string titleKey, RadarChart radar, Color color)
@@ -3921,7 +4037,7 @@ public sealed partial class SongSelectScreen : Screen
         radar.SetData(labels, values, Math.Max(10.0, Settings.AnalysisRadarMax));
     }
 
-    private void RebuildDanRow(ChartInfo chart)
+    private void RebuildDanRow(ChartInfo chart, ChartDetailsData data)
     {
         foreach (var child in _danRow.GetChildren())
         {
@@ -3938,10 +4054,9 @@ public sealed partial class SongSelectScreen : Screen
         _danRow.AddChild(MakeDanPanel("viz.rc", false, tableKey, sunnySR, Ui.Success));
 
         // LN 占比低于阈值 → 不算 LN，直接空着
-        var (rice, noodle, _) = ChartDensity.RiceNoodle(chart, _mods);
         int total = 0, noodleTotal = 0;
-        foreach (var v in rice) total += v;
-        foreach (var v in noodle) { total += v; noodleTotal += v; }
+        foreach (var v in data.Rice) total += v;
+        foreach (var v in data.Noodle) { total += v; noodleTotal += v; }
         double lnPct = total > 0 ? noodleTotal * 100.0 / total : 0;
 
         if (lnPct >= Settings.DanLnThresholdPercent)
@@ -4235,7 +4350,7 @@ public sealed partial class SongSelectScreen : Screen
                 _starDirty = false;
                 if (_song != null) RefreshChartListScores();
                 RefreshRatingLabel();
-                RefreshViz();
+                QueueChartDetailsRefresh();
                 StartStarPrefill();
             }
         }
