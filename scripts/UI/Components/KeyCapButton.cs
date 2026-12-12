@@ -15,6 +15,7 @@ public sealed partial class KeyCapButton : Button
 {
     private readonly KeyCapKind _kind;
     private readonly int _fontSize;
+    private readonly float _textMinWidth;
     private bool _hover;
     private bool _pressed;
 
@@ -24,7 +25,10 @@ public sealed partial class KeyCapButton : Button
         _fontSize = fontSize;
         Flat = true;
         Text = text;
-        CustomMinimumSize = new Vector2(0, Ui.Px(42));
+        // 自绘文字不会自动撑宽按钮；按实际字体宽度给最小尺寸，避免“保存当前为预设”这类长文案被裁字。
+        float textWidth = Ui.BodyFont?.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X ?? 0;
+        _textMinWidth = Math.Max(Ui.Px(80), Mathf.CeilToInt(textWidth) + Ui.Px(36));
+        CustomMinimumSize = new Vector2(_textMinWidth, Ui.Px(42));
         SizeFlagsVertical = SizeFlags.ShrinkCenter;
         MouseDefaultCursorShape = CursorShape.PointingHand;
         FocusMode = FocusModeEnum.All;
@@ -43,6 +47,9 @@ public sealed partial class KeyCapButton : Button
         FocusExited += QueueRedraw;
         Resized += QueueRedraw;
     }
+
+    public override Vector2 _GetMinimumSize()
+        => new(_textMinWidth, Ui.Px(42));
 
     public override void _Draw()
     {

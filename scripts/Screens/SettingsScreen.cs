@@ -1484,6 +1484,15 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.MakeLabel(Ui.T("settings.keysNote"), 15, TextDim));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.keysHint"), 15, TextDim));
+
+        var uiNavToggle = new CheckBox
+        {
+            Text = Ui.T("settings.uiKeyboardNavigation"),
+            ButtonPressed = Settings.UiKeyboardNavigation,
+        };
+        uiNavToggle.Toggled += Settings.SetUiKeyboardNavigation;
+        box.AddChild(uiNavToggle);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiKeyboardNavigationNote"), 13, TextDim, true));
         box.AddChild(Ui.Spacer(4));
 
         var buttons = new List<KeyBindButton>();

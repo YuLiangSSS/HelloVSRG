@@ -42,8 +42,13 @@ public static class StatsStore
 {
     private const string Path = "user://stats.json";
 
+    /// <summary>统计文件版本。2 = 增加分键数/轨道统计；旧版本记录直接清空。</summary>
+    private const int SchemaVersion = 2;
+
     private sealed class FileModel
     {
+        /// <summary>缺省为 0，json 里没有 version 的旧文件会被识别出来并清空。</summary>
+        public int Version { get; set; }
         public long TotalPresses { get; set; }
         public long TotalPlays { get; set; }
         public Dictionary<string, int> PressByKey { get; set; } = new();
@@ -54,7 +59,7 @@ public static class StatsStore
         public Dictionary<string, DayStat> Days { get; set; } = new();
     }
 
-    private static FileModel _data = new();
+    private static FileModel _data = new() { Version = SchemaVersion };
     private static bool _loaded;
     private static int _unsavedPresses;
 
@@ -84,18 +89,25 @@ public static class StatsStore
             if (!File.Exists(abs)) return;
 
             var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(abs));
-            if (model != null)
+            if (model != null && model.Version >= SchemaVersion)
             {
                 _data = model;
                 _data.PressByKey ??= new Dictionary<string, int>();
                 _data.PressByMode ??= new Dictionary<int, int[]>();
                 _data.Days ??= new Dictionary<string, DayStat>();
             }
+            else
+            {
+                // 旧版只有物理键统计，无法反推键数/轨道；按当前版本重置存档。
+                GD.Print($"[StatsStore] 旧版统计文件（v{model?.Version ?? 0}）不兼容，已清空。");
+                _data = new FileModel { Version = SchemaVersion };
+                Save();
+            }
         }
         catch (Exception e)
         {
             GD.PushWarning($"按键统计读取失败：{e.Message}");
-            _data = new FileModel();
+            _data = new FileModel { Version = SchemaVersion };
         }
     }
 
@@ -174,7 +186,7 @@ public static class StatsStore
     public static void ResetAll()
     {
         Load();
-        _data = new FileModel();
+        _data = new FileModel { Version = SchemaVersion };
         SessionPresses = 0;
         SessionPlays = 0;
         Save();

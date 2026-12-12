@@ -415,6 +415,10 @@ public sealed partial class PlayScreen : Screen
     private double _lastSkipNextNote = -1;
     private CanvasLayer _pauseLayer = null!;
 
+    /// <summary>暂停界面里可用 ↑/↓ 选择的按钮（按视觉从上到下排列）。</summary>
+    private readonly List<Button> _pauseNavButtons = new();
+    private int _pauseNavIndex = -1;
+
     /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
     private JudgeOverlay _hud = null!;
     private Control _pauseRoot = null!;
@@ -1375,17 +1379,20 @@ public sealed partial class PlayScreen : Screen
         inner.AddChild(label);
 
         var resume = Ui.MakePrimaryButton(
-            _autoplay != null ? Ui.T("play.resumeAutoplay", AutoplayPauseKeys()) : Ui.T("play.resume"),
+            _autoplay != null ? Ui.T("play.resumeAutoplay", AutoplayPauseKeys()) : Ui.T("play.resume", PauseKeyName()),
             Resume, Ui.Fs(16));
         resume.CustomMinimumSize = new Vector2(0, Ui.Px(52));
+        RegisterPauseNavButton(resume);
         inner.AddChild(resume);
 
-        var retry = Ui.MakeGhostButton(Ui.T("play.retry"), RetryCurrentPlay, Ui.Fs(14));
+        var retry = Ui.MakeGhostButton(Ui.T("play.retry", RetryKeyName()), RetryCurrentPlay, Ui.Fs(14));
         retry.CustomMinimumSize = new Vector2(0, Ui.Px(44));
+        RegisterPauseNavButton(retry);
         inner.AddChild(retry);
 
         var backBtn = Ui.MakeGhostButton(Ui.T("play.backToSelect"), () => Game.Instance?.ShowSongSelect(), Ui.Fs(14));
         backBtn.CustomMinimumSize = new Vector2(0, Ui.Px(44));
+        RegisterPauseNavButton(backBtn);
         inner.AddChild(backBtn);
 
         // 暂停时也能看到当前的落速与偏移，方便校准
@@ -1399,10 +1406,10 @@ public sealed partial class PlayScreen : Screen
         tuneRow.Alignment = BoxContainer.AlignmentMode.Center;
         inner.AddChild(tuneRow);
 
-        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), Ui.Fs(12)));
-        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), Ui.Fs(12)));
-        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), Ui.Fs(12)));
-        tuneRow.AddChild(Ui.MakeGhostButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), Ui.Fs(12)));
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), Ui.Fs(12))));
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), Ui.Fs(12))));
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), Ui.Fs(12))));
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), Ui.Fs(12))));
 
         // 次要操作：设置 / 打开文件夹
         var minorRow = new HBoxContainer();
@@ -1412,6 +1419,7 @@ public sealed partial class PlayScreen : Screen
 
         var settingsBtn = Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(13));
         settingsBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
+        RegisterPauseNavButton(settingsBtn);
         minorRow.AddChild(settingsBtn);
 
         var folderBtn = Ui.MakeGhostButton(Ui.T("common.openFolder"), () =>
@@ -1420,6 +1428,7 @@ public sealed partial class PlayScreen : Screen
             OS.ShellShowInFileManager(AppPaths.DataRoot);
         }, Ui.Fs(13));
         folderBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
+        RegisterPauseNavButton(folderBtn);
         minorRow.AddChild(folderBtn);
 
         // 回放专用：调整观看速度（不改成绩，只是播放速率）
@@ -1437,6 +1446,7 @@ public sealed partial class PlayScreen : Screen
                 double r = rate;
                 var b = Ui.MakeGhostButton($"{rate:0.##}x", () => SetReplayRate(r), Ui.Fs(11));
                 b.CustomMinimumSize = new Vector2(0, Ui.Px(28));
+                RegisterPauseNavButton(b);
                 speedRow.AddChild(b);
             }
         }
@@ -1469,6 +1479,54 @@ public sealed partial class PlayScreen : Screen
     }
 
     private Label _pauseInfo = null!;
+
+    private Button RegisterPauseNavButton(Button button)
+    {
+        _pauseNavButtons.Add(button);
+        button.FocusEntered += () =>
+        {
+            int index = _pauseNavButtons.IndexOf(button);
+            if (index >= 0) _pauseNavIndex = index;
+        };
+        return button;
+    }
+
+    private void ResetPauseNavigation()
+    {
+        _pauseNavIndex = -1;
+        if (!Settings.UiKeyboardNavigation) return;
+        MovePauseSelection(1);
+    }
+
+    private void MovePauseSelection(int delta)
+    {
+        if (_pauseNavButtons.Count == 0) return;
+        int start = _pauseNavIndex;
+        if (start < 0) start = delta > 0 ? -1 : 0;
+        int index = start;
+        for (int i = 0; i < _pauseNavButtons.Count; i++)
+        {
+            index = (index + delta + _pauseNavButtons.Count) % _pauseNavButtons.Count;
+            var button = _pauseNavButtons[index];
+            if (!button.Visible || button.Disabled) continue;
+            _pauseNavIndex = index;
+            button.GrabFocus();
+            return;
+        }
+    }
+
+    private void ActivatePauseSelection()
+    {
+        if (_pauseNavButtons.Count == 0) return;
+        if (_pauseNavIndex < 0 || _pauseNavIndex >= _pauseNavButtons.Count)
+        {
+            MovePauseSelection(1);
+            return;
+        }
+        var button = _pauseNavButtons[_pauseNavIndex];
+        if (button.Visible && !button.Disabled)
+            button.EmitSignal(BaseButton.SignalName.Pressed);
+    }
 
     private void RefreshPauseInfo()
     {
@@ -2064,6 +2122,12 @@ public sealed partial class PlayScreen : Screen
             keys.Add(KeyBindings.GetCombo(BindAction.Pause).DisplayName());
         return keys.Count > 0 ? string.Join(" / ", keys) : "—";
     }
+
+    private static string PauseKeyName()
+        => KeyBindings.IsEnabled(BindAction.Pause) ? KeyBindings.DisplayName(BindAction.Pause) : "—";
+
+    private static string RetryKeyName()
+        => KeyBindings.IsEnabled(BindAction.Retry) ? KeyBindings.DisplayName(BindAction.Retry) : "—";
 
     /// <summary>调整滚动速度，并弹出提示。</summary>
     private void ChangeScroll(double deltaMs)
@@ -4020,6 +4084,27 @@ public sealed partial class PlayScreen : Screen
     {
         if (@event is InputEventMouseMotion or InputEventMouseButton)
             ShowGameplayCursor();
+
+        // 暂停菜单的固定界面按键：↑/↓ 选按钮，Enter 确认；不占用快捷键绑定。
+        if (_paused && Settings.UiKeyboardNavigation
+            && @event is InputEventKey key && key.Pressed && !key.Echo)
+        {
+            if (key.Keycode == Key.Up)
+            {
+                MovePauseSelection(-1);
+                GetViewport().SetInputAsHandled();
+            }
+            else if (key.Keycode == Key.Down)
+            {
+                MovePauseSelection(1);
+                GetViewport().SetInputAsHandled();
+            }
+            else if (key.Keycode is Key.Enter or Key.KpEnter)
+            {
+                ActivatePauseSelection();
+                GetViewport().SetInputAsHandled();
+            }
+        }
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -4311,6 +4396,7 @@ public sealed partial class PlayScreen : Screen
         _weatherAudio?.SetPaused(true);
         if (_cfxOverlay != null) _cfxOverlay.Visible = false; // 整屏染色别盖住暂停菜单
         RefreshPauseInfo();
+        ResetPauseNavigation();
     }
 
     private void Resume()

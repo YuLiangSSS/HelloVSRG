@@ -56,6 +56,15 @@ public sealed partial class SongSelectScreen : Screen
     private static SongSort _sort = SongSort.Title;
     private static SongGroup _group;
 
+    /// <summary>固定界面按键导航当前作用的列表（歌曲列表 / 难度列表）。</summary>
+    private enum KeyboardNavTarget
+    {
+        Songs,
+        Charts,
+    }
+
+    private KeyboardNavTarget _keyboardNavTarget = KeyboardNavTarget.Songs;
+
     /// <summary>右侧难度列表排序（跨实例记忆，回到选歌界面时不丢）。</summary>
     private static ChartSortMode _chartSort = ChartSortMode.Default;
 
@@ -830,10 +839,16 @@ public sealed partial class SongSelectScreen : Screen
         _chartList.ItemSelected += idx =>
         {
             _lastSelectedChartIndex = (int)idx;
+            if (!_updatingChartList) _keyboardNavTarget = KeyboardNavTarget.Charts;
             OnChartSelectionChanged();
         };
         _chartList.ItemActivated += _ => StartSelected();
-        _chartList.ItemClicked += OnChartItemRightClicked;
+        _chartList.ItemClicked += (index, at, button) =>
+        {
+            if (button == (long)MouseButton.Left && !_updatingChartList)
+                _keyboardNavTarget = KeyboardNavTarget.Charts;
+            OnChartItemRightClicked(index, at, button);
+        };
         _chartSection.AddChild(ListFactory.Wrap(_chartList, 10));
 
         // 试听进度独立一行，预览相关操作放在下一行，避免右侧工作台把按钮挤成小字。
@@ -1914,6 +1929,7 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnSongRowSelected(int rowIndex)
     {
+        _keyboardNavTarget = KeyboardNavTarget.Songs;
         if (IsHeaderRow(rowIndex))
         {
             ToggleGroup(rowIndex);
@@ -4008,10 +4024,16 @@ public sealed partial class SongSelectScreen : Screen
     private static ChartDetailsData ComputeChartDetails(ChartInfo chart, GameMods mods,
         bool showBars, bool showKps, bool showRadar, bool showDan, bool useSongLength)
     {
+        // 米/面数量也要按当前 Mod 计算（例如 LN 转换 Mod 会把米转成面）。
+        var (rice, noodle, moddedKeys) = ChartDensity.RiceNoodle(chart, mods);
+        int riceTotal = 0, noodleTotal = 0;
+        foreach (int v in rice) riceTotal += v;
+        foreach (int v in noodle) noodleTotal += v;
+
         var data = new ChartDetailsData
         {
-            NoteCount = chart.NoteCount,
-            LongNoteCount = chart.LongNoteCount,
+            NoteCount = riceTotal,
+            LongNoteCount = noodleTotal,
             HasSv = chart.HasSv,
             SvCount = chart.ScrollVelocities.Length,
             Od = chart.OverallDifficulty,
@@ -4023,6 +4045,7 @@ public sealed partial class SongSelectScreen : Screen
             ShowKps = showKps,
             ShowRadar = showRadar,
             ShowDan = showDan,
+            VizKeys = moddedKeys,
         };
 
         if (showKps)
@@ -4034,10 +4057,8 @@ public sealed partial class SongSelectScreen : Screen
 
         if (showBars || showDan)
         {
-            var (rice, noodle, keys) = ChartDensity.RiceNoodle(chart, mods);
             data.Rice = rice;
             data.Noodle = noodle;
-            data.VizKeys = keys;
         }
 
         if (showRadar || showDan)
@@ -4557,6 +4578,32 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
+        // 固定界面按键：↑/↓ 切换当前选中的歌曲 / 难度，Enter 开始。
+        // 这组操作独立于可自定义快捷键，受设置里的「界面按键操控」开关控制。
+        if (Settings.UiKeyboardNavigation)
+        {
+            if (key.Keycode == Key.Up)
+            {
+                if (_keyboardNavTarget == KeyboardNavTarget.Charts) MoveChart(-1);
+                else MoveSong(-1);
+                AcceptEvent();
+                return;
+            }
+            if (key.Keycode == Key.Down)
+            {
+                if (_keyboardNavTarget == KeyboardNavTarget.Charts) MoveChart(1);
+                else MoveSong(1);
+                AcceptEvent();
+                return;
+            }
+            if (key.Keycode is Key.Enter or Key.KpEnter)
+            {
+                StartSelected();
+                AcceptEvent();
+                return;
+            }
+        }
+
         if (KeyBindings.Matches(key, BindAction.SelectBack))
         {
             StopPreview();
@@ -4650,6 +4697,7 @@ public sealed partial class SongSelectScreen : Screen
     private void MoveSong(int delta)
     {
         if (_visible.Count == 0) return;
+        _keyboardNavTarget = KeyboardNavTarget.Songs;
         int index = _song == null ? 0 : _visible.IndexOf(_song);
         if (index < 0) index = 0;
         SelectSong(Math.Clamp(index + delta, 0, _visible.Count - 1));
@@ -4658,6 +4706,7 @@ public sealed partial class SongSelectScreen : Screen
     private void MoveChart(int delta)
     {
         if (_chartList.ItemCount == 0) return;
+        _keyboardNavTarget = KeyboardNavTarget.Charts;
         int index = Mathf.Clamp(SelectedChartIndex() + delta, 0, _chartList.ItemCount - 1);
         if (index == SelectedChartIndex()) return;
         _chartList.Select(index);

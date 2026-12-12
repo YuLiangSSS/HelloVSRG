@@ -283,6 +283,9 @@ public sealed class GameMods
 
     private readonly HashSet<string> _active = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>已启用 Mod 的执行顺序（先选中的在前）。</summary>
+    private readonly List<string> _activeOrder = new();
+
     /// <summary>参数值，key = "modId.optId"。</summary>
     private readonly Dictionary<string, string> _optValues = new(StringComparer.OrdinalIgnoreCase);
 
@@ -306,16 +309,41 @@ public sealed class GameMods
 
     public void SetActive(string id, bool on)
     {
-        if (on) _active.Add(id);
-        else _active.Remove(id);
+        if (string.IsNullOrWhiteSpace(id)) return;
+        id = id.Trim();
+        if (on)
+        {
+            if (_active.Add(id) && !_activeOrder.Any(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase)))
+                _activeOrder.Add(id);
+        }
+        else
+        {
+            _active.Remove(id);
+            _activeOrder.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
-    public IReadOnlyCollection<string> ActiveIds => _active;
+    /// <summary>已启用 Mod 的执行顺序（先选中的在前，先执行）。</summary>
+    public IReadOnlyList<string> ActiveOrder => _activeOrder;
+
+    public IReadOnlyCollection<string> ActiveIds => _activeOrder;
 
     public void ClearMods()
     {
         _active.Clear();
+        _activeOrder.Clear();
         _optValues.Clear();
+    }
+
+    /// <summary>在启用顺序中上移 / 下移一个 Mod；delta=-1 上移，+1 下移。</summary>
+    public bool MoveActive(string id, int delta)
+    {
+        int index = _activeOrder.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) return false;
+        int target = Math.Clamp(index + delta, 0, _activeOrder.Count - 1);
+        if (target == index) return false;
+        (_activeOrder[index], _activeOrder[target]) = (_activeOrder[target], _activeOrder[index]);
+        return true;
     }
 
     // ---------- 参数 ----------
@@ -397,7 +425,17 @@ public sealed class GameMods
     public GameMods Clone()
     {
         var copy = new GameMods { Rate = Rate, Autoplay = Autoplay };
-        foreach (var id in _active) copy._active.Add(id);
+        foreach (var id in _activeOrder)
+        {
+            copy._active.Add(id);
+            copy._activeOrder.Add(id);
+        }
+        foreach (var id in _active)
+        {
+            if (copy._active.Contains(id)) continue;
+            copy._active.Add(id);
+            copy._activeOrder.Add(id);
+        }
         foreach (var pair in _optValues) copy._optValues[pair.Key] = pair.Value;
         return copy;
     }
@@ -409,9 +447,11 @@ public sealed class GameMods
         var parts = new List<string>(4);
         if (Math.Abs(Rate - 1.0) > 0.0001) parts.Add($"{Rate:0.###}x");
 
-        foreach (var def in ModRegistry.All)
-            if (IsActive(def.Id))
-                parts.Add(def.Label(this));
+        foreach (var id in _activeOrder)
+        {
+            var def = ModRegistry.Find(id);
+            if (def != null) parts.Add(def.Label(this));
+        }
 
         if (Autoplay) parts.Add("AUTO");
         return string.Join(" ", parts);
@@ -425,7 +465,7 @@ public sealed class GameMods
         var sb = new StringBuilder();
         if (Math.Abs(Rate - 1.0) > 0.0001) sb.Append($"R{Rate:0.###};");
 
-        foreach (var id in _active)
+        foreach (var id in _activeOrder)
         {
             sb.Append(id);
             var def = ModRegistry.Find(id);
@@ -506,7 +546,15 @@ public sealed class GameMods
 
         // 为每个启用的 Mod 建立上下文（同一种子用于列映射与音符变换）
         var contexts = new Dictionary<string, ModContext>(StringComparer.OrdinalIgnoreCase);
-        var orderedDefs = ModRegistry.All.Where(d => IsActive(d.Id)).OrderBy(d => d.Order).ToList();
+        var orderedDefs = new List<ModDef>();
+        foreach (var id in _activeOrder)
+        {
+            var def = ModRegistry.Find(id);
+            if (def != null && IsActive(def.Id) && !orderedDefs.Contains(def)) orderedDefs.Add(def);
+        }
+        // 兼容旧存档/异常状态：不在顺序表里的启用项补到末尾。
+        foreach (var def in ModRegistry.All)
+            if (IsActive(def.Id) && !orderedDefs.Contains(def)) orderedDefs.Add(def);
         foreach (var def in orderedDefs)
         {
             contexts[def.Id] = new ModContext

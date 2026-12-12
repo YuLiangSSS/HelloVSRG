@@ -203,6 +203,7 @@ public sealed partial class SongListView : Control
             {
                 if (mb.Pressed)
                 {
+                    GrabFocus();
                     if (InScrollbar(mb.Position))
                     {
                         var thumb = ThumbRect();

@@ -273,11 +273,18 @@ public sealed partial class ResultScreen : Screen
         actions.AddThemeConstantOverride("separation", Ui.Px(12));
         box.AddChild(actions);
 
-        var retry = Ui.MakePrimaryButton(Ui.T("result.retry"), RetryRecordedPlay, Ui.Fs(16));
+        var retry = Ui.MakePrimaryButton(
+            Ui.T("result.retry", KeyBindings.DisplayName(BindAction.ResultRetry)),
+            RetryRecordedPlay, Ui.Fs(16));
         retry.CustomMinimumSize = new Vector2(Ui.Px(220), Ui.Px(48));
         actions.AddChild(retry);
 
-        var hint = Ui.MakeMonoLabel(Ui.T("result.kbHint"), Ui.Fs(14), Ui.TextDim);
+        var hint = Ui.MakeMonoLabel(
+            Ui.T("result.kbHint",
+                KeyBindings.DisplayName(BindAction.ResultRetry),
+                KeyBindings.DisplayName(BindAction.Retry),
+                KeyBindings.DisplayName(BindAction.ResultBack)),
+            Ui.Fs(14), Ui.TextDim);
         hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         hint.VerticalAlignment = VerticalAlignment.Center;
         hint.HorizontalAlignment = HorizontalAlignment.Right;

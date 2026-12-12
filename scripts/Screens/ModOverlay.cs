@@ -40,6 +40,16 @@ public sealed partial class ModOverlay : Control
     private Label _detailTitle = null!;
     private Label _detailDesc = null!;
     private ScrollContainer _detailScroll = null!;
+    private Button _detailControlTab = null!;
+    private Button _detailOrderTab = null!;
+
+    private enum DetailTab
+    {
+        Control,
+        Order,
+    }
+
+    private DetailTab _detailTab = DetailTab.Control;
 
     // 顶部 / 侧栏
     private Label _activeChip = null!;
@@ -228,7 +238,7 @@ public sealed partial class ModOverlay : Control
         row.AddChild(_presetName);
 
         var savePresetBtn = Ui.MakePrimaryButton(Ui.T("mods.preset.save"), SavePresetFromUi, Ui.Fs(12), compact: true);
-        savePresetBtn.CustomMinimumSize = new Vector2(0, Ui.Px(36));
+        savePresetBtn.CustomMinimumSize = new Vector2(Ui.Px(170), Ui.Px(36));
         row.AddChild(savePresetBtn);
     }
 
@@ -319,6 +329,15 @@ public sealed partial class ModOverlay : Control
         v.AddThemeConstantOverride("separation", 8);
         panel.AddChild(v);
 
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 6);
+        _detailControlTab = MakeDetailTab(Ui.T("mods.tabControl"), DetailTab.Control);
+        _detailOrderTab = MakeDetailTab(Ui.T("mods.tabOrder"), DetailTab.Order);
+        tabs.AddChild(_detailControlTab);
+        tabs.AddChild(_detailOrderTab);
+        tabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        v.AddChild(tabs);
+
         _detailTitle = Ui.MakeLabel("", 20, Ui.Accent);
         v.AddChild(_detailTitle);
 
@@ -339,6 +358,51 @@ public sealed partial class ModOverlay : Control
         _detailScroll.AddChild(_detailBox);
 
         return panel;
+    }
+
+    private Button MakeDetailTab(string text, DetailTab tab)
+    {
+        var button = new Button
+        {
+            Text = text,
+            ToggleMode = true,
+            CustomMinimumSize = new Vector2(Ui.Px(96), Ui.Px(32)),
+            FocusMode = FocusModeEnum.All,
+        };
+        button.AddThemeFontSizeOverride("font_size", Ui.Fs(13));
+        button.Pressed += () => SwitchDetailTab(tab);
+        return button;
+    }
+
+    private void SwitchDetailTab(DetailTab tab)
+    {
+        _detailTab = tab;
+        RefreshDetailTabStyles();
+        RebuildDetail();
+    }
+
+    private void RefreshDetailTabStyles()
+    {
+        StyleDetailTab(_detailControlTab, _detailTab == DetailTab.Control);
+        StyleDetailTab(_detailOrderTab, _detailTab == DetailTab.Order);
+    }
+
+    private static void StyleDetailTab(Button button, bool selected)
+    {
+        var normal = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : new Color("17110f"),
+            selected ? Ui.Accent : new Color("3a3329"),
+            1, 0, Ui.Px(10), Ui.Px(5));
+        var hover = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : Ui.Presets.CardBgHi,
+            selected ? Ui.Accent : Ui.Accent with { A = 0.55f },
+            1, 0, Ui.Px(10), Ui.Px(5));
+        foreach (string state in new[] { "normal", "hover", "pressed" })
+            button.AddThemeStyleboxOverride(state, state == "hover" ? hover : normal);
+        button.AddThemeColorOverride("font_color", selected ? Ui.Accent : Ui.Text);
+        button.AddThemeColorOverride("font_hover_color", selected ? Ui.Accent : Colors.White);
+        button.AddThemeColorOverride("font_pressed_color", selected ? Ui.Accent : Colors.White);
+        button.SetPressedNoSignal(selected);
     }
 
     // =====================================================================
@@ -862,6 +926,14 @@ public sealed partial class ModOverlay : Control
         if (_detailBox == null) return;
         foreach (var child in _detailBox.GetChildren()) { _detailBox.RemoveChild(child); child.QueueFree(); }
 
+        RefreshDetailTabStyles();
+
+        if (_detailTab == DetailTab.Order)
+        {
+            BuildOrderTab();
+            return;
+        }
+
         bool showAll = Settings.ModPanelShowAll;
         bool hideDesc = Settings.ModPanelHideDesc;
 
@@ -934,7 +1006,77 @@ public sealed partial class ModOverlay : Control
         }
     }
 
-    /// <summary>「显示所有 Mod」模式下右侧渲染的 Mod：已启用的（按启用顺序）+ 当前选中但未启用的。</summary>
+    /// <summary>右侧「Mod 列表」页：按执行顺序排列，越靠上越先执行。</summary>
+    private void BuildOrderTab()
+    {
+        _detailTitle.Text = Ui.T("mods.orderTitle");
+        _detailTitle.AddThemeColorOverride("font_color", Ui.Accent);
+        _detailDesc.Text = Ui.T("mods.orderHint");
+        _detailDesc.Visible = true;
+
+        var ids = _mods.ActiveOrder;
+        if (ids.Count == 0)
+        {
+            _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.orderEmpty"), 13, Ui.TextDim));
+            return;
+        }
+
+        var ordered = new List<ModDef>();
+        foreach (var id in ids)
+        {
+            var def = ModRegistry.Find(id);
+            if (def != null && _mods.IsActive(id)) ordered.Add(def);
+        }
+        if (ordered.Count == 0)
+        {
+            _detailBox.AddChild(Ui.MakeLabel(Ui.T("mods.orderEmpty"), 13, Ui.TextDim));
+            return;
+        }
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var def = ordered[i];
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
+            row.AddThemeConstantOverride("separation", Ui.Px(7));
+
+            var index = Ui.MakeMonoLabel($"{i + 1:00}", Ui.Fs(10), Ui.TextDim);
+            index.CustomMinimumSize = new Vector2(Ui.Px(24), 0);
+            index.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(index);
+
+            var name = Ui.MakeLabel(Ui.T(def.NameKey), Ui.Fs(15), CategoryAccent(def.Category));
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            name.VerticalAlignment = VerticalAlignment.Center;
+            name.ClipText = true;
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            row.AddChild(name);
+
+            var up = Ui.MakeGhostButton("∧", () => MoveActiveMod(def.Id, -1), Ui.Fs(12));
+            up.CustomMinimumSize = new Vector2(Ui.Px(32), Ui.Px(30));
+            up.TooltipText = Ui.T("mods.moveUp");
+            up.Disabled = i == 0;
+            row.AddChild(up);
+
+            var down = Ui.MakeGhostButton("∨", () => MoveActiveMod(def.Id, 1), Ui.Fs(12));
+            down.CustomMinimumSize = new Vector2(Ui.Px(32), Ui.Px(30));
+            down.TooltipText = Ui.T("mods.moveDown");
+            down.Disabled = i == ordered.Count - 1;
+            row.AddChild(down);
+
+            _detailBox.AddChild(row);
+            if (i < ordered.Count - 1) _detailBox.AddChild(MakeDivider());
+        }
+    }
+
+    private void MoveActiveMod(string id, int delta)
+    {
+        if (!_mods.MoveActive(id, delta)) return;
+        Persist();
+        RebuildActiveOrderFromMods();
+        RebuildDetail();
+    }
+
+    /// <summary>「显示所有 Mod」模式下右侧渲染的 Mod：按执行顺序排列。</summary>
     private List<ModDef> BuildDetailDefs()
     {
         var list = new List<ModDef>();
@@ -983,8 +1125,10 @@ public sealed partial class ModOverlay : Control
     private void RebuildActiveOrderFromMods()
     {
         _activeOrder.Clear();
-        foreach (var d in ModRegistry.All)
-            if (_mods.IsActive(d.Id)) _activeOrder.Add(d.Id);
+        foreach (var id in _mods.ActiveOrder)
+            if (_mods.IsActive(id)) _activeOrder.Add(id);
+        foreach (var id in _mods.ActiveIds)
+            if (!_activeOrder.Contains(id, StringComparer.OrdinalIgnoreCase)) _activeOrder.Add(id);
     }
 
     private Control BuildOptionRow(ModDef def, ModOption opt)

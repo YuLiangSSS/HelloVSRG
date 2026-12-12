@@ -83,7 +83,9 @@ public sealed partial class HelpOverlay : Control
         });
 
         box.AddChild(Ui.Spacer(6));
-        var foot = Ui.MakeLabel(Ui.T("help.footer"), 14, Ui.TextDim);
+        var foot = Ui.MakeLabel(Ui.T("help.footer",
+            KeyBindings.DisplayName(BindAction.Pause),
+            KeyBindings.DisplayName(BindAction.Retry)), 14, Ui.TextDim);
         foot.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(foot);
 

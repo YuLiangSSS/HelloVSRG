@@ -126,6 +126,9 @@ public static class Settings
     /// <summary>判定文字是否播放 pop 放大动画。</summary>
     private static bool _judgePopup = true;
 
+    /// <summary>界面按键操控：↑/↓ 选择按钮或列表项，Enter 确认。不写入快捷键绑定。</summary>
+    private static bool _uiKeyboardNavigation = true;
+
     /// <summary>结算界面切换判定集时，是否把更改同步到全局判定集。</summary>
     private static bool _resultJudgeSync = false;
 
@@ -868,6 +871,9 @@ public static class Settings
     /// <summary>判定文字是否播 pop 动画。</summary>
     public static bool JudgePopupEnabled => _judgePopup;
 
+    /// <summary>界面按键操控开关。</summary>
+    public static bool UiKeyboardNavigation => _uiKeyboardNavigation;
+
     /// <summary>结算界面切换判定集时是否同步到全局判定集。</summary>
     public static bool ResultJudgeSyncGlobal => _resultJudgeSync;
 
@@ -1013,6 +1019,7 @@ public static class Settings
         _skinId = (string)config.GetValue(Section, "skin", SkinLibrary.DefaultId);
         _judgeSetId = (string)config.GetValue(Section, "judge_set", "");
         _judgePopup = (bool)config.GetValue(Section, "judge_popup", true);
+        _uiKeyboardNavigation = (bool)config.GetValue(Section, "ui_keyboard_navigation", true);
         _resultJudgeSync = (bool)config.GetValue(Section, "result_judge_sync", false);
         _escQuitsOnMainMenu = (bool)config.GetValue(Section, "esc_quits_main_menu", true);
         _mainMenuEscConfirm = (bool)config.GetValue(Section, "main_menu_esc_confirm", true);
@@ -1176,6 +1183,7 @@ public static class Settings
         _skinId = SkinLibrary.DefaultId;
         _judgeSetId = "";
         _judgePopup = true;
+        _uiKeyboardNavigation = true;
         _resultJudgeSync = false;
         _escQuitsOnMainMenu = true;
         _mainMenuEscConfirm = true;
@@ -1266,6 +1274,7 @@ public static class Settings
         config.SetValue(Section, "skin", _skinId);
         config.SetValue(Section, "judge_set", _judgeSetId);
         config.SetValue(Section, "judge_popup", _judgePopup);
+        config.SetValue(Section, "ui_keyboard_navigation", _uiKeyboardNavigation);
         config.SetValue(Section, "result_judge_sync", _resultJudgeSync);
         config.SetValue(Section, "esc_quits_main_menu", _escQuitsOnMainMenu);
         config.SetValue(Section, "main_menu_esc_confirm", _mainMenuEscConfirm);
@@ -1501,6 +1510,14 @@ public static class Settings
     public static void SetJudgePopupEnabled(bool enabled)
     {
         _judgePopup = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>开关界面按键操控（↑/↓ 选择、Enter 确认）。</summary>
+    public static void SetUiKeyboardNavigation(bool enabled)
+    {
+        _uiKeyboardNavigation = enabled;
         MarkModified();
         Save();
     }

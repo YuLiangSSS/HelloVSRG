@@ -62,6 +62,7 @@ public readonly struct KeyCombo : IEquatable<KeyCombo>
         Key.Backslash => "\\",
         Key.Minus => "-",
         Key.Equal => "=",
+        Key.Quoteleft => "~",
         _ => OS.GetKeycodeString(key),
     };
 
