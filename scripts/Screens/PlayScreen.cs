@@ -417,6 +417,14 @@ public sealed partial class PlayScreen : Screen
 
     private bool _paused;
 
+    /// <summary>游玩中鼠标静止多久后隐藏（秒）。</summary>
+    private const double MouseHideDelaySec = 2.0;
+    private double _mouseIdleTimer;
+    private bool _gameplayCursorHidden;
+
+    /// <summary>HUD 编辑器里的内嵌回放预览，不启用游玩鼠标自动隐藏。</summary>
+    public bool EmbeddedPreview { get; set; }
+
     private sealed class RuntimeNote
     {
         public ChartNote Data;
@@ -677,6 +685,9 @@ public sealed partial class PlayScreen : Screen
 
     protected override void Build()
     {
+        // 鼠标自动隐藏需要持续接收鼠标移动事件；游玩按键则走 _UnhandledKeyInput。
+        SetProcessInput(true);
+
         // 打击音走 HitSound 总线，优先用皮肤里的样本
         _sfx = new HitSfx(this, 12);
         _sfx.LoadFromSkin(_skin?.Skin);
@@ -1674,6 +1685,7 @@ public sealed partial class PlayScreen : Screen
         // 结算页接管后，MusicManager 还要继续用当前总线的变速补偿；不能在这里提前复位。
         if (Game.Instance?.Music?.IsContinuationActive != true)
             AudioBuses.SetMusicPitchCompensation(1f);
+        ShowGameplayCursor();
         _audio?.Stop();
         _weatherAudio?.StopAll();
         ResetShake();
@@ -1682,8 +1694,13 @@ public sealed partial class PlayScreen : Screen
 
     public override void _Process(double delta)
     {
-        if (_paused) return;
+        if (_paused || _finished)
+        {
+            ShowGameplayCursor();
+            return;
+        }
 
+        UpdateGameplayCursor(delta);
         UpdateColorFx();
 
         if (_autoplay != null)
@@ -3983,6 +4000,13 @@ public sealed partial class PlayScreen : Screen
 
     // ---------- 输入 ----------
 
+    /// <summary>鼠标移动/点击时恢复光标并重新开始静止计时。</summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion or InputEventMouseButton)
+            ShowGameplayCursor();
+    }
+
     public override void _UnhandledKeyInput(InputEvent @event)
     {
         if (@event is not InputEventKey key) return;
@@ -4003,6 +4027,7 @@ public sealed partial class PlayScreen : Screen
             ulong columns = ColumnsOfKeyMask(_laneKeys, key.Keycode);
             if (columns != 0)
             {
+                HideGameplayCursor();
                 double pressTime = InputSongTime();
                 _downKeys.Add(key.Keycode);
                 for (int column = 0; column < _laneKeys.Length; column++)
@@ -4231,6 +4256,28 @@ public sealed partial class PlayScreen : Screen
 
     // ---------- 暂停 / 结算 ----------
 
+    private void UpdateGameplayCursor(double delta)
+    {
+        _mouseIdleTimer += delta;
+        if (_mouseIdleTimer >= MouseHideDelaySec)
+            HideGameplayCursor();
+    }
+
+    private void ShowGameplayCursor()
+    {
+        _mouseIdleTimer = 0;
+        if (!_gameplayCursorHidden) return;
+        _gameplayCursorHidden = false;
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+    }
+
+    private void HideGameplayCursor()
+    {
+        if (EmbeddedPreview || _paused || _finished || _gameplayCursorHidden) return;
+        _gameplayCursorHidden = true;
+        Input.MouseMode = Input.MouseModeEnum.Hidden;
+    }
+
     private void TogglePause()
     {
         if (_paused) Resume();
@@ -4240,6 +4287,7 @@ public sealed partial class PlayScreen : Screen
     private void Pause()
     {
         _paused = true;
+        ShowGameplayCursor();
         HideSkipHint();
         _pauseLayer.Visible = true;
         _audio.StreamPaused = true;
@@ -4253,6 +4301,7 @@ public sealed partial class PlayScreen : Screen
     private void Resume()
     {
         _paused = false;
+        ShowGameplayCursor();
         _pauseLayer.Visible = false;
         _weatherAudio?.SetPaused(false);
         // 自动演示的时间由 Autoplay 驱动，_started 可能一直为 false，也要恢复音频流。
@@ -4348,6 +4397,7 @@ public sealed partial class PlayScreen : Screen
     private void Finish()
     {
         _finished = true;
+        ShowGameplayCursor();
         HideSkipHint();
         ResetShake();
         if (_autoplay == null && _replay == null)

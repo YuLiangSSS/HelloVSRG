@@ -651,6 +651,7 @@ public sealed partial class HudEditorScreen : Screen
             : 0);
 
         _play = new PlayScreen();
+        _play.EmbeddedPreview = true;
         _play.Setup(chart, _autoplay);
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);

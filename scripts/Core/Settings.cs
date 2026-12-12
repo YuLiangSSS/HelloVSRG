@@ -414,11 +414,24 @@ public static class Settings
     /// <summary>选歌界面 KPS 曲线悬浮提示的平均时间窗口（秒）。</summary>
     private static double _kpsHoverWindowSec = 2.0;
 
+    /// <summary>选歌界面 KPS 曲线的横轴长度来源。</summary>
+    public enum KpsLengthMode
+    {
+        /// <summary>按整首歌曲长度显示，尾部空白也会保留为 0。</summary>
+        Song = 0,
+
+        /// <summary>按谱面长度显示，只到最后一个音符结束位置。</summary>
+        Chart = 1,
+    }
+
+    private static KpsLengthMode _kpsLengthMode = KpsLengthMode.Song;
+
     public static bool VizShowBars => _vizShowBars;
     public static bool VizShowKps => _vizShowKps;
     public static bool VizShowRadar => _vizShowRadar;
     public static bool VizShowDan => _vizShowDan;
     public static double KpsHoverWindowSec => _kpsHoverWindowSec;
+    public static KpsLengthMode KpsLength => _kpsLengthMode;
 
     public const double MinKpsHoverWindowSec = 0.5;
     public const double MaxKpsHoverWindowSec = 10.0;
@@ -432,6 +445,13 @@ public static class Settings
     {
         sec = Math.Round(sec / 0.5) * 0.5;
         _kpsHoverWindowSec = Math.Clamp(sec, MinKpsHoverWindowSec, MaxKpsHoverWindowSec);
+        MarkModified();
+        Save();
+    }
+
+    public static void SetKpsLengthMode(KpsLengthMode mode)
+    {
+        _kpsLengthMode = mode == KpsLengthMode.Chart ? KpsLengthMode.Chart : KpsLengthMode.Song;
         MarkModified();
         Save();
     }
@@ -1043,6 +1063,10 @@ public static class Settings
         _vizShowKps = (bool)config.GetValue(Section, "viz_kps", true);
         _vizShowRadar = (bool)config.GetValue(Section, "viz_radar", true);
         _vizShowDan = (bool)config.GetValue(Section, "viz_dan", true);
+        int kpsLengthMode = (int)config.GetValue(Section, "kps_length_mode", (int)KpsLengthMode.Song);
+        _kpsLengthMode = kpsLengthMode == (int)KpsLengthMode.Chart
+            ? KpsLengthMode.Chart
+            : KpsLengthMode.Song;
         _kpsHoverWindowSec = Math.Clamp((double)config.GetValue(Section, "kps_hover_window_sec", 2.0),
             MinKpsHoverWindowSec, MaxKpsHoverWindowSec);
 
@@ -1187,6 +1211,7 @@ public static class Settings
         _vizShowKps = true;
         _vizShowRadar = true;
         _vizShowDan = true;
+        _kpsLengthMode = KpsLengthMode.Song;
         _kpsHoverWindowSec = 2.0;
         ResetDanTableDefaults();
         _danLnThreshold = 30.0;
@@ -1276,6 +1301,7 @@ public static class Settings
         config.SetValue(Section, "viz_kps", _vizShowKps);
         config.SetValue(Section, "viz_radar", _vizShowRadar);
         config.SetValue(Section, "viz_dan", _vizShowDan);
+        config.SetValue(Section, "kps_length_mode", (int)_kpsLengthMode);
         config.SetValue(Section, "kps_hover_window_sec", _kpsHoverWindowSec);
         for (int k = 4; k <= 10; k++)
             config.SetValue(Section, "dan_table_" + k, DanTableFor(k));

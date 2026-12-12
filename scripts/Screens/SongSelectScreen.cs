@@ -3880,7 +3880,7 @@ public sealed partial class SongSelectScreen : Screen
         _radarRow.Visible = showRadar;
         _danRow.Visible = showDan;
 
-        var (kps, len) = ChartDensity.Kps(chart, _mods);
+        var (kps, len) = ChartDensity.Kps(chart, _mods, Settings.KpsLength == Settings.KpsLengthMode.Song);
         _kpsGraph.HoverWindowSec = Settings.KpsHoverWindowSec;
         _kpsGraph.SetData(kps, len);
 

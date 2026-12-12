@@ -7,10 +7,12 @@ public static class ChartDensity
 {
     /// <summary>
     /// 计算整张谱的 KPS 折线（每秒音符数），按约 120 段自适应分桶。
-    /// 时间轴对齐**整首歌长度**（音频长度优先），前奏/间奏/尾奏没音符的段落就是 0。
+    /// useSongLength = true 时时间轴对齐整首歌长度（音频长度优先），尾段没音符会显示 0；
+    /// false 时只到最后一个音符结束位置，适合看谱面本身写到哪。
     /// 返回 (每段 KPS, 总时长 ms)。
     /// </summary>
-    public static (double[] kps, double lengthMs) Kps(ChartInfo chart, GameMods mods)
+    public static (double[] kps, double lengthMs) Kps(ChartInfo chart, GameMods mods,
+        bool useSongLength = true)
     {
         var notes0 = chart.Notes;
         if (notes0.Length == 0) return (Array.Empty<double>(), 0);
@@ -28,8 +30,10 @@ public static class ChartDensity
             if (e > lastNote) lastNote = e;
         }
 
-        // 以整首歌长度为准（音频长度优先），确保后半段没音符时读数为 0
-        double totalMs = chart.AudioLength > 0 ? chart.AudioLength * 1000.0 : lastNote;
+        // 歌曲长度模式对齐音频；谱面长度模式只显示到最后一个音符。
+        double totalMs = useSongLength && chart.AudioLength > 0
+            ? chart.AudioLength * 1000.0
+            : lastNote;
         totalMs = Math.Max(totalMs, lastNote);
         totalMs = Math.Max(totalMs, 1000.0);
 

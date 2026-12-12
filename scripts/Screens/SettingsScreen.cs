@@ -1401,6 +1401,18 @@ public sealed partial class SettingsScreen : Screen
         vizKps.Toggled += on => Settings.SetVizShowKps(on);
         box.AddChild(vizKps);
 
+        var vizKpsLength = Ui.MakeOption(14);
+        Ui.FillOption(vizKpsLength,
+            Ui.T("settings.kpsLengthSong"),
+            Ui.T("settings.kpsLengthChart"));
+        vizKpsLength.Selected = (int)Settings.KpsLength;
+        vizKpsLength.ItemSelected += index =>
+            Settings.SetKpsLengthMode((Settings.KpsLengthMode)Mathf.Clamp((int)index, 0, 1));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.kpsLength"), vizKpsLength));
+        var kpsLengthNote = Ui.MakeLabel(Ui.T("settings.kpsLengthNote"), 14, TextDim);
+        kpsLengthNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(kpsLengthNote);
+
         box.AddChild(MakeSettingSlider(
             "settings.kpsHoverWindow",
             Settings.MinKpsHoverWindowSec, Settings.MaxKpsHoverWindowSec, 0.5,
