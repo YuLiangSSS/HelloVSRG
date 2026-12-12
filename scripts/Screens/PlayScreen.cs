@@ -1175,6 +1175,12 @@ public sealed partial class PlayScreen : Screen
         var title = Ui.MakeDisplayLabel(_chart.DisplayLine, Ui.Fs(17), Ui.Text);
         title.AutowrapMode = TextServer.AutowrapMode.Off;
         topLeft.AddChild(title);
+        string mapper = _chart.Creator.Trim();
+        if (mapper.Length == 0) mapper = "—";
+        var mapperLabel = Ui.MakeMonoLabel(Ui.T("chart.mapper", mapper), Ui.Fs(10), TextDim);
+        mapperLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        mapperLabel.TooltipText = mapper == "—" ? "" : mapper;
+        topLeft.AddChild(mapperLabel);
         topLeft.AddChild(Ui.MakeMonoLabel(_chart.DiffTag, Ui.Fs(10), TextDim));
 
         // Mod / 练习 / SV 标签：让玩家随时确认当前处于什么模式

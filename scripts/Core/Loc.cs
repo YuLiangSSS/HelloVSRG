@@ -709,6 +709,7 @@ public static class Loc
         ["select.autoplay"] = ("自动回放", "Autoplay"),
         ["select.preview"] = ("预览", "Preview"),
         ["select.searchPlaceholder"] = ("搜索标题 / 作者 / 难度…", "Search title / artist / difficulty…"),
+        ["chart.mapper"] = ("谱师  {0}", "Mapped by {0}"),
         ["select.loading"] = ("加载中…", "Loading…"),
         ["select.loadingDifficulty"] = ("正在加载本地难度库…", "Loading local difficulty database…"),
         ["select.calculatingShort"] = ("难度计算中…", "Calculating…"),

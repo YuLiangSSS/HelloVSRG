@@ -110,6 +110,7 @@ public sealed partial class SongSelectScreen : Screen
     private Label _chartOffsetValue = null!;
     private Label _title = null!;
     private Label _artist = null!;
+    private Label _mapper = null!;
     private Label _meta = null!;
     private Label _bestLabel = null!;
     private HBoxContainer _statsRow = null!;
@@ -698,6 +699,12 @@ public sealed partial class SongSelectScreen : Screen
 
         _artist = Ui.MakeLabel("", Ui.Fs(15), Accent);
         titleBlock.AddChild(_artist);
+
+        _mapper = Ui.MakeMonoLabel("", Ui.Fs(12), TextDim);
+        _mapper.AutowrapMode = TextServer.AutowrapMode.Off;
+        _mapper.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _mapper.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        titleBlock.AddChild(_mapper);
 
         var metaRow = new HBoxContainer();
         metaRow.AddThemeConstantOverride("separation", Ui.Px(8));
@@ -1835,6 +1842,8 @@ public sealed partial class SongSelectScreen : Screen
         _jacketHolder.Visible = false;
         _title.Text = "";
         _artist.Text = "";
+        _mapper.Text = "";
+        _mapper.Visible = false;
         _meta.Text = "";
         if (_statsRow != null) _statsRow.Visible = false;
         _chartSection.Visible = false;
@@ -2850,6 +2859,7 @@ public sealed partial class SongSelectScreen : Screen
 
         RefreshBestScore();
         RefreshRatingLabel();
+        RefreshMapperLabel();
         QueueChartDetailsRefresh();
         RefreshStartButton();
         RefreshChartPanel();
@@ -3802,10 +3812,30 @@ public sealed partial class SongSelectScreen : Screen
         RefreshChartPanel();
         RefreshBestScore();
         RefreshRatingLabel();
+        RefreshMapperLabel();
         QueueChartDetailsRefresh();
         RebuildHistoryRows();
         // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
         if (syncPreview && !_updatingChartList) StartPreview();
+    }
+
+    /// <summary>刷新当前难度对应的谱师；不同难度可以有不同的 Creator。</summary>
+    private void RefreshMapperLabel()
+    {
+        if (_mapper == null) return;
+        if (_song == null || _song.Charts.Count == 0)
+        {
+            _mapper.Text = "";
+            _mapper.Visible = false;
+            return;
+        }
+
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        string creator = _song.Charts[index].Creator.Trim();
+        if (creator.Length == 0) creator = "—";
+        _mapper.Text = Ui.T("chart.mapper", creator);
+        _mapper.TooltipText = creator == "—" ? "" : creator;
+        _mapper.Visible = true;
     }
 
     /// <summary>把耗时的音符统计/概览计算推迟到下一帧，先让切歌动作立即完成。</summary>
