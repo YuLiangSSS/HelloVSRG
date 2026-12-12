@@ -248,8 +248,10 @@ public sealed partial class SongSelectScreen : Screen
     private PanelContainer? _historyPanel;
     private VBoxContainer? _historyRows;
     private Label? _historyTitle;
-    private OptionButton? _historySortOption;
-    private OptionButton? _historyOrderOption;
+    private OptionButton? _historySortPrimaryOption;
+    private OptionButton? _historySortPrimaryOrderOption;
+    private OptionButton? _historySortSecondaryOption;
+    private OptionButton? _historySortSecondaryOrderOption;
     private float _historyOpenT; // 0 = 收起，1 = 展开
     private bool _historyOpenTarget;
 
@@ -262,10 +264,26 @@ public sealed partial class SongSelectScreen : Screen
         Grade = 3,
         TopJudge = 4,
         BottomJudge = 5,
+        // 追加在末尾，保证旧存档里的数字仍指向原来的字段。
+        Rate = 6,
     }
 
-    private static HistorySortMode _historySortMode = HistorySortMode.PlayTime;
-    private static bool _historySortAscending = true;
+    /// <summary>下拉框里的字段顺序（与枚举值解耦，倍速放在时间后面便于选）。</summary>
+    private static readonly HistorySortMode[] HistorySortChoices =
+    {
+        HistorySortMode.PlayTime,
+        HistorySortMode.Rate,
+        HistorySortMode.Accuracy,
+        HistorySortMode.MaxCombo,
+        HistorySortMode.Grade,
+        HistorySortMode.TopJudge,
+        HistorySortMode.BottomJudge,
+    };
+
+    private static HistorySortMode _historySortPrimary = HistorySortMode.PlayTime;
+    private static bool _historySortPrimaryAscending = true;
+    private static HistorySortMode _historySortSecondary = HistorySortMode.Accuracy;
+    private static bool _historySortSecondaryAscending = false;
 
     /// <summary>上次在选歌界面选中的歌曲文件夹（跨实例记忆，回到选歌界面时恢复选中）。</summary>
     private static string _lastSelectedFolder = "";
@@ -313,8 +331,23 @@ public sealed partial class SongSelectScreen : Screen
         _collectionMode = Math.Max(0, state.CollectionMode);
         _favoritesOnly = state.FavoritesOnly;
         _listenAsPlayer = state.ListenAsPlayer;
-        _historySortMode = (HistorySortMode)Math.Clamp(state.HistorySort, 0, 5);
-        _historySortAscending = state.HistorySortAscending;
+        _historySortPrimary = (HistorySortMode)Math.Clamp(state.HistorySort, 0, (int)HistorySortMode.Rate);
+        _historySortPrimaryAscending = state.HistorySortAscending;
+        if (state.HistorySortSecondary >= 0)
+        {
+            _historySortSecondary = (HistorySortMode)Math.Clamp(
+                state.HistorySortSecondary, 0, (int)HistorySortMode.Rate);
+            _historySortSecondaryAscending = state.HistorySortSecondaryAscending;
+        }
+        else
+        {
+            // 旧存档只有单排序：还原以前「主字段 → 准确率 → 时间」的实际效果。
+            // 主字段本来就是准确率时，次排序用游玩时间，避免两行都显示准确率。
+            _historySortSecondary = _historySortPrimary == HistorySortMode.Accuracy
+                ? HistorySortMode.PlayTime
+                : HistorySortMode.Accuracy;
+            _historySortSecondaryAscending = _historySortPrimaryAscending;
+        }
 
         _collapsedGroups.Clear();
         if (state.CollapsedGroups != null)
@@ -336,8 +369,10 @@ public sealed partial class SongSelectScreen : Screen
         CollectionMode = _collectionMode,
         FavoritesOnly = _favoritesOnly,
         ListenAsPlayer = _listenAsPlayer,
-        HistorySort = (int)_historySortMode,
-        HistorySortAscending = _historySortAscending,
+        HistorySort = (int)_historySortPrimary,
+        HistorySortAscending = _historySortPrimaryAscending,
+        HistorySortSecondary = (int)_historySortSecondary,
+        HistorySortSecondaryAscending = _historySortSecondaryAscending,
         CollapsedGroups = new List<string>(_collapsedGroups),
     };
 
@@ -3519,42 +3554,44 @@ public sealed partial class SongSelectScreen : Screen
         drawerClose.CustomMinimumSize = new Vector2(Ui.Px(30), Ui.Px(30));
         head.AddChild(drawerClose);
 
-        // 排序条：排序字段 + 正序/逆序。
-        var sortRow = new HBoxContainer();
-        sortRow.AddThemeConstantOverride("separation", 6);
-        box.AddChild(sortRow);
+        // 排序条：主排序 / 次排序，各自带正序、逆序。
+        var primaryRow = BuildHistorySortRow(
+            "scores.sortPrimary", _historySortPrimary, _historySortPrimaryAscending,
+            out _historySortPrimaryOption, out _historySortPrimaryOrderOption);
+        box.AddChild(primaryRow);
 
-        var sortLabel = Ui.MakeMonoLabel(Ui.T("scores.sortBy"), Ui.Fs(10), TextDim);
-        sortLabel.VerticalAlignment = VerticalAlignment.Center;
-        sortRow.AddChild(sortLabel);
-
-        _historySortOption = Ui.MakeOption(12);
-        _historySortOption.CustomMinimumSize = new Vector2(Ui.Px(190), Ui.Px(30));
-        Ui.FillOption(_historySortOption,
-            Ui.T("scores.sortTime"), Ui.T("scores.sortAcc"), Ui.T("scores.sortCombo"),
-            Ui.T("scores.sortGrade"), Ui.T("scores.sortTopJudge"), Ui.T("scores.sortBottomJudge"));
-        _historySortOption.Selected = (int)_historySortMode;
-        _historySortOption.ItemSelected += index =>
+        _historySortPrimaryOption!.ItemSelected += index =>
         {
-            _historySortMode = (HistorySortMode)Mathf.Clamp((int)index, 0, 5);
-            _historySortAscending = DefaultHistoryAscending(_historySortMode);
-            if (_historyOrderOption != null)
-                _historyOrderOption.Selected = _historySortAscending ? 0 : 1;
+            _historySortPrimary = HistorySortAt((int)index);
+            _historySortPrimaryAscending = DefaultHistoryAscending(_historySortPrimary);
+            if (_historySortPrimaryOrderOption != null)
+                _historySortPrimaryOrderOption.Selected = _historySortPrimaryAscending ? 0 : 1;
             RebuildHistoryRows();
         };
-        sortRow.AddChild(_historySortOption);
-        sortRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-
-        _historyOrderOption = Ui.MakeOption(12);
-        _historyOrderOption.CustomMinimumSize = new Vector2(Ui.Px(82), Ui.Px(30));
-        Ui.FillOption(_historyOrderOption, Ui.T("scores.sortAsc"), Ui.T("scores.sortDesc"));
-        _historyOrderOption.Selected = _historySortAscending ? 0 : 1;
-        _historyOrderOption.ItemSelected += index =>
+        _historySortPrimaryOrderOption!.ItemSelected += index =>
         {
-            _historySortAscending = index == 0;
+            _historySortPrimaryAscending = index == 0;
             RebuildHistoryRows();
         };
-        sortRow.AddChild(_historyOrderOption);
+
+        var secondaryRow = BuildHistorySortRow(
+            "scores.sortSecondary", _historySortSecondary, _historySortSecondaryAscending,
+            out _historySortSecondaryOption, out _historySortSecondaryOrderOption);
+        box.AddChild(secondaryRow);
+
+        _historySortSecondaryOption!.ItemSelected += index =>
+        {
+            _historySortSecondary = HistorySortAt((int)index);
+            _historySortSecondaryAscending = DefaultHistoryAscending(_historySortSecondary);
+            if (_historySortSecondaryOrderOption != null)
+                _historySortSecondaryOrderOption.Selected = _historySortSecondaryAscending ? 0 : 1;
+            RebuildHistoryRows();
+        };
+        _historySortSecondaryOrderOption!.ItemSelected += index =>
+        {
+            _historySortSecondaryAscending = index == 0;
+            RebuildHistoryRows();
+        };
 
         var scroll = new ScrollContainer
         {
@@ -3567,6 +3604,46 @@ public sealed partial class SongSelectScreen : Screen
         _historyRows.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(_historyRows);
     }
+
+    /// <summary>建一行「排序字段 + 正序/逆序」；主排序和次排序共用同一套布局。</summary>
+    private static HBoxContainer BuildHistorySortRow(
+        string labelKey, HistorySortMode mode, bool ascending,
+        out OptionButton sortOption, out OptionButton orderOption)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 6);
+
+        var label = Ui.MakeMonoLabel(Ui.T(labelKey), Ui.Fs(10), TextDim);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        sortOption = Ui.MakeOption(12);
+        sortOption.CustomMinimumSize = new Vector2(Ui.Px(190), Ui.Px(30));
+        Ui.FillOption(sortOption,
+            Ui.T("scores.sortTime"), Ui.T("scores.sortRate"), Ui.T("scores.sortAcc"),
+            Ui.T("scores.sortCombo"), Ui.T("scores.sortGrade"),
+            Ui.T("scores.sortTopJudge"), Ui.T("scores.sortBottomJudge"));
+        sortOption.Selected = HistorySortChoiceIndex(mode);
+        row.AddChild(sortOption);
+        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        orderOption = Ui.MakeOption(12);
+        orderOption.CustomMinimumSize = new Vector2(Ui.Px(82), Ui.Px(30));
+        Ui.FillOption(orderOption, Ui.T("scores.sortAsc"), Ui.T("scores.sortDesc"));
+        orderOption.Selected = ascending ? 0 : 1;
+        row.AddChild(orderOption);
+
+        return row;
+    }
+
+    private static int HistorySortChoiceIndex(HistorySortMode mode)
+    {
+        int index = Array.IndexOf(HistorySortChoices, mode);
+        return index < 0 ? 0 : index;
+    }
+
+    private static HistorySortMode HistorySortAt(int choiceIndex)
+        => HistorySortChoices[Mathf.Clamp(choiceIndex, 0, HistorySortChoices.Length - 1)];
 
     /// <summary>在历史成绩标签下方建「消息记录」标签；鼠标悬停弹出通知卡片列表。</summary>
     /// <summary>按窗口尺寸摆放滑出卡片：收起时几乎全在屏幕外，展开时整张滑进来。</summary>
@@ -3613,12 +3690,12 @@ public sealed partial class SongSelectScreen : Screen
     /// <summary>重建消息记录卡片（最新在上）。</summary>
     /// <summary>历史成绩排序字段切换时的默认方向。</summary>
     private static bool DefaultHistoryAscending(HistorySortMode mode)
-        => mode is HistorySortMode.PlayTime or HistorySortMode.Grade or HistorySortMode.BottomJudge;
+        => mode is HistorySortMode.PlayTime or HistorySortMode.Rate
+            or HistorySortMode.Grade or HistorySortMode.BottomJudge;
 
-    /// <summary>历史成绩按当前字段排序；同分时第二级按 Accuracy，方向跟随正序/逆序。</summary>
-    private int CompareHistoryRecords(ScoreRecord a, ScoreRecord b, JudgeSet gradeSet)
-    {
-        int cmp = _historySortMode switch
+    /// <summary>单个排序字段的比较（不处理方向）。</summary>
+    private static int CompareHistoryField(ScoreRecord a, ScoreRecord b, JudgeSet gradeSet, HistorySortMode mode)
+        => mode switch
         {
             HistorySortMode.PlayTime => a.AtUtc.CompareTo(b.AtUtc),
             HistorySortMode.Accuracy => a.Accuracy.CompareTo(b.Accuracy),
@@ -3627,18 +3704,22 @@ public sealed partial class SongSelectScreen : Screen
             HistorySortMode.TopJudge => HistoryJudgeCount(a, 0).CompareTo(HistoryJudgeCount(b, 0)),
             HistorySortMode.BottomJudge => HistoryJudgeCount(a, a.JudgeCounts.Length - 1)
                 .CompareTo(HistoryJudgeCount(b, b.JudgeCounts.Length - 1)),
+            HistorySortMode.Rate => a.Rate.CompareTo(b.Rate),
             _ => 0,
         };
 
-        if (!_historySortAscending) cmp = -cmp;
+    /// <summary>历史成绩按主排序、次排序两级字段排序，方向各自独立；仍相同则按游玩时间倒序兜底。</summary>
+    private int CompareHistoryRecords(ScoreRecord a, ScoreRecord b, JudgeSet gradeSet)
+    {
+        int cmp = CompareHistoryField(a, b, gradeSet, _historySortPrimary);
+        if (!_historySortPrimaryAscending) cmp = -cmp;
         if (cmp != 0) return cmp;
 
-        // 第二级固定按 Accuracy；正序/逆序跟随主排序。
-        int acc = a.Accuracy.CompareTo(b.Accuracy);
-        if (!_historySortAscending) acc = -acc;
-        if (acc != 0) return acc;
-        int timeCmp = a.AtUtc.CompareTo(b.AtUtc);
-        return _historySortAscending ? timeCmp : -timeCmp;
+        cmp = CompareHistoryField(a, b, gradeSet, _historySortSecondary);
+        if (!_historySortSecondaryAscending) cmp = -cmp;
+        if (cmp != 0) return cmp;
+
+        return b.AtUtc.CompareTo(a.AtUtc);
     }
 
     private static int HistoryJudgeCount(ScoreRecord rec, int index)

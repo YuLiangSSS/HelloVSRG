@@ -20,8 +20,13 @@ public sealed class SongSelectStateData
     public int CollectionMode { get; set; }
     public bool FavoritesOnly { get; set; }
     public bool ListenAsPlayer { get; set; }
+    /// <summary>历史成绩主排序字段（旧字段名保留，兼容已有存档）。</summary>
     public int HistorySort { get; set; }
     public bool HistorySortAscending { get; set; } = true;
+
+    /// <summary>历史成绩次排序字段；-1 = 旧存档没有这一项，由界面选默认值。</summary>
+    public int HistorySortSecondary { get; set; } = -1;
+    public bool HistorySortSecondaryAscending { get; set; }
     public List<string> CollapsedGroups { get; set; } = new();
 }
 
