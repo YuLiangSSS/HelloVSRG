@@ -32,6 +32,7 @@ public readonly struct RangeStat
 /// 全局按键 / 游玩统计。记录：
 /// - 累计按键数、累计游玩次数
 /// - 分 key（按物理按键名）按键数
+/// - 分键数（按实际生效键数）的各轨道按键数
 /// - 每天按键/游玩数（用于今天 / 3 天 / 7 天 / 两周 / 本月 / 最高月）
 /// - 本次运行（进程内）按键/游玩数
 ///
@@ -46,6 +47,10 @@ public static class StatsStore
         public long TotalPresses { get; set; }
         public long TotalPlays { get; set; }
         public Dictionary<string, int> PressByKey { get; set; } = new();
+
+        /// <summary>键数 → 各轨道按键数（下标 0 = 最左轨）。按实际生效键数记录，转键 Mod 计在转换后的键数上。</summary>
+        public Dictionary<int, int[]> PressByMode { get; set; } = new();
+
         public Dictionary<string, DayStat> Days { get; set; } = new();
     }
 
@@ -65,6 +70,9 @@ public static class StatsStore
     public static long TotalPlays { get { Load(); return _data.TotalPlays; } }
     public static IReadOnlyDictionary<string, int> PressByKey { get { Load(); return _data.PressByKey; } }
 
+    /// <summary>键数 → 各轨道按键数。没有记录的键数不会出现在这里。</summary>
+    public static IReadOnlyDictionary<int, int[]> PressByMode { get { Load(); return _data.PressByMode; } }
+
     public static void Load()
     {
         if (_loaded) return;
@@ -80,6 +88,7 @@ public static class StatsStore
             {
                 _data = model;
                 _data.PressByKey ??= new Dictionary<string, int>();
+                _data.PressByMode ??= new Dictionary<int, int[]>();
                 _data.Days ??= new Dictionary<string, DayStat>();
             }
         }
@@ -102,7 +111,10 @@ public static class StatsStore
     }
 
     /// <summary>记录一次按键（keyName = 物理按键名，如 "D"）。</summary>
-    public static void RecordPress(string keyName)
+    /// <param name="keyName">物理按键名。</param>
+    /// <param name="keyCount">实际生效键数（Mod 转键后的键数）；&lt;=0 时只记物理键。</param>
+    /// <param name="lane">轨道下标（0 起）；越界时只记物理键。</param>
+    public static void RecordPress(string keyName, int keyCount = 0, int lane = -1)
     {
         Load();
         SessionPresses++;
@@ -111,6 +123,16 @@ public static class StatsStore
         keyName = string.IsNullOrWhiteSpace(keyName) ? "?" : keyName.Trim();
         _data.PressByKey.TryGetValue(keyName, out int existing);
         _data.PressByKey[keyName] = existing + 1;
+
+        if (keyCount > 0 && lane >= 0 && lane < keyCount)
+        {
+            if (!_data.PressByMode.TryGetValue(keyCount, out var lanes) || lanes == null)
+                lanes = new int[keyCount];
+            if (lanes.Length < keyCount)
+                Array.Resize(ref lanes, keyCount);
+            lanes[lane]++;
+            _data.PressByMode[keyCount] = lanes;
+        }
 
         Today().Presses++;
 

@@ -4103,7 +4103,7 @@ public sealed partial class PlayScreen : Screen
 
             StatsStore.RecordPress(sourceKey != Key.None
                 ? KeyBindings.KeyName(sourceKey)
-                : KeyBindings.LaneName(_keyCount, column));
+                : KeyBindings.LaneName(_keyCount, column), _keyCount, column);
         }
     }
 

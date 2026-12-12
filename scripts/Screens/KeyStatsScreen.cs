@@ -9,9 +9,20 @@ using HelloVSRG.UI;
 
 namespace HelloVSRG.Screens;
 
-/// <summary>按键统计：顶部运行读数，中部按键盘分布，底部时间范围。</summary>
+/// <summary>按键统计：顶部运行读数，中部按键分布，底部时间范围。</summary>
 public sealed partial class KeyStatsScreen : Screen
 {
+    private OptionButton? _modeOption;
+    private LanePressChart? _laneChart;
+    private Label? _modeNameLabel;
+    private Label? _modeTotalLabel;
+    private Label? _modeLaneLabel;
+    private Label? _modeHint;
+    private readonly List<(int Mode, int Total)> _modeChoices = new();
+
+    /// <summary>当前选中的键数模式（跨界面保留；不在列表里时自动选按键最多的模式）。</summary>
+    private static int _selectedKeyMode;
+
     protected override void Build()
     {
         var margin = Ui.MakeScreenMargin(46, 22);
@@ -24,7 +35,10 @@ public sealed partial class KeyStatsScreen : Screen
         var header = Ui.MakeNavBar(Ui.T("keystats.title"), () => Game.Instance?.GoBack(),
             out var actions, "HELLOVSRG / KEY ANALYSIS", 30);
         column.AddChild(header);
-        actions.AddChild(Ui.MakeDangerButton(Ui.T("keystats.reset"), OnReset, Ui.Fs(12)));
+        // KeyCapButton 自己绘制文字，不受主题的最小宽度约束；给足宽度，避免“清空按键统计”被裁成“清空按键统”。
+        var resetButton = Ui.MakeDangerButton(Ui.T("keystats.reset"), OnReset, Ui.Fs(12));
+        resetButton.CustomMinimumSize = new Vector2(Ui.Px(150), Ui.Px(42));
+        actions.AddChild(resetButton);
 
         StatsStore.Load();
 
@@ -56,63 +70,148 @@ public sealed partial class KeyStatsScreen : Screen
         card.SizeFlagsStretchRatio = 1.3f;
 
         var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        box.AddThemeConstantOverride("separation", Ui.Px(6));
+        box.AddThemeConstantOverride("separation", Ui.Px(8));
         card.AddChild(box);
 
         var head = new HBoxContainer();
         head.AddThemeConstantOverride("separation", Ui.Px(8));
         head.AddChild(Ui.MakeSectionTitle(Ui.T("keystats.perKey"), 16));
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        head.AddChild(Ui.MakeMonoLabel("TOP 20 / COUNT", Ui.Fs(9), Ui.TextDim));
+
+        var modeCaption = Ui.MakeMonoLabel(Ui.T("keystats.keyMode"), Ui.Fs(9), Ui.TextDim);
+        modeCaption.VerticalAlignment = VerticalAlignment.Center;
+        head.AddChild(modeCaption);
+
+        _modeOption = Ui.MakeOption(12);
+        _modeOption.CustomMinimumSize = new Vector2(Ui.Px(166), Ui.Px(30));
+        _modeOption.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _modeOption.ItemSelected += index =>
+        {
+            if (index < 0 || index >= _modeChoices.Count) return;
+            _selectedKeyMode = _modeChoices[(int)index].Mode;
+            RefreshSelectedMode();
+        };
+        head.AddChild(_modeOption);
         box.AddChild(head);
 
-        var pressByKey = StatsStore.PressByKey.OrderByDescending(p => p.Value).Take(20).ToList();
-        if (pressByKey.Count == 0)
-        {
-            box.AddChild(EmptyState());
-            return card;
-        }
+        var summaryRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
+        summaryRow.AddThemeConstantOverride("separation", Ui.Px(9));
 
-        var scroll = new ScrollContainer
+        _modeNameLabel = Ui.MakeDisplayLabel("—", Ui.Fs(22), Ui.Accent);
+        _modeNameLabel.VerticalAlignment = VerticalAlignment.Center;
+        summaryRow.AddChild(_modeNameLabel);
+
+        var rule = new ColorRect
         {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            Color = Ui.Accent with { A = 0.35f },
+            CustomMinimumSize = new Vector2(Ui.Px(1), Ui.Px(24)),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
         };
-        box.AddChild(scroll);
+        summaryRow.AddChild(rule);
 
-        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        rows.AddThemeConstantOverride("separation", Ui.Px(2));
-        scroll.AddChild(rows);
+        _modeTotalLabel = Ui.MakeDisplayLabel("0", Ui.Fs(28), Ui.Gold);
+        _modeTotalLabel.VerticalAlignment = VerticalAlignment.Center;
+        summaryRow.AddChild(_modeTotalLabel);
 
-        int max = Math.Max(1, pressByKey[0].Value);
-        foreach (var pair in pressByKey)
+        var unit = Ui.MakeMonoLabel(Ui.T("keystats.pressesUnit"), Ui.Fs(9), Ui.TextDim);
+        unit.VerticalAlignment = VerticalAlignment.Center;
+        summaryRow.AddChild(unit);
+        summaryRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _modeLaneLabel = Ui.MakeMonoLabel("", Ui.Fs(9), Ui.TextDim);
+        _modeLaneLabel.VerticalAlignment = VerticalAlignment.Center;
+        summaryRow.AddChild(_modeLaneLabel);
+        box.AddChild(summaryRow);
+
+        _laneChart = new LanePressChart
         {
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(28)) };
-            row.AddThemeConstantOverride("separation", Ui.Px(9));
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        box.AddChild(_laneChart);
 
-            var key = Ui.MakeMonoLabel(pair.Key, Ui.Fs(12), Ui.Text);
-            key.CustomMinimumSize = new Vector2(Ui.Px(74), 0);
-            key.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(key);
+        _modeHint = Ui.MakeMonoLabel("", Ui.Fs(9), Ui.TextDim);
+        _modeHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(_modeHint);
 
-            var bar = new KeyUsageBar
-            {
-                Ratio = (float)pair.Value / max,
-                Tint = Ui.Accent,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                SizeFlagsVertical = SizeFlags.ShrinkCenter,
-            };
-            row.AddChild(bar);
+        RefreshModeChoices();
+        return card;
+    }
 
-            var count = Ui.MakeMonoLabel(pair.Value.ToString("000000"), Ui.Fs(11), Ui.Accent);
-            count.CustomMinimumSize = new Vector2(Ui.Px(72), 0);
-            count.HorizontalAlignment = HorizontalAlignment.Right;
-            count.VerticalAlignment = VerticalAlignment.Center;
-            row.AddChild(count);
-            rows.AddChild(row);
+    private void RefreshModeChoices()
+    {
+        if (_modeOption == null) return;
+
+        _modeChoices.Clear();
+        foreach (var pair in StatsStore.PressByMode)
+        {
+            int total = pair.Value?.Sum() ?? 0;
+            if (pair.Key > 0 && total > 0)
+                _modeChoices.Add((pair.Key, total));
+        }
+        _modeChoices.Sort((a, b) => a.Mode.CompareTo(b.Mode));
+
+        _modeOption.Clear();
+        foreach (var choice in _modeChoices)
+            _modeOption.AddItem(Ui.T("keystats.modeOption", choice.Mode, choice.Total.ToString("N0")));
+
+        if (_modeChoices.Count == 0)
+        {
+            _modeOption.Disabled = true;
+            _modeNameLabel!.Text = "—";
+            _modeTotalLabel!.Text = "0";
+            _modeLaneLabel!.Text = "";
+            _modeHint!.Text = StatsStore.TotalPresses > 0
+                ? Ui.T("keystats.modeLegacy")
+                : Ui.T("keystats.modeEmpty");
+            _laneChart!.SetData(Array.Empty<int>(), Array.Empty<string>(), Ui.T("keystats.modeEmpty"));
+            return;
         }
 
-        return card;
+        _modeOption.Disabled = false;
+        int selectedIndex = _modeChoices.FindIndex(c => c.Mode == _selectedKeyMode);
+        if (selectedIndex < 0)
+        {
+            // 首次进入/旧选择失效时选按键量最大的模式，通常是玩家最常玩的键数。
+            selectedIndex = 0;
+            for (int i = 1; i < _modeChoices.Count; i++)
+                if (_modeChoices[i].Total > _modeChoices[selectedIndex].Total)
+                    selectedIndex = i;
+            _selectedKeyMode = _modeChoices[selectedIndex].Mode;
+        }
+
+        _modeOption.Selected = selectedIndex;
+        RefreshSelectedMode();
+    }
+
+    private void RefreshSelectedMode()
+    {
+        if (_laneChart == null || _modeNameLabel == null || _modeTotalLabel == null || _modeLaneLabel == null)
+            return;
+
+        int mode = _selectedKeyMode;
+        if (mode <= 0) return;
+
+        var stored = StatsStore.PressByMode.TryGetValue(mode, out var lanes) && lanes != null
+            ? lanes
+            : Array.Empty<int>();
+        var values = new int[mode];
+        for (int i = 0; i < mode && i < stored.Length; i++)
+            values[i] = Math.Max(0, stored[i]);
+
+        int total = values.Sum();
+        _modeNameLabel.Text = $"{mode}K";
+        _modeTotalLabel.Text = total.ToString("N0");
+        _modeLaneLabel.Text = Ui.T("keystats.laneCount", mode);
+
+        var keys = KeyBindings.GetLanes(mode);
+        var keyLabels = new string[mode];
+        for (int i = 0; i < mode; i++)
+            keyLabels[i] = keys.Length > i && keys[i] != Key.None ? KeyBindings.KeyName(keys[i]) : "";
+
+        _laneChart.SetData(values, keyLabels, Ui.T("keystats.modeEmpty"));
+        _modeHint!.Text = Ui.T("keystats.modeNote");
     }
 
     private Control BuildRangeCard()
@@ -178,22 +277,6 @@ public sealed partial class KeyStatsScreen : Screen
         row.AddChild(value);
         parent.AddChild(row);
         parent.AddChild(Ui.MakeDivider(new Color(1f, 0.95f, 0.86f, 0.045f)));
-    }
-
-    private static Control EmptyState()
-    {
-        var center = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        var box = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        box.AddThemeConstantOverride("separation", Ui.Px(7));
-        center.AddChild(box);
-        var title = Ui.MakeDisplayLabel(Ui.T("keystats.empty"), Ui.Fs(19), Colors.White);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        box.AddChild(title);
-        var desc = Ui.MakeLabel(Ui.T("keystats.emptyDesc"), Ui.Fs(12), Ui.TextDim, true);
-        desc.HorizontalAlignment = HorizontalAlignment.Center;
-        desc.CustomMinimumSize = new Vector2(Ui.Px(280), 0);
-        box.AddChild(desc);
-        return center;
     }
 
     private void OnReset()
