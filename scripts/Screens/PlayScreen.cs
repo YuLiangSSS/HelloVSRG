@@ -47,6 +47,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>谱面的滚动速度时间轴（SV）。无 SV 时是平直时间轴。</summary>
     private SvTimeline _svTimeline = SvTimeline.Flat;
 
+    /// <summary>本局是否启用了 Constant Speed；用于绕过所有 BPM/SV 滚动计算。</summary>
+    private bool _constantSpeed;
+
     /// <summary>第一颗音符的时间（毫秒）。在此之前是前摇，固定 1x，不吃谱面开头的 SV。</summary>
     private double _firstNoteTime = double.PositiveInfinity;
 
@@ -514,7 +517,8 @@ public sealed partial class PlayScreen : Screen
         if (_practice.Enabled) ApplyPracticeNoteFilter();
 
         // Constant Speed 等 Mod 可以忽略谱面的 BPM / SV 变速
-        _svTimeline = _mods.IgnoresScrollVelocity ? SvTimeline.Flat : chart.ScrollTimeline;
+        _constantSpeed = _mods.IgnoresScrollVelocity || _mods.IsActive("constant");
+        _svTimeline = _constantSpeed ? SvTimeline.Flat : chart.ScrollTimeline;
 
         // 前摇固定 1x：谱面开头常见的 0.9x 等 SV 是给正式段落用的，
         // 不能让准备阶段慢一拍、到第一颗音符时又突然变快。
@@ -1826,11 +1830,11 @@ public sealed partial class PlayScreen : Screen
     /// 之后按谱面的 BPM / SV 时间轴计算。判定时间完全不受影响。
     /// </summary>
     private double VisualScrollDistance(double fromMs, double toMs)
-        => _svTimeline.DistanceWithFlatLeadIn(fromMs, toMs, _firstNoteTime);
+        => _constantSpeed ? toMs - fromMs : _svTimeline.DistanceWithFlatLeadIn(fromMs, toMs, _firstNoteTime);
 
     /// <summary>当前实际用于画面/隐藏效果的 SV 倍率（前摇固定 1x）。</summary>
     private double VisualScrollMultiplier(double timeMs)
-        => timeMs < _firstNoteTime ? 1.0 : _svTimeline.MultiplierAt(timeMs);
+        => _constantSpeed || timeMs < _firstNoteTime ? 1.0 : _svTimeline.MultiplierAt(timeMs);
 
     /// <summary>音频播放位置为 0 时对应的歌曲时间（毫秒）。</summary>
     private double AudioStartSongTime()
@@ -4993,7 +4997,9 @@ public sealed partial class PlayScreen : Screen
             }
             if (_drawColumnColors.Length != keys) RefreshColumnColors();
 
-            _drawModScroll = (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
+            _drawModScroll = _game._constantSpeed
+                ? 1f
+                : (float)_game._mods.ScrollSpeedMultiplier(_game._visualSongTime);
             if (_drawModScroll <= 0.001f) _drawModScroll = 1f;
             float svMultiplier = CurrentSvMultiplier();
             for (int c = 0; c < keys; c++)
