@@ -443,7 +443,8 @@ public sealed partial class SettingsScreen : Screen
         foreach (var res in Settings.Resolutions) labels.Add($"{res.X} × {res.Y}");
         Ui.FillOption(resolution, labels.ToArray());
         int current = Array.IndexOf(Settings.Resolutions, Settings.Resolution);
-        resolution.Selected = current >= 0 ? current : 3;
+        if (current < 0) current = Math.Max(0, Array.IndexOf(Settings.Resolutions, new Vector2I(1600, 900)));
+        resolution.Selected = current;
         resolution.ItemSelected += index =>
         {
             int i = Mathf.Clamp((int)index, 0, Settings.Resolutions.Length - 1);

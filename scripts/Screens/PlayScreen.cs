@@ -1204,7 +1204,8 @@ public sealed partial class PlayScreen : Screen
     private void ApplyFastSlowLayout(HudConfig config)
     {
         if (_fastSlow == null) return;
-        var rect = HudLayout.GetRect(config, HudLayout.Element.FastSlow, HudDesignSize,
+        var hudViewport = _hudStage?.Size ?? HudDesignSize;
+        var rect = HudLayout.GetRect(config, HudLayout.Element.FastSlow, hudViewport,
             HudJudgeLineY(), HudTrackCenterX(), _keyCount);
         _fastSlow.Position = rect.Position;
         _fastSlow.Size = rect.Size;
@@ -1222,16 +1223,20 @@ public sealed partial class PlayScreen : Screen
         }
     }
 
-    /// <summary>把 1600×900 的 HUD 逻辑画布等比铺到当前 PlayScreen 的实际尺寸。</summary>
+    /// <summary>
+    /// 把 HUD 逻辑画布铺到当前 PlayScreen 的实际尺寸。
+    /// 高度始终作为缩放基准（与 osu 的 480 高判定坐标系一致），宽度按屏幕比例扩展，
+    /// 这样 16:10 下只增加横向安全区，不会把文字和图标纵向拉长。
+    /// </summary>
     private void UpdateHudStageTransform()
     {
         if (_hudStage == null) return;
 
         var size = Size;
         if (size.X < 2f || size.Y < 2f) size = GetViewportRect().Size;
-        _hudStage.Scale = new Vector2(
-            Mathf.Max(0.01f, size.X / HudDesignSize.X),
-            Mathf.Max(0.01f, size.Y / HudDesignSize.Y));
+        float uniformScale = Mathf.Max(0.01f, size.Y / HudDesignSize.Y);
+        _hudStage.Scale = new Vector2(uniformScale, uniformScale);
+        _hudStage.Size = new Vector2(size.X / uniformScale, HudDesignSize.Y);
     }
 
     /// <summary>把轨道/判定线的局部坐标换算回 HUD 逻辑画布坐标。</summary>
@@ -1259,7 +1264,7 @@ public sealed partial class PlayScreen : Screen
 
     private void BuildHud()
     {
-        // HUD 先画在固定 1600×900 的逻辑画布上，再整体缩放到实际窗口尺寸。
+        // HUD 先画在 900 高的逻辑画布上（宽度随屏幕比例扩展），再整体缩放到实际窗口尺寸。
         // 这样全屏游玩与编辑器里的小屏预览共用同一套坐标，不会出现部分控件只缩位置、不缩内容。
         _hudStage = new Control
         {
@@ -4162,15 +4167,16 @@ public sealed partial class PlayScreen : Screen
 
         float centerX = HudTrackCenterX();
 
+        float hudHeight = _hudStage?.Size.Y ?? HudDesignSize.Y;
         float y;
         if (_skin is { HasKeyModeConfig: true })
         {
-            float scale = HudDesignSize.Y / ManiaSkinAssets.LogicalHeight;
+            float scale = hudHeight / ManiaSkinAssets.LogicalHeight;
             y = Mathf.Clamp(_skin.Config.ComboPosition, 0f, ManiaSkinAssets.LogicalHeight) * scale;
         }
         else
         {
-            y = HudDesignSize.Y * 0.22f;
+            y = hudHeight * 0.22f;
         }
 
         // Label 的宽度随文字变化，用固定的居中锚点

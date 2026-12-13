@@ -178,10 +178,11 @@ public sealed partial class HudEditorScreen : Screen
         _skinPage.Visible = false;
         SwitchEditorPage(StartOnSkinPage ? EditorPage.Skin : EditorPage.Hud);
 
-        // 右：回放画面（PlayScreen 带 Autoplay）。固定 16:9，避免小屏时被左侧面板挤成变形比例。
+        // 右：回放画面（PlayScreen 带 Autoplay）。
+        // 预览比例跟随当前窗口，16:10 屏幕上也按 16:10 显示，避免小屏预览与全屏预览构图不一致。
         var playAspect = new AspectRatioContainer
         {
-            Ratio = 16f / 9f,
+            Ratio = PreviewAspectRatio(),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
@@ -229,6 +230,26 @@ public sealed partial class HudEditorScreen : Screen
         _fullscreenOverlay.AddChild(_exitFullscreenButton);
     }
 
+    /// <summary>实时预览比例跟随当前窗口，16:10 窗口下也会按 16:10 预览。</summary>
+    private float PreviewAspectRatio()
+    {
+        var viewport = GetViewportRect().Size;
+        if (viewport.X < 2f || viewport.Y < 2f) return 16f / 9f;
+        return Mathf.Clamp(viewport.X / viewport.Y, 4f / 3f, 21f / 9f);
+    }
+
+    private void RefreshPreviewAspect()
+    {
+        if (_playAspect is AspectRatioContainer aspect)
+            aspect.Ratio = PreviewAspectRatio();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized)
+            CallDeferred(nameof(RefreshPreviewAspect));
+    }
+
     private void ToggleFullscreen()
     {
         if (_fullscreenTween != null && _fullscreenTween.IsRunning()) return;
@@ -240,6 +261,7 @@ public sealed partial class HudEditorScreen : Screen
     {
         if (_playAspect == null || _playAspect.GetParent() == null) return;
 
+        RefreshPreviewAspect();
         _isFullscreen = true;
         _fullscreenButton.Text = Ui.T("hud.exitFullscreen");
         _exitFullscreenButton.Visible = true;
