@@ -93,6 +93,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>本局练习模式参数。</summary>
     private PracticeSettings _practice = new();
 
+    /// <summary>HUD 编辑器预览使用：不加载/播放自己的音频，跟随外部 MusicManager 当前歌曲。</summary>
+    public bool SuppressAudio { get; set; }
+
     /// <summary>本局实际使用的前摇（毫秒）。练习起跳与跳段落点都统一用它。</summary>
     private double _leadInMs = 500;
 
@@ -1066,14 +1069,17 @@ public sealed partial class PlayScreen : Screen
         _toast = new Toast();
         AddChild(_toast);
 
-        var stream = ChartLibrary.LoadAudio(_chart.AudioPath);
-        if (stream == null) GD.PushWarning($"音频缺失，静音游玩：{_chart.AudioPath}");
-        else
+        if (!SuppressAudio)
         {
-            _audio.Stream = stream;
-            // 速率 mod：默认音高与速度一起变（和 osu 的 DT/HT 一致）；
-            // 关闭「变速变调」时用总线 PitchShift 反向补偿，保持原音高。
-            ApplyAudioPitch(AudioPlaybackRate);
+            var stream = ChartLibrary.LoadAudio(_chart.AudioPath);
+            if (stream == null) GD.PushWarning($"音频缺失，静音游玩：{_chart.AudioPath}");
+            else
+            {
+                _audio.Stream = stream;
+                // 速率 mod：默认音高与速度一起变（和 osu 的 DT/HT 一致）；
+                // 关闭「变速变调」时用总线 PitchShift 反向补偿，保持原音高。
+                ApplyAudioPitch(AudioPlaybackRate);
+            }
         }
 
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
@@ -1616,6 +1622,17 @@ public sealed partial class PlayScreen : Screen
         if (!enabled) _seekDragging = false;
     }
 
+    /// <summary>HUD 编辑器皮肤页：把全局点击坐标换算成进度条比例并跳转。</summary>
+    public void SeekFromProgressBarGlobalPosition(Vector2 globalPosition)
+    {
+        if (_seekBar == null || !_seekBar.Visible) return;
+        var rect = _seekBar.GetGlobalRect();
+        if (!rect.HasPoint(globalPosition)) return;
+        float x = globalPosition.X - rect.Position.X;
+        float ratio = Mathf.Clamp((x - 6f) / Mathf.Max(1f, rect.Size.X - 12f), 0f, 1f);
+        OnSeekBarSeek(ratio);
+    }
+
     /// <summary>谱面总时长（毫秒），至少 1 毫秒避免除零。</summary>
     private double TotalSongMs() => _totalSongMs;
 
@@ -1623,7 +1640,13 @@ public sealed partial class PlayScreen : Screen
     private void OnSeekBarSeek(double ratio)
     {
         double target = ratio * TotalSongMs();
-        if (_autoplay != null) { SeekAutoplay(target); return; }
+        if (_autoplay != null)
+        {
+            SeekAutoplay(target);
+            // HUD 编辑器的实时预览没有自己的 AudioStreamPlayer，同步 seek 外部正在播放的歌曲。
+            if (SuppressAudio) Game.Instance?.Music?.Seek(target);
+            return;
+        }
         if (_replay != null) SeekReplay(target);
     }
 

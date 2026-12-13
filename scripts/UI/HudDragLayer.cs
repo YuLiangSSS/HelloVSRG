@@ -21,6 +21,9 @@ public sealed partial class HudDragLayer : Control
     private HudLayout.Element _selected;
     private PlayScreen? _play;
 
+    /// <summary>false = 当前是皮肤编辑页：不拖 HUD、不画选框，只用于空白点击和进度条转发。</summary>
+    public bool AllowEditing = true;
+
     /// <summary>吸附开关（用户可设置）。</summary>
     public bool SnapEnabled = true;
 
@@ -146,6 +149,17 @@ public sealed partial class HudDragLayer : Control
 
             // 点击任意 HUD 控件时先选中它（全屏时没有左侧属性栏，也能直接点选编辑）。
             HudLayout.Element? clickedElement = HitVisibleElement(pos);
+
+            // 皮肤编辑页不需要拖 HUD：空白点击用于进出全屏，进度条点击转发为 seek。
+            if (!AllowEditing)
+            {
+                if (clickedElement == HudLayout.Element.ProgressBar)
+                    ProgressBarClicked?.Invoke(mb.GlobalPosition);
+                else if (!clickedElement.HasValue)
+                    EmptyAreaClicked?.Invoke();
+                AcceptEvent();
+                return;
+            }
             if (clickedElement.HasValue && clickedElement.Value != _selected)
             {
                 _selected = clickedElement.Value;
@@ -215,6 +229,9 @@ public sealed partial class HudDragLayer : Control
 
     /// <summary>点击所有可见 HUD 控件以外的空白时触发（用于全屏/小屏切换）。</summary>
     public event Action? EmptyAreaClicked;
+
+    /// <summary>皮肤编辑页点击进度条时触发，参数为全局鼠标坐标。</summary>
+    public event Action<Vector2>? ProgressBarClicked;
 
     private void Accepted()
     {
@@ -528,6 +545,7 @@ public sealed partial class HudDragLayer : Control
 
     public override void _Draw()
     {
+        if (!AllowEditing) return;
         var sel = RectOf(_selected);
 
         if (_selected == HudLayout.Element.Kps && _config.KpsSplit)

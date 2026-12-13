@@ -166,7 +166,7 @@ public sealed partial class SkinEditorScreen : Screen
         _paramBox.AddChild(note);
 
         // 小屏预览和实际游玩窗口尺寸不同，长条缩尾可能看起来有细微差异。
-        var previewNote = Ui.MakeLabel(Ui.T("skin.holdTrimPreviewNote"), 12, new Color("a33c3c"));
+        var previewNote = Ui.MakeLabel(Ui.T("skin.holdTrimPreviewNote"), 14, new Color("a33c3c"));
         previewNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(previewNote);
 

@@ -70,6 +70,7 @@ public sealed partial class HudEditorScreen : Screen
 
     private Control _header = null!;
     private Control _leftPanel = null!;
+    private Control _playAspect = null!;
     private Control _playHolder = null!;
     private Control _playHolderParent = null!;
     private Control _fullscreenOverlay = null!;
@@ -177,10 +178,19 @@ public sealed partial class HudEditorScreen : Screen
         _skinPage.Visible = false;
         SwitchEditorPage(StartOnSkinPage ? EditorPage.Skin : EditorPage.Hud);
 
-        // 右：回放画面（PlayScreen 带 Autoplay）
+        // 右：回放画面（PlayScreen 带 Autoplay）。固定 16:9，避免小屏时被左侧面板挤成变形比例。
+        var playAspect = new AspectRatioContainer
+        {
+            Ratio = 16f / 9f,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        body.AddChild(playAspect);
+        _playAspect = playAspect;
+
         var playHolder = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         playHolder.SizeFlagsVertical = SizeFlags.ExpandFill;
-        body.AddChild(playHolder);
+        playAspect.AddChild(playHolder);
         _playHolder = playHolder;
         _playHolderParent = body;
 
@@ -221,7 +231,7 @@ public sealed partial class HudEditorScreen : Screen
 
     private void EnterFullscreen()
     {
-        if (_playHolder == null || _playHolder.GetParent() == null) return;
+        if (_playAspect == null || _playAspect.GetParent() == null) return;
 
         _isFullscreen = true;
         _fullscreenButton.Text = Ui.T("hud.exitFullscreen");
@@ -229,18 +239,18 @@ public sealed partial class HudEditorScreen : Screen
 
         var full = Size;
         if (full.X < 2 || full.Y < 2) full = GetViewportRect().Size;
-        var smallRect = _playHolder.GetGlobalRect();
+        var smallRect = _playAspect.GetGlobalRect();
         _fullscreenSmallScale = new Vector2(
             Mathf.Max(0.02f, smallRect.Size.X / Mathf.Max(1f, full.X)),
             Mathf.Max(0.02f, smallRect.Size.Y / Mathf.Max(1f, full.Y)));
         _fullscreenSmallPosition = smallRect.GetCenter() - full * 0.5f;
 
-        _playHolderParent.RemoveChild(_playHolder);
-        _fullscreenOverlay.AddChild(_playHolder);
+        _playHolderParent.RemoveChild(_playAspect);
+        _fullscreenOverlay.AddChild(_playAspect);
         _fullscreenOverlay.MoveChild(_exitFullscreenButton, -1);
-        _playHolder.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _playHolder.Position = Vector2.Zero;
-        _playHolder.Size = full;
+        _playAspect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _playAspect.Position = Vector2.Zero;
+        _playAspect.Size = full;
 
         _fullscreenOverlay.Visible = true;
         _fullscreenOverlay.PivotOffset = full * 0.5f;
@@ -274,12 +284,12 @@ public sealed partial class HudEditorScreen : Screen
 
     private void FinishExitFullscreen()
     {
-        if (_isFullscreen || _playHolder == null || _fullscreenOverlay == null) return;
-        _fullscreenOverlay.RemoveChild(_playHolder);
-        _playHolderParent.AddChild(_playHolder);
-        _playHolder.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
-        _playHolder.Size = Vector2.Zero;
-        _playHolder.Position = Vector2.Zero;
+        if (_isFullscreen || _playAspect == null || _fullscreenOverlay == null) return;
+        _fullscreenOverlay.RemoveChild(_playAspect);
+        _playHolderParent.AddChild(_playAspect);
+        _playAspect.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+        _playAspect.Size = Vector2.Zero;
+        _playAspect.Position = Vector2.Zero;
         _fullscreenOverlay.Visible = false;
         _fullscreenOverlay.Scale = Vector2.One;
         _fullscreenOverlay.Position = Vector2.Zero;
@@ -317,10 +327,12 @@ public sealed partial class HudEditorScreen : Screen
         bool hudPage = _editorPage == EditorPage.Hud;
         if (_dragLayer != null)
         {
-            _dragLayer.MouseFilter = hudPage ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-            _dragLayer.Visible = hudPage;
+            _dragLayer.AllowEditing = hudPage;
+            _dragLayer.Visible = true;
+            _dragLayer.MouseFilter = MouseFilterEnum.Stop;
         }
-        _play?.SetSeekBarInteractive(!hudPage);
+        // 皮肤页由 HudDragLayer 把进度条点击转发给 PlayScreen，避免拖拽层挡住进度条。
+        _play?.SetSeekBarInteractive(false);
     }
 
     private void RefreshEditorTabStyles()
@@ -827,8 +839,10 @@ public sealed partial class HudEditorScreen : Screen
     private async void StartAutoplay(Control holder)
     {
         // 预览当前正在播放/选中的那首歌和难度；没有播放上下文时才退回曲库第一首。
-        var chart = Game.Instance?.Music?.CurrentChart;
-        var musicSong = Game.Instance?.Music?.CurrentSong;
+        var music = Game.Instance?.Music;
+        bool useExternalMusic = music?.CurrentSong != null && music.CurrentChart != null;
+        var chart = music?.CurrentChart;
+        var musicSong = music?.CurrentSong;
         if (chart == null && musicSong is { Charts.Count: > 0 })
             chart = musicSong.Charts[0];
 
@@ -869,12 +883,15 @@ public sealed partial class HudEditorScreen : Screen
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
         _autoplay = new Autoplay(chart, _judgeSet, chart.KeyCount);
         _autoplay.Playing = true;
-        _autoplay.Seek(chart.Notes.Length > 0
-            ? Math.Max(0, chart.Notes[0].Time - 1500)
-            : 0);
+        double startMs = useExternalMusic ? music!.DisplayPositionMs : 0;
+        if (startMs <= 0 && chart.Notes.Length > 0)
+            startMs = Math.Max(0, chart.Notes[0].Time - 1500);
+        _autoplay.Seek(startMs);
 
         _play = new PlayScreen();
         _play.EmbeddedPreview = true;
+        // 有外部歌曲时不再加载自己的音频，直接用 MusicManager 正在播的时间节点做视觉预览。
+        _play.SuppressAudio = useExternalMusic;
         _play.Setup(chart, _autoplay);
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);
@@ -889,6 +906,7 @@ public sealed partial class HudEditorScreen : Screen
         _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
         _dragLayer.ElementClicked += SelectElement;
         _dragLayer.EmptyAreaClicked += ToggleFullscreen;
+        _dragLayer.ProgressBarClicked += pos => _play?.SeekFromProgressBarGlobalPosition(pos);
         ApplyEditorPageState();
     }
 
