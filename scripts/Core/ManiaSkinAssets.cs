@@ -15,6 +15,12 @@ public sealed class SkinTexture
     /// <summary>纹理像素尺寸缓存：DisplaySize 每帧被大量访问，避免反复走引擎 GetSize()。</summary>
     public readonly Vector2 PixelSize;
 
+    /// <summary>
+    /// 原图未裁剪时的像素尺寸。超长皮肤图会被裁到 GPU 上限，
+    /// 但长条体取样比例必须按原图高度计算，否则圆头会被放大/拉伸。
+    /// </summary>
+    public readonly Vector2 SourcePixelSize;
+
     private bool? _fullyTransparent;
     private Rect2I? _opaqueBounds;
 
@@ -120,11 +126,15 @@ public sealed class SkinTexture
 
     public float PixelHeight => PixelSize.Y;
 
-    public SkinTexture(Texture2D texture, float scaleAdjust)
+    /// <summary>原图像素高度（裁剪前）。</summary>
+    public float SourcePixelHeight => SourcePixelSize.Y;
+
+    public SkinTexture(Texture2D texture, float scaleAdjust, Vector2? sourcePixelSize = null)
     {
         Texture = texture;
         ScaleAdjust = scaleAdjust;
         PixelSize = texture.GetSize();
+        SourcePixelSize = sourcePixelSize ?? PixelSize;
     }
 }
 
@@ -263,8 +273,8 @@ public sealed class ManiaSkinAssets
         // 先试 @2x（lazer: 优先高清图），再试普通图
         foreach (var (candidate, scale) in new[] { (name + "@2x", 2f), (name, 1f) })
         {
-            var texture = SkinLibrary.LoadSprite(skin, candidate);
-            if (texture != null) return new SkinTexture(texture, scale);
+            var texture = SkinLibrary.LoadSprite(skin, candidate, out Vector2 sourcePixelSize);
+            if (texture != null) return new SkinTexture(texture, scale, sourcePixelSize);
         }
 
         return null;

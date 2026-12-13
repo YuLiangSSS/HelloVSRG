@@ -48,6 +48,7 @@ public static class SkinLibrary
     public static string SkinPath => Path.Combine(AppPaths.DataRoot, SkinDirName);
 
     private static readonly Dictionary<string, ImageTexture> TextureCache = new();
+    private static readonly Dictionary<string, Vector2> SourceSizeCache = new();
     private static readonly Dictionary<string, bool> ExistsCache = new();
 
     private static readonly object ScanCacheGate = new();
@@ -321,6 +322,7 @@ public static class SkinLibrary
 
             ExistsCache.Clear();
             TextureCache.Clear();
+            SourceSizeCache.Clear();
             InvalidateScanCache();
             RaiseImported();
 
@@ -514,7 +516,15 @@ public static class SkinLibrary
     /// 找不到返回 null。
     /// </summary>
     public static Texture2D? LoadSprite(SkinInfo skin, string spriteName)
+        => LoadSprite(skin, spriteName, out _);
+
+    /// <summary>
+    /// 同上，同时返回原图像素尺寸（不含裁剪）。长条体需要按原图高度计算取样比例，
+    /// 否则超长纹理被裁到 GPU 上限后，圆头尺寸会被错误放大。
+    /// </summary>
+    public static Texture2D? LoadSprite(SkinInfo skin, string spriteName, out Vector2 sourcePixelSize)
     {
+        sourcePixelSize = Vector2.Zero;
         if (skin.IsDefault || spriteName.Length == 0) return null;
 
         foreach (string candidate in new[] { spriteName + "@2x", spriteName })
@@ -522,7 +532,7 @@ public static class SkinLibrary
             if (!skin.Ini.Files.TryGetValue(candidate.ToLowerInvariant(), out string? relative)) continue;
 
             string path = Path.Combine(skin.FolderPath, relative.Replace('/', Path.DirectorySeparatorChar));
-            var texture = LoadTexture(path);
+            var texture = LoadTexture(path, out sourcePixelSize);
             if (texture != null) return texture;
         }
 
@@ -571,6 +581,7 @@ public static class SkinLibrary
     public static void ClearCaches()
     {
         TextureCache.Clear();
+        SourceSizeCache.Clear();
         ExistsCache.Clear();
         InvalidateScanCache();
     }
@@ -594,15 +605,23 @@ public static class SkinLibrary
                || skin.Ini.Files.ContainsKey((spriteName + "@2x").ToLowerInvariant());
     }
 
-    private static Texture2D? LoadTexture(string path)
+    private static Texture2D? LoadTexture(string path, out Vector2 sourcePixelSize)
     {
+        sourcePixelSize = Vector2.Zero;
         if (!File.Exists(path)) return null;
-        if (TextureCache.TryGetValue(path, out var cached) && GodotObject.IsInstanceValid(cached)) return cached;
+        if (TextureCache.TryGetValue(path, out var cached) && GodotObject.IsInstanceValid(cached))
+        {
+            if (SourceSizeCache.TryGetValue(path, out sourcePixelSize)) return cached;
+            sourcePixelSize = cached.GetSize();
+            return cached;
+        }
 
         try
         {
             var image = Image.LoadFromFile(path);
             if (image == null) return null;
+
+            sourcePixelSize = new Vector2(image.GetWidth(), image.GetHeight());
 
             // GPU 纹理尺寸有上限（常见 8192/16384）。皮肤里存在 128x40000 这种
             // 超长条贴图，直接上传会失败并连带整帧渲染报错。
@@ -611,6 +630,7 @@ public static class SkinLibrary
 
             var texture = ImageTexture.CreateFromImage(image);
             TextureCache[path] = texture;
+            SourceSizeCache[path] = sourcePixelSize;
             return texture;
         }
         catch (Exception e)

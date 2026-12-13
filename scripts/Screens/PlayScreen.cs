@@ -5283,9 +5283,13 @@ public sealed partial class PlayScreen : Screen
                                 var body = skin?.NoteBody[c] ?? skin?.Note[c];
                                 if (body != null)
                                 {
-                                    // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径
+                                    // 平铺型皮肤（NoteBodyStyle 2/3/4，或版本 ≥2.5）走「面尾缩短」路径。
+                                    // EZ2La NZ LN 这类皮肤用透明面尾 + 超长圆头面身图模拟削面效果：
+                                    // 面尾透明时，长条体本身要替代面尾渲染，并在长度不够时用底部单行补面身。
                                     bool shrink = skin?.BodyShouldRepeat ?? false;
-                                    DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop), bodyAlpha, shrink);
+                                    bool transparentTail = skin?.NoteTail[c] is { IsFullyTransparent: true };
+                                    DrawSkinBody(body, new Rect2(x, drawTop, w, drawBottom - drawTop),
+                                        bodyAlpha, shrink, transparentTail);
                                 }
                                 else
                                 {
@@ -5628,22 +5632,18 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>
-        /// 按 osu 的「面尾缩短」机制画长条体。
+        /// 按 osu 的「面尾缩短 / 削面」机制画长条体。
         ///
-        /// osu 皮肤用超长图（如 128x40000）实现这个效果：贴图顶部是锥形收窄段，
-        /// 下面是极长的均匀部分。同一张图配不同的长条长度时，只显示顶部那一小段
-        /// 就会呈现锥形，长条越长越接近全宽 —— 视觉上就是「面尾缩短」。
+        /// osu 皮肤用超长图（如 128x40000）实现这个效果：贴图顶部是圆头/锥形收窄段，
+        /// 下面是极长的均匀部分。这里按长条实际长度，从源图最顶端（包括透明留白）
+        /// 向下取样；源图高度使用裁剪前的原始尺寸，避免超长图裁到 GPU 上限后圆头被放大。
         ///
-        /// 这里按长条实际长度决定从贴图取样多少：用 32800 作为参考高度算比例，
-        /// 再从贴图底部取对应比例的高度画出来。长条短时只取到锥形部分。
+        /// 若皮肤的面尾本身是透明图（EZ2La NZ LN Hide Score 这类纯削面皮肤），
+        /// 长条体图片需要兼任面尾：当所需长度超过已裁切纹理时，顶部保留圆头纹理，
+        /// 剩余部分用裁切纹理最底部的单行像素重复铺成「假面身」，避免整张图纵向拉伸。
         /// </summary>
-        /// <summary>
-        /// 按 osu 的「面尾缩短」机制画长条体。
-        ///
-        /// 若皮肤提供了独立的「面身」小图（如拆分出来的纯色段），直接平铺拉伸即可，
-        /// 颜色均匀且不浪费纹理；否则回退到 osu 的 32800 参考高度取样方式。
-        /// </summary>
-        private void DrawSkinBody(SkinTexture texture, Rect2 rect, float alpha, bool shrinkTail)
+        private void DrawSkinBody(SkinTexture texture, Rect2 rect, float alpha, bool shrinkTail,
+            bool transparentTail)
         {
             float texH = texture.PixelHeight;
             float texW = texture.PixelWidth;
@@ -5663,11 +5663,36 @@ public sealed partial class PlayScreen : Screen
             // 与 osu 的「削面」皮肤机制一致：长条体按参考高度换算，
             // 从源图最顶端的透明像素开始向下取样（长度按实际长条高度占比）。
             // 顶部的透明留白是皮肤设计的一部分，不能跳过；方向本身保持不变。
+            // 注意：源图高度使用裁剪前的原始高度，否则超长图裁到 8192 后会把圆头放大。
+            float sourceH = Mathf.Max(1f, texture.SourcePixelHeight);
             float ratio = Mathf.Clamp(rect.Size.Y / ManiaSkinAssets.HoldBodyReferenceHeight, 0f, 1f);
-            float srcHeight = Mathf.Clamp(texH * ratio, 1f, texH);
-            float srcTop = 0f;
+            float wantedSourceH = Mathf.Max(1f, sourceH * ratio);
 
-            var src = new Rect2(0, srcTop, texW, srcHeight);
+            if (transparentTail && wantedSourceH > texH)
+            {
+                // 超长面条把裁切后的圆头部分用完后，不能整张图纵向拉伸：
+                // 顶部保留原始裁切图（含圆头和透明留白），剩余长度用裁切图最底部
+                // 的单行像素重复铺上去，作为「假面身」。
+                float topHeight = rect.Size.Y * (texH / wantedSourceH);
+                topHeight = Mathf.Clamp(topHeight, 0f, rect.Size.Y);
+                if (topHeight > 0.01f)
+                {
+                    DrawTextureRectRegion(texture.Texture,
+                        new Rect2(rect.Position, new Vector2(rect.Size.X, topHeight)),
+                        new Rect2(0, 0, texW, texH), NoteTint(alpha));
+                }
+
+                float fakeHeight = rect.Size.Y - topHeight;
+                if (fakeHeight > 0.01f)
+                {
+                    DrawTextureRectRegion(texture.Texture,
+                        new Rect2(rect.Position.X, rect.Position.Y + topHeight, rect.Size.X, fakeHeight),
+                        new Rect2(0, texH - 1f, texW, 1f), NoteTint(alpha));
+                }
+                return;
+            }
+
+            var src = new Rect2(0, 0, texW, Mathf.Min(wantedSourceH, texH));
             DrawTextureRectRegion(texture.Texture, rect, src, NoteTint(alpha));
         }
     }
