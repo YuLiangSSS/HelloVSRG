@@ -33,7 +33,6 @@ public sealed partial class HudDragLayer : Control
     /// <summary>是否正在拖拽、拖拽什么（本体/某个手柄）。</summary>
     private DragMode _dragMode;
     private Vector2 _dragStartMouse;
-    private Rect2 _dragStartRect;
     private HudConfig _dragStartConfig = new();
 
     /// <summary>拆分模式下正在拖拽的键格下标（-1 = 拖整体）。</summary>
@@ -50,7 +49,17 @@ public sealed partial class HudDragLayer : Control
     }
 
     /// <summary>吸附参考线（本帧画出的绿线，坐标为画布坐标）。</summary>
-    private readonly List<float> _guideLines = new();
+    private readonly List<float> _verticalGuides = new();
+    private readonly List<float> _horizontalGuides = new();
+
+    /// <summary>
+    /// 一条候选吸附线。Anchor：0=左/上边缘，1=中线，2=右/下边缘。
+    /// Priority：1=其它元素中心，2=其它元素边缘，3=屏幕边缘（屏幕中心单独优先处理）。
+    /// </summary>
+    private readonly record struct SnapTarget(float Line, int Priority, int Anchor);
+
+    /// <summary>一次吸附命中：把元素移动 <see cref="Delta"/> 后，边缘/中线会落在 <see cref="Line"/>。</summary>
+    private readonly record struct SnapMatch(float Delta, float Line);
 
     /// <summary>绑定回放画面与配置。</summary>
     public void Setup(PlayScreen play, HudConfig config, HudLayout.Element selected)
@@ -68,8 +77,6 @@ public sealed partial class HudDragLayer : Control
         _selected = el;
         QueueRedraw();
     }
-
-    private JudgeSet JudgeSet => _play?.JudgeSetRef ?? JudgeDefaults.OsuMania(8);
 
     private float JudgeLineY() => _play?.JudgeLineY() ?? Size.Y * 0.84f;
 
@@ -216,6 +223,9 @@ public sealed partial class HudDragLayer : Control
             {
                 _dragMode = DragMode.None;
                 _kpsCell = -1;
+                _verticalGuides.Clear();
+                _horizontalGuides.Clear();
+                QueueRedraw();
                 Accepted();
                 AcceptEvent();
             }
@@ -251,7 +261,8 @@ public sealed partial class HudDragLayer : Control
         float scale = Size.Y / 900f;
         float scaleX = Size.X / 1600f;
 
-        _guideLines.Clear();
+        _verticalGuides.Clear();
+        _horizontalGuides.Clear();
 
         // KPS 组件：整体移动 / 拆分后单键移动 / 缩放手柄改整体缩放
         if (_selected == HudLayout.Element.Kps)
@@ -287,6 +298,7 @@ public sealed partial class HudDragLayer : Control
                     cfg.KpsScale = Mathf.Max(0.2f, start.KpsScale - (float)(dragDelta.Y / 200f));
                     break;
             }
+            if (_dragMode == DragMode.Move && SnapEnabled) ApplySnap(cfg);
             _play?.ApplyHudConfig(cfg);
             QueueRedraw();
             return;
@@ -295,7 +307,8 @@ public sealed partial class HudDragLayer : Control
         switch (_dragMode)
         {
             case DragMode.Move:
-                ApplyMove(cfg, start, dragDelta, scale, scaleX);
+                ApplyMove(cfg, start, dragDelta, scaleX, scale);
+                if (SnapEnabled) ApplySnap(cfg);
                 break;
             case DragMode.ResizeN:
                 if (_selected == HudLayout.Element.JudgeText)
@@ -318,7 +331,7 @@ public sealed partial class HudDragLayer : Control
                 break;
             case DragMode.ResizeW:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth - (float)(dragDelta.X / scaleX));
-                if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth - (float)(dragDelta.X / scale));
+                if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth - (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth - (float)(dragDelta.X * 2 / scaleX));
                 if (_selected == HudLayout.Element.Image)
@@ -326,7 +339,7 @@ public sealed partial class HudDragLayer : Control
                 break;
             case DragMode.ResizeE:
                 if (_selected == HudLayout.Element.ErrorBar) cfg.ErrorBarWidth = Math.Max(120, start.ErrorBarWidth + (float)(dragDelta.X / scaleX));
-                if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth + (float)(dragDelta.X / scale));
+                if (_selected == HudLayout.Element.JudgeCounter) cfg.JudgeCounterWidth = Math.Max(80, start.JudgeCounterWidth + (float)(dragDelta.X / scaleX));
                 if (_selected == HudLayout.Element.ProgressBar)
                     cfg.ProgressBarWidth = Math.Max(200, start.ProgressBarWidth + (float)(dragDelta.X * 2 / scaleX));
                 if (_selected == HudLayout.Element.Image)
@@ -340,204 +353,266 @@ public sealed partial class HudDragLayer : Control
         QueueRedraw();
     }
 
-    private void ApplyMove(HudConfig cfg, HudConfig start, Vector2 delta, float scale, float scaleX)
+    private void ApplyMove(HudConfig cfg, HudConfig start, Vector2 delta, float scaleX, float scaleY)
     {
         switch (_selected)
         {
             case HudLayout.Element.ErrorBar:
             {
                 // 误差条水平居中，只支持上下移动
-                cfg.ErrorBarBottom = start.ErrorBarBottom - (float)(delta.Y / scale);
+                cfg.ErrorBarBottom = start.ErrorBarBottom - delta.Y / scaleY;
                 break;
             }
 
             case HudLayout.Element.JudgeCounter:
             {
-                cfg.JudgeCounterRight = start.JudgeCounterRight - (float)(delta.X / scale);
-                cfg.JudgeCounterY = Math.Clamp(start.JudgeCounterY + (float)(delta.Y / scale / Size.Y), 0f, 1f);
+                cfg.JudgeCounterRight = start.JudgeCounterRight - delta.X / scaleX;
+                // JudgeCounterY 是「可移动范围内的 0~1 比例」，不是直接的像素偏移。
+                float freeHeight = Mathf.Max(1f, Size.Y - 6f * start.JudgeCounterRowHeight * scaleY);
+                cfg.JudgeCounterY = Mathf.Clamp(start.JudgeCounterY + delta.Y / freeHeight, 0f, 1f);
                 break;
             }
 
             case HudLayout.Element.JudgeText:
             {
-                cfg.JudgeTextOffset = Math.Max(0, start.JudgeTextOffset - (float)(delta.Y / scale));
+                cfg.JudgeTextOffset = Math.Max(0, start.JudgeTextOffset - delta.Y / scaleY);
                 break;
             }
 
             case HudLayout.Element.Combo:
             {
-                cfg.ComboY = Math.Max(0, start.ComboY + (float)(delta.Y / scale));
+                cfg.ComboY = Math.Max(0, start.ComboY + delta.Y / scaleY);
                 break;
             }
 
             case HudLayout.Element.Accuracy:
             {
-                cfg.AccRight = Math.Max(0, start.AccRight - (float)(delta.X / scale));
-                cfg.ScorePos = Math.Max(0, start.ScorePos + (float)(delta.Y / scale));
+                cfg.AccRight = Math.Max(0, start.AccRight - delta.X / scaleX);
+                cfg.ScorePos = Math.Max(0, start.ScorePos + delta.Y / scaleY);
                 break;
             }
 
             case HudLayout.Element.ProgressBar:
             {
                 // 水平居中，只支持上下移动
-                cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - (float)(delta.Y / scale));
+                cfg.ProgressBarBottom = Math.Max(0, start.ProgressBarBottom - delta.Y / scaleY);
                 break;
             }
 
             case HudLayout.Element.Text:
             {
-                cfg.TextX = start.TextX + (float)(delta.X / scaleX);
-                cfg.TextY = start.TextY + (float)(delta.Y / scale);
+                cfg.TextX = start.TextX + delta.X / scaleX;
+                cfg.TextY = start.TextY + delta.Y / scaleY;
                 break;
             }
 
             case HudLayout.Element.Image:
             {
-                cfg.ImageX = start.ImageX + (float)(delta.X / scaleX);
-                cfg.ImageY = start.ImageY + (float)(delta.Y / scale);
+                cfg.ImageX = start.ImageX + delta.X / scaleX;
+                cfg.ImageY = start.ImageY + delta.Y / scaleY;
                 break;
             }
 
             case HudLayout.Element.FastSlow:
             {
-                cfg.FastSlowX = start.FastSlowX + (float)(delta.X / scaleX);
-                cfg.FastSlowY = start.FastSlowY + (float)(delta.Y / scale);
+                cfg.FastSlowX = start.FastSlowX + delta.X / scaleX;
+                cfg.FastSlowY = start.FastSlowY + delta.Y / scaleY;
                 break;
             }
         }
-
-        // 吸附
-        if (SnapEnabled) ApplySnap(cfg, scale, scaleX);
     }
 
-    /// <summary>对元素矩形应用吸附。</summary>
-    private void ApplySnap(HudConfig cfg, float scale, float scaleX)
+    /// <summary>
+    /// 重做后的吸附：先判断屏幕中心，再判断屏幕边缘和其它可见 HUD 元素。
+    /// 每次鼠标移动只在“未吸附矩形”的基础上算一次吸附，避免反复移动配置导致来回瞬移。
+    /// </summary>
+    private void ApplySnap(HudConfig cfg)
     {
-        // KPS / 文本 / 图片支持自由摆放，不参与吸附
-        if (_selected is HudLayout.Element.Kps or HudLayout.Element.Text or HudLayout.Element.Image or HudLayout.Element.FastSlow) return;
+        if (!SnapEnabled || _dragMode != DragMode.Move) return;
 
-        var rect = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
+        var rect = SelectedRect();
+        if (rect.Size.X <= 0.5f || rect.Size.Y <= 0.5f) return;
 
-        // 收集吸附目标线（横竖各一组）
-        var vLines = new List<float>(); // 竖直吸附线（X）
-        var hLines = new List<float>(); // 水平吸附线（Y）
+        // 1) 屏幕中心优先级最高：只把“控件中线”吸到屏幕中线。
+        var matchX = CanMoveHorizontally
+            ? FindCenterSnap(rect, horizontal: true) ?? FindBestSnap(rect, horizontal: true)
+            : null;
+        var matchY = CanMoveVertically
+            ? FindCenterSnap(rect, horizontal: false) ?? FindBestSnap(rect, horizontal: false)
+            : null;
 
-        // 屏幕中心线与边缘
-        vLines.Add(Size.X * 0.5f);
-        vLines.Add(0);
-        vLines.Add(Size.X);
-        hLines.Add(Size.Y * 0.5f);
-        hLines.Add(0);
-        hLines.Add(Size.Y);
-
-        // 其它元素的边缘与中心
-        foreach (HudLayout.Element el in HudLayout.All)
+        // Y 用当前 X 位置算，避免横向吸附后纵向参考线还基于旧位置。
+        if (matchX.HasValue)
         {
-            if (el == _selected) continue;
-            var r = HudLayout.GetRect(cfg, el, Size, JudgeLineY(), TrackCenterX(), KeyCount);
-            if (r.Size == Vector2.Zero) continue;
-            vLines.Add(r.Position.X);
-            vLines.Add(r.Position.X + r.Size.X * 0.5f);
-            vLines.Add(r.End.X);
-            hLines.Add(r.Position.Y);
-            hLines.Add(r.Position.Y + r.Size.Y * 0.5f);
-            hLines.Add(r.End.Y);
+            var shifted = ShiftRect(rect, new Vector2(matchX.Value.Delta, 0));
+            if (CanMoveVertically)
+                matchY = FindCenterSnap(shifted, horizontal: false) ?? FindBestSnap(shifted, horizontal: false);
         }
 
-        // 找最近的吸附线
-        float Snap(float[] edges, List<float> lines)
+        var delta = new Vector2(matchX?.Delta ?? 0f, matchY?.Delta ?? 0f);
+        if (delta == Vector2.Zero) return;
+
+        ApplySnapDelta(cfg, delta, rect);
+
+        if (matchX.HasValue) _verticalGuides.Add(matchX.Value.Line);
+        if (matchY.HasValue) _horizontalGuides.Add(matchY.Value.Line);
+    }
+
+    private Rect2 SelectedRect()
+    {
+        if (_selected == HudLayout.Element.Kps && _config.KpsSplit
+            && _kpsCell >= 0 && _kpsCell < KeyCount)
+            return KpsLayout.CellRect(_config, Size, _kpsCell, KeyCount);
+        return RectOf(_selected);
+    }
+
+    private static Rect2 ShiftRect(Rect2 rect, Vector2 delta)
+        => new(rect.Position + delta, rect.Size);
+
+    /// <summary>只有控件中心与屏幕中心比较，保证“中线吸附”语义明确。</summary>
+    private SnapMatch? FindCenterSnap(Rect2 rect, bool horizontal)
+    {
+        float anchor = horizontal ? rect.GetCenter().X : rect.GetCenter().Y;
+        float line = horizontal ? Size.X * 0.5f : Size.Y * 0.5f;
+        float delta = line - anchor;
+        return Math.Abs(delta) <= SnapRadius ? new SnapMatch(delta, line) : null;
+    }
+
+    /// <summary>屏幕边缘与其它可见 HUD 元素的中心/边缘吸附。</summary>
+    private SnapMatch? FindBestSnap(Rect2 rect, bool horizontal)
+    {
+        var targets = BuildSnapTargets(horizontal);
+        if (targets.Count == 0) return null;
+
+        float[] anchors = horizontal
+            ? new[] { rect.Position.X, rect.GetCenter().X, rect.End.X }
+            : new[] { rect.Position.Y, rect.GetCenter().Y, rect.End.Y };
+
+        SnapMatch? best = null;
+        float bestDistance = SnapRadius;
+        int bestPriority = int.MaxValue;
+
+        foreach (var target in targets)
         {
-            float bestDelta = 0;
-            float bestDist = SnapRadius;
-            foreach (var line in lines)
-            {
-                foreach (var edge in edges)
+            int anchorIndex = Mathf.Clamp(target.Anchor, 0, anchors.Length - 1);
+            float anchor = anchors[anchorIndex];
+            float delta = target.Line - anchor;
+            float distance = Math.Abs(delta);
+            if (distance > SnapRadius + 0.001f) continue;
+
+            bool closer = distance < bestDistance - 0.001f;
+            bool sameDistanceBetterPriority = Math.Abs(distance - bestDistance) <= 0.001f
+                && target.Priority < bestPriority;
+            if (!closer && !sameDistanceBetterPriority) continue;
+
+            bestDistance = distance;
+            bestPriority = target.Priority;
+            best = new SnapMatch(delta, target.Line);
+        }
+
+        return best;
+    }
+
+    private List<SnapTarget> BuildSnapTargets(bool horizontal)
+    {
+        var targets = new List<SnapTarget>
+        {
+            // 屏幕左/上边缘对左/上边缘，屏幕右/下边缘对右/下边缘。
+            // 屏幕中心线不放在这里，已由 FindCenterSnap 单独优先处理。
+            new(0f, 3, 0),
+            new(horizontal ? Size.X : Size.Y, 3, 2),
+        };
+
+        foreach (var el in HudLayout.All)
+        {
+            if (el == _selected || !IsVisible(el)) continue;
+            var rect = RectOf(el);
+            if (rect.Size.X <= 0.5f || rect.Size.Y <= 0.5f) continue;
+
+            float center = horizontal ? rect.GetCenter().X : rect.GetCenter().Y;
+            float start = horizontal ? rect.Position.X : rect.Position.Y;
+            float end = horizontal ? rect.End.X : rect.End.Y;
+            targets.Add(new SnapTarget(center, 1, 1));
+            targets.Add(new SnapTarget(start, 2, 0));
+            targets.Add(new SnapTarget(end, 2, 2));
+        }
+
+        return targets;
+    }
+
+    private bool CanMoveHorizontally => _selected switch
+    {
+        // 这些控件的水平位置由轨道中心或屏幕居中决定，不能单独拖动 X。
+        HudLayout.Element.ErrorBar
+            or HudLayout.Element.JudgeText
+            or HudLayout.Element.Combo
+            or HudLayout.Element.ProgressBar => false,
+        _ => true,
+    };
+
+    private bool CanMoveVertically => true;
+
+    /// <summary>把已算好的吸附位移写回各元素自己的配置字段。</summary>
+    private void ApplySnapDelta(HudConfig cfg, Vector2 delta, Rect2 rect)
+    {
+        float scaleX = Mathf.Max(0.001f, Size.X / 1600f);
+        float scaleY = Mathf.Max(0.001f, Size.Y / 900f);
+
+        switch (_selected)
+        {
+            case HudLayout.Element.JudgeCounter:
+                cfg.JudgeCounterRight = Math.Max(0, cfg.JudgeCounterRight - delta.X / scaleX);
+                float freeHeight = Mathf.Max(1f, Size.Y - rect.Size.Y);
+                cfg.JudgeCounterY = Mathf.Clamp(cfg.JudgeCounterY + delta.Y / freeHeight, 0f, 1f);
+                break;
+
+            case HudLayout.Element.ErrorBar:
+                cfg.ErrorBarBottom = Math.Max(0, cfg.ErrorBarBottom - delta.Y / scaleY);
+                break;
+
+            case HudLayout.Element.JudgeText:
+                cfg.JudgeTextOffset = Math.Max(0, cfg.JudgeTextOffset - delta.Y / scaleY);
+                break;
+
+            case HudLayout.Element.Combo:
+                cfg.ComboY = Math.Max(0, cfg.ComboY + delta.Y / scaleY);
+                break;
+
+            case HudLayout.Element.Accuracy:
+                cfg.AccRight = Math.Max(0, cfg.AccRight - delta.X / scaleX);
+                cfg.ScorePos = Math.Max(0, cfg.ScorePos + delta.Y / scaleY);
+                break;
+
+            case HudLayout.Element.ProgressBar:
+                cfg.ProgressBarBottom = Math.Max(0, cfg.ProgressBarBottom - delta.Y / scaleY);
+                break;
+
+            case HudLayout.Element.FastSlow:
+                cfg.FastSlowX += delta.X / scaleX;
+                cfg.FastSlowY += delta.Y / scaleY;
+                break;
+
+            case HudLayout.Element.Kps:
+                if (_config.KpsSplit && _kpsCell >= 0 && _kpsCell < cfg.KpsKeyX.Length)
                 {
-                    float d = line - edge;
-                    if (Math.Abs(d) < bestDist)
-                    {
-                        bestDist = Math.Abs(d);
-                        bestDelta = d;
-                    }
+                    cfg.KpsKeyX[_kpsCell] += delta.X / scaleX;
+                    cfg.KpsKeyY[_kpsCell] += delta.Y / scaleY;
                 }
-            }
-            return bestDelta;
-        }
+                else
+                {
+                    cfg.KpsX += delta.X / scaleX;
+                    cfg.KpsY += delta.Y / scaleY;
+                }
+                break;
 
-        float snapX = Snap(new[] { rect.Position.X, rect.Position.X + rect.Size.X * 0.5f, rect.End.X }, vLines);
-        float snapY = Snap(new[] { rect.Position.Y, rect.Position.Y + rect.Size.Y * 0.5f, rect.End.Y }, hLines);
+            case HudLayout.Element.Text:
+                cfg.TextX += delta.X / scaleX;
+                cfg.TextY += delta.Y / scaleY;
+                break;
 
-        // 应用吸附：把元素矩形平移到吸附线上
-        if (snapX != 0)
-        {
-            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
-            float targetX = snapX;
-            float deltaX = targetX - after.Position.X;
-            ApplyHorizontalDelta(cfg, deltaX, scale, scaleX);
-            RecordGuide(true, snapX);
-        }
-
-        if (snapY != 0)
-        {
-            var after = HudLayout.GetRect(cfg, _selected, Size, JudgeLineY(), TrackCenterX(), KeyCount);
-            float deltaY = snapY - after.Position.Y;
-            ApplyVerticalDelta(cfg, deltaY, scale, scaleX);
-            RecordGuide(false, snapY);
-        }
-    }
-
-    private void RecordGuide(bool vertical, float pos) => _guideLines.Add(pos);
-
-    private void ApplyHorizontalDelta(HudConfig cfg, float deltaX, float scale, float scaleX)
-    {
-        switch (_selected)
-        {
-            case HudLayout.Element.JudgeCounter:
-                cfg.JudgeCounterRight -= deltaX / scale;
-                break;
-            case HudLayout.Element.ErrorBar:
-                // 误差条水平居中，仅记录参考线不位移
-                break;
-            case HudLayout.Element.Combo:
-            case HudLayout.Element.JudgeText:
-                // 这两个以轨道中心为锚，水平吸附只记录参考线
-                break;
-            case HudLayout.Element.Accuracy:
-                cfg.AccRight -= deltaX / scaleX;
-                break;
-            case HudLayout.Element.ProgressBar:
-                // 进度条水平居中，不响应水平位移
-                break;
-            case HudLayout.Element.FastSlow:
-                cfg.FastSlowX += deltaX / scaleX;
-                break;
-        }
-    }
-
-    private void ApplyVerticalDelta(HudConfig cfg, float deltaY, float scale, float scaleX)
-    {
-        switch (_selected)
-        {
-            case HudLayout.Element.ErrorBar:
-                cfg.ErrorBarBottom -= deltaY / scale;
-                break;
-            case HudLayout.Element.ProgressBar:
-                cfg.ProgressBarBottom = Math.Max(0, cfg.ProgressBarBottom - deltaY / scale);
-                break;
-            case HudLayout.Element.JudgeCounter:
-                cfg.JudgeCounterY += deltaY / scale / Size.Y;
-                break;
-            case HudLayout.Element.JudgeText:
-                cfg.JudgeTextOffset -= deltaY / scale;
-                break;
-            case HudLayout.Element.Combo:
-                cfg.ComboY += deltaY / scale;
-                break;
-            case HudLayout.Element.Accuracy:
-                cfg.ScorePos += deltaY / scale;
-                break;
-            case HudLayout.Element.FastSlow:
-                cfg.FastSlowY += deltaY / scale;
+            case HudLayout.Element.Image:
+                cfg.ImageX += delta.X / scaleX;
+                cfg.ImageY += delta.Y / scaleY;
                 break;
         }
     }
@@ -575,11 +650,11 @@ public sealed partial class HudDragLayer : Control
         }
 
         // 吸附参考线（绿）
-        foreach (var line in _guideLines)
-        {
-            if (line <= Size.X) DrawRect(new Rect2(line - 1, 0, 2, Size.Y), new Color(0.3f, 1f, 0.5f, 0.7f));
-            else DrawRect(new Rect2(0, line - Size.X - 1, Size.X, 2), new Color(0.3f, 1f, 0.5f, 0.7f));
-        }
+        var guideColor = new Color(0.3f, 1f, 0.5f, 0.7f);
+        foreach (float x in _verticalGuides)
+            DrawRect(new Rect2(x - 1f, 0f, 2f, Size.Y), guideColor);
+        foreach (float y in _horizontalGuides)
+            DrawRect(new Rect2(0f, y - 1f, Size.X, 2f), guideColor);
     }
 
     private void DrawHandle(Vector2 center)
