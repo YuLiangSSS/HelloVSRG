@@ -520,9 +520,13 @@ public sealed partial class Game : Control
     public void ShowColorEditor(Action? onBack = null)
         => Swap(new ColorEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
 
-    /// <summary>打开皮肤编辑器。</summary>
+    /// <summary>打开皮肤编辑器（合并进 HUD 编辑器，默认落在皮肤页）。</summary>
     public void ShowSkinEditor(Action? onBack = null)
-        => Swap(new SkinEditorScreen { OnBack = onBack ?? GoBack }, pushHistory: true);
+        => Swap(new HudEditorScreen
+        {
+            OnBack = onBack ?? GoBack,
+            StartOnSkinPage = true,
+        }, pushHistory: true);
 
     /// <summary>打开设置。</summary>
     public void ShowSettings(Action? onBack = null)

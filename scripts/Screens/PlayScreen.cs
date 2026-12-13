@@ -1567,17 +1567,14 @@ public sealed partial class PlayScreen : Screen
     {
         _seekBar = new GameProgressBar
         {
-            // 普通游玩时只读（不抢鼠标），回放时可拖动跳转
+            // 普通游玩时只读（不抢鼠标），回放时可拖动跳转；HUD 编辑器可在皮肤页临时开启。
             MouseFilter = IsReplayMode ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore,
         };
         AddChild(_seekBar);
 
-        if (IsReplayMode)
-        {
-            // 点击/拖动：立刻跳到对应时间
-            _seekBar.SeekRequested += OnSeekBarSeek;
-            _seekBar.DragToggled += dragging => _seekDragging = dragging;
-        }
+        // 统一订阅；只有 MouseFilter 为 Stop 时才会真正收到点击。
+        _seekBar.SeekRequested += OnSeekBarSeek;
+        _seekBar.DragToggled += dragging => _seekDragging = dragging;
 
         double[] kps = Array.Empty<double>();
         try { (kps, _) = ChartDensity.Kps(_chart, _mods); } catch { }
@@ -1607,6 +1604,16 @@ public sealed partial class PlayScreen : Screen
         _seekBar.Style = config.ProgressBarStyle;
         _seekBar.Modulate = new Color(1, 1, 1, Mathf.Clamp(config.ProgressBarOpacity, 0f, 1f));
         _seekBar.QueueRedraw();
+    }
+
+    /// <summary>
+    /// HUD 编辑器的皮肤编辑页需要直接点进度条跳转；普通游玩保持只读。
+    /// </summary>
+    public void SetSeekBarInteractive(bool enabled)
+    {
+        if (_seekBar == null) return;
+        _seekBar.MouseFilter = enabled || IsReplayMode ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        if (!enabled) _seekDragging = false;
     }
 
     /// <summary>谱面总时长（毫秒），至少 1 毫秒避免除零。</summary>

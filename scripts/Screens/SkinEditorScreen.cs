@@ -71,7 +71,7 @@ public sealed partial class SkinEditorScreen : Screen
         column.AddChild(body);
 
         var leftPanel = Ui.MakePanel();
-        leftPanel.CustomMinimumSize = new Vector2(520, 0);
+        leftPanel.CustomMinimumSize = new Vector2(Ui.Px(520), 0);
         leftPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
         body.AddChild(leftPanel);
 
@@ -164,6 +164,11 @@ public sealed partial class SkinEditorScreen : Screen
         var note = Ui.MakeLabel(Ui.T("skin.holdTrimNote"), 13, TextDim);
         note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(note);
+
+        // 小屏预览和实际游玩窗口尺寸不同，长条缩尾可能看起来有细微差异。
+        var previewNote = Ui.MakeLabel(Ui.T("skin.holdTrimPreviewNote"), 12, new Color("a33c3c"));
+        previewNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(previewNote);
 
         _paramBox.AddChild(Ui.Spacer(8));
 
@@ -335,10 +340,10 @@ public sealed partial class SkinEditorScreen : Screen
         useSkinColor.Toggled += on => { _tuning.LaneLightUseSkinColor = on; ApplyAndPreview(); };
         _paramBox.AddChild(useSkinColor);
 
-        var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
         colorRow.AddThemeConstantOverride("separation", 12);
         var colorLabel = Ui.MakeLabel(Ui.T("skin.laneLightColor"), 15, Ui.Text);
-        colorLabel.CustomMinimumSize = new Vector2(150, 0);
+        colorLabel.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         colorLabel.VerticalAlignment = VerticalAlignment.Center;
         colorRow.AddChild(colorLabel);
 
@@ -400,11 +405,11 @@ public sealed partial class SkinEditorScreen : Screen
     /// <summary>面尾渲染方式下拉。枚举新增模式后，这里会自动多出一项。</summary>
     private Control TailModeRow(HoldTailRenderMode current, Action<HoldTailRenderMode> onChanged)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
         row.AddThemeConstantOverride("separation", 10);
 
         var label = Ui.MakeLabel(Ui.T("skin.tailMode"), 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(150, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -443,10 +448,10 @@ public sealed partial class SkinEditorScreen : Screen
     /// <summary>消失方式下拉（0 = 滚出屏幕，1 = 判定瞬间，2 = 过判定线）。</summary>
     private Control DisappearRow(string title, int value, Action<int> onChanged)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
         row.AddThemeConstantOverride("separation", 10);
         var label = Ui.MakeLabel(title, 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(150, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -470,10 +475,10 @@ public sealed partial class SkinEditorScreen : Screen
         note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(note);
 
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
         row.AddThemeConstantOverride("separation", 10);
         var label = Ui.MakeLabel(Ui.T("skin.editingKeys"), 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(150, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -531,7 +536,7 @@ public sealed partial class SkinEditorScreen : Screen
             row.AddThemeConstantOverride("separation", 10);
 
             var name = Ui.MakeLabel(Ui.T("skin.laneLabel", $"{lane + 1}"), 14, Ui.Text);
-            name.CustomMinimumSize = new Vector2(150, 0);
+            name.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
             name.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(name);
 
@@ -566,11 +571,11 @@ public sealed partial class SkinEditorScreen : Screen
     /// <summary>上隐/下隐形式选择：纯色块（硬切）或 渐变淡入淡出。</summary>
     private Control CoverStyleRow(bool gradient, Action<bool> onChange)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
         row.AddThemeConstantOverride("separation", 12);
 
         var label = Ui.MakeLabel(Ui.T("skin.coverStyle"), 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(150, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -588,11 +593,11 @@ public sealed partial class SkinEditorScreen : Screen
 
     private Control SliderRow(string title, double min, double max, double step,
         float initial, Action<double> onChange)    {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 44) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(44)) };
         row.AddThemeConstantOverride("separation", 12);
 
         var label = Ui.MakeLabel(title, 16, Ui.Text);
-        label.CustomMinimumSize = new Vector2(150, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -601,14 +606,14 @@ public sealed partial class SkinEditorScreen : Screen
             MinValue = min,
             MaxValue = max,
             Step = step,
-            CustomMinimumSize = new Vector2(240, 30),
+            CustomMinimumSize = new Vector2(Ui.Px(240), Ui.Px(30)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         slider.SetValueSilent(initial);
         row.AddChild(slider);
 
         var value = Ui.MakeLabel($"{initial:0.00}", 15, Accent);
-        value.CustomMinimumSize = new Vector2(64, 0);
+        value.CustomMinimumSize = new Vector2(Ui.Px(64), 0);
         value.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(value);
 

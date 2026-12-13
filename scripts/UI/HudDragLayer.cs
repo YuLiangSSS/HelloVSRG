@@ -96,6 +96,33 @@ public sealed partial class HudDragLayer : Control
         return DragMode.None;
     }
 
+    /// <summary>该 HUD 元素当前是否显示（点击空白判断不能把隐藏元素算进去）。</summary>
+    private bool IsVisible(HudLayout.Element el) => el switch
+    {
+        HudLayout.Element.JudgeCounter => _config.ShowJudgeCounter,
+        HudLayout.Element.ErrorBar => _config.ShowErrorBar,
+        HudLayout.Element.JudgeText => _config.ShowJudgeText,
+        HudLayout.Element.Combo => _config.ShowCombo,
+        HudLayout.Element.Accuracy => _config.ShowAccuracy,
+        HudLayout.Element.ProgressBar => _config.ShowProgressBar,
+        HudLayout.Element.FastSlow => _config.ShowFastSlow,
+        HudLayout.Element.Kps => _config.ShowKps,
+        HudLayout.Element.Text => _config.ShowText,
+        HudLayout.Element.Image => _config.ShowImage,
+        _ => false,
+    };
+
+    private HudLayout.Element? HitVisibleElement(Vector2 pos)
+    {
+        foreach (var el in HudLayout.All)
+        {
+            if (!IsVisible(el)) continue;
+            var rect = RectOf(el);
+            if (rect.Size.X > 0.5f && rect.Size.Y > 0.5f && rect.HasPoint(pos)) return el;
+        }
+        return null;
+    }
+
     // ---------- 鼠标事件 ----------
 
     public override void _GuiInput(InputEvent @event)
@@ -116,6 +143,17 @@ public sealed partial class HudDragLayer : Control
         if (mb.Pressed)
         {
             _kpsCell = -1;
+
+            // 点击任意 HUD 控件时先选中它（全屏时没有左侧属性栏，也能直接点选编辑）。
+            HudLayout.Element? clickedElement = HitVisibleElement(pos);
+            if (clickedElement.HasValue && clickedElement.Value != _selected)
+            {
+                _selected = clickedElement.Value;
+                ElementClicked?.Invoke(clickedElement.Value);
+                sel = RectOf(_selected);
+                QueueRedraw();
+            }
+
             // 拆分模式下：点中哪个键格就单独拖哪个
             if (_selected == HudLayout.Element.Kps && _config.KpsSplit)
             {
@@ -150,6 +188,12 @@ public sealed partial class HudDragLayer : Control
                 AcceptEvent();
                 return;
             }
+
+            if (!clickedElement.HasValue)
+            {
+                EmptyAreaClicked?.Invoke();
+                AcceptEvent();
+            }
         }
         else
         {
@@ -165,6 +209,12 @@ public sealed partial class HudDragLayer : Control
 
     /// <summary>拖拽结束时回调（保存用）。</summary>
     public event Action? DragCommitted;
+
+    /// <summary>点击 HUD 控件时触发（全屏预览里可直接点选）。</summary>
+    public event Action<HudLayout.Element>? ElementClicked;
+
+    /// <summary>点击所有可见 HUD 控件以外的空白时触发（用于全屏/小屏切换）。</summary>
+    public event Action? EmptyAreaClicked;
 
     private void Accepted()
     {

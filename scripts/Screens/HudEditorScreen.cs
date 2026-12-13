@@ -68,6 +68,20 @@ public sealed partial class HudEditorScreen : Screen
     private Button _hudTab = null!;
     private Button _skinTab = null!;
 
+    private Control _header = null!;
+    private Control _leftPanel = null!;
+    private Control _playHolder = null!;
+    private Control _playHolderParent = null!;
+    private Control _fullscreenOverlay = null!;
+    private Button _fullscreenButton = null!;
+    private Button _exitFullscreenButton = null!;
+    private bool _isFullscreen;
+    private Vector2 _fullscreenSmallScale = Vector2.One;
+    private Vector2 _fullscreenSmallPosition = Vector2.Zero;
+
+    /// <summary>从选歌界面的「皮肤编辑」进入时，直接打开皮肤页。</summary>
+    public bool StartOnSkinPage { get; set; }
+
     private static readonly HudLayout.Element[] ElementOrder =
     {
         HudLayout.Element.JudgeCounter,
@@ -95,7 +109,12 @@ public sealed partial class HudEditorScreen : Screen
         margin.AddChild(column);
 
         // 顶栏
-        var header = Ui.MakeNavBar(Ui.T("hud.editorTitle"), () => Back(), out var trailing, titleSize: 26);
+        var header = Ui.MakeNavBar(Ui.T("editor.title"), () => Back(), out var trailing, titleSize: 26);
+        _header = header;
+
+        _fullscreenButton = Ui.MakeGhostButton(Ui.T("hud.fullscreen"), ToggleFullscreen, 14);
+        _fullscreenButton.CustomMinimumSize = new Vector2(0, Ui.Px(40));
+        trailing.AddChild(_fullscreenButton);
 
         _statusLabel = Ui.MakeLabel("", 14, Accent);
         _statusLabel.VerticalAlignment = VerticalAlignment.Center;
@@ -109,9 +128,10 @@ public sealed partial class HudEditorScreen : Screen
 
         // 左：HUD / 皮肤编辑页切换 + 当前页参数
         var leftPanel = Ui.MakePanel();
-        leftPanel.CustomMinimumSize = new Vector2(540, 0);
+        leftPanel.CustomMinimumSize = new Vector2(Ui.Px(540), 0);
         leftPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
         body.AddChild(leftPanel);
+        _leftPanel = leftPanel;
 
         var leftRoot = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         leftRoot.AddThemeConstantOverride("separation", 10);
@@ -155,17 +175,119 @@ public sealed partial class HudEditorScreen : Screen
             SetStatus(Ui.T("skin.saved"));
         });
         _skinPage.Visible = false;
-        SwitchEditorPage(EditorPage.Hud);
+        SwitchEditorPage(StartOnSkinPage ? EditorPage.Skin : EditorPage.Hud);
 
         // 右：回放画面（PlayScreen 带 Autoplay）
         var playHolder = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         playHolder.SizeFlagsVertical = SizeFlags.ExpandFill;
         body.AddChild(playHolder);
+        _playHolder = playHolder;
+        _playHolderParent = body;
 
+        BuildFullscreenOverlay();
         StartAutoplay(playHolder);
     }
 
     private HudDragLayer _dragLayer = null!;
+
+    private void BuildFullscreenOverlay()
+    {
+        _fullscreenOverlay = new Control
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 50,
+        };
+        _fullscreenOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_fullscreenOverlay);
+
+        _exitFullscreenButton = Ui.MakeGhostButton(Ui.T("hud.exitFullscreen"), ExitFullscreen, 15);
+        _exitFullscreenButton.CustomMinimumSize = new Vector2(Ui.Px(170), Ui.Px(42));
+        _exitFullscreenButton.SetAnchorsPreset(LayoutPreset.TopRight);
+        _exitFullscreenButton.OffsetLeft = -Ui.Px(194);
+        _exitFullscreenButton.OffsetTop = Ui.Px(18);
+        _exitFullscreenButton.OffsetRight = -Ui.Px(20);
+        _exitFullscreenButton.OffsetBottom = Ui.Px(60);
+        _exitFullscreenButton.Visible = false;
+        _fullscreenOverlay.AddChild(_exitFullscreenButton);
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (_fullscreenTween != null && _fullscreenTween.IsRunning()) return;
+        if (_isFullscreen) ExitFullscreen();
+        else EnterFullscreen();
+    }
+
+    private void EnterFullscreen()
+    {
+        if (_playHolder == null || _playHolder.GetParent() == null) return;
+
+        _isFullscreen = true;
+        _fullscreenButton.Text = Ui.T("hud.exitFullscreen");
+        _exitFullscreenButton.Visible = true;
+
+        var full = Size;
+        if (full.X < 2 || full.Y < 2) full = GetViewportRect().Size;
+        var smallRect = _playHolder.GetGlobalRect();
+        _fullscreenSmallScale = new Vector2(
+            Mathf.Max(0.02f, smallRect.Size.X / Mathf.Max(1f, full.X)),
+            Mathf.Max(0.02f, smallRect.Size.Y / Mathf.Max(1f, full.Y)));
+        _fullscreenSmallPosition = smallRect.GetCenter() - full * 0.5f;
+
+        _playHolderParent.RemoveChild(_playHolder);
+        _fullscreenOverlay.AddChild(_playHolder);
+        _fullscreenOverlay.MoveChild(_exitFullscreenButton, -1);
+        _playHolder.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _playHolder.Position = Vector2.Zero;
+        _playHolder.Size = full;
+
+        _fullscreenOverlay.Visible = true;
+        _fullscreenOverlay.PivotOffset = full * 0.5f;
+        _fullscreenOverlay.Scale = _fullscreenSmallScale;
+        _fullscreenOverlay.Position = _fullscreenSmallPosition;
+
+        _header.Visible = false;
+        _leftPanel.Visible = false;
+
+        _fullscreenTween = CreateTween();
+        _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
+        _fullscreenTween.SetParallel(true);
+        _fullscreenTween.TweenProperty(_fullscreenOverlay, "scale", Vector2.One, 0.34);
+        _fullscreenTween.TweenProperty(_fullscreenOverlay, "position", Vector2.Zero, 0.34);
+    }
+
+    private void ExitFullscreen()
+    {
+        if (!_isFullscreen || _fullscreenOverlay == null) return;
+        _isFullscreen = false;
+        _fullscreenButton.Text = Ui.T("hud.fullscreen");
+        _exitFullscreenButton.Visible = false;
+
+        _fullscreenTween = CreateTween();
+        _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
+        _fullscreenTween.SetParallel(true);
+        _fullscreenTween.TweenProperty(_fullscreenOverlay, "scale", _fullscreenSmallScale, 0.32);
+        _fullscreenTween.TweenProperty(_fullscreenOverlay, "position", _fullscreenSmallPosition, 0.32);
+        _fullscreenTween.Finished += FinishExitFullscreen;
+    }
+
+    private void FinishExitFullscreen()
+    {
+        if (_isFullscreen || _playHolder == null || _fullscreenOverlay == null) return;
+        _fullscreenOverlay.RemoveChild(_playHolder);
+        _playHolderParent.AddChild(_playHolder);
+        _playHolder.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+        _playHolder.Size = Vector2.Zero;
+        _playHolder.Position = Vector2.Zero;
+        _fullscreenOverlay.Visible = false;
+        _fullscreenOverlay.Scale = Vector2.One;
+        _fullscreenOverlay.Position = Vector2.Zero;
+        _header.Visible = true;
+        _leftPanel.Visible = true;
+    }
+
+    private Tween? _fullscreenTween;
 
     private Button MakeEditorTab(string text, EditorPage page)
     {
@@ -186,7 +308,19 @@ public sealed partial class HudEditorScreen : Screen
         _editorPage = page;
         if (_hudPage != null) _hudPage.Visible = page == EditorPage.Hud;
         if (_skinPage != null) _skinPage.Visible = page == EditorPage.Skin;
+        ApplyEditorPageState();
         RefreshEditorTabStyles();
+    }
+
+    private void ApplyEditorPageState()
+    {
+        bool hudPage = _editorPage == EditorPage.Hud;
+        if (_dragLayer != null)
+        {
+            _dragLayer.MouseFilter = hudPage ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+            _dragLayer.Visible = hudPage;
+        }
+        _play?.SetSeekBarInteractive(!hudPage);
     }
 
     private void RefreshEditorTabStyles()
@@ -217,7 +351,7 @@ public sealed partial class HudEditorScreen : Screen
     {
         // HUD 预设：把当前布局存成命名预设（选歌界面可一键套用）
         box.AddChild(Ui.MakeLabel(Ui.T("hud.presetSection"), 16, Accent));
-        var presetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        var presetRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
         presetRow.AddThemeConstantOverride("separation", 6);
         _presetName = new LineEdit
         {
@@ -247,7 +381,7 @@ public sealed partial class HudEditorScreen : Screen
         foreach (var el in ElementOrder)
         {
             var btn = Ui.MakeButton(ElementName(el), () => SelectElement(el), 14);
-            btn.CustomMinimumSize = new Vector2(0, 36);
+            btn.CustomMinimumSize = new Vector2(0, Ui.Px(36));
             btn.Name = $"el_{el}";
             grid.AddChild(btn);
         }
@@ -399,10 +533,10 @@ public sealed partial class HudEditorScreen : Screen
                 _propBox.AddChild(SliderRow(Ui.T("hud.opacity"), 0, 1,
                     _config.ProgressBarOpacity, v => { _config.ProgressBarOpacity = (float)v; Apply(); }));
 
-                var styleRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                var styleRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
                 styleRow.AddThemeConstantOverride("separation", 10);
                 var styleLabel = Ui.MakeLabel(Ui.T("hud.progStyle"), 15, Ui.Text);
-                styleLabel.CustomMinimumSize = new Vector2(120, 0);
+                styleLabel.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
                 styleLabel.VerticalAlignment = VerticalAlignment.Center;
                 styleRow.AddChild(styleLabel);
 
@@ -514,16 +648,16 @@ public sealed partial class HudEditorScreen : Screen
                 _propBox.AddChild(SliderRow(Ui.T("hud.fontSize"), 10, 160,
                     _config.TextSize, v => { _config.TextSize = (int)v; Apply(); }));
 
-                var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
                 colorRow.AddThemeConstantOverride("separation", 10);
                 var colorLabel = Ui.MakeLabel(Ui.T("hud.textColor"), 15, Ui.Text);
-                colorLabel.CustomMinimumSize = new Vector2(120, 0);
+                colorLabel.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
                 colorLabel.VerticalAlignment = VerticalAlignment.Center;
                 colorRow.AddChild(colorLabel);
                 var picker = new ColorPickerButton
                 {
                     Color = ParseHexColor(_config.TextColor),
-                    CustomMinimumSize = new Vector2(160, 36),
+                    CustomMinimumSize = new Vector2(Ui.Px(160), Ui.Px(36)),
                 };
                 picker.ColorChanged += c => { _config.TextColor = "#" + c.ToHtml(false); Apply(); };
                 colorRow.AddChild(picker);
@@ -536,10 +670,10 @@ public sealed partial class HudEditorScreen : Screen
                 _propBox.AddChild(ToggleRow(Ui.T("hud.show"), _config.ShowImage,
                     v => { _config.ShowImage = v; Apply(); }));
 
-                var imgRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+                var imgRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
                 imgRow.AddThemeConstantOverride("separation", 10);
                 var imgLabel = Ui.MakeLabel(Ui.T("hud.imageFile"), 15, Ui.Text);
-                imgLabel.CustomMinimumSize = new Vector2(120, 0);
+                imgLabel.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
                 imgLabel.VerticalAlignment = VerticalAlignment.Center;
                 imgRow.AddChild(imgLabel);
 
@@ -595,7 +729,7 @@ public sealed partial class HudEditorScreen : Screen
     {
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(0, 0) };
         box.AddChild(Ui.MakeLabel(title, 14, Ui.Text));
-        var edit = new LineEdit { Text = value, CustomMinimumSize = new Vector2(0, 36) };
+        var edit = new LineEdit { Text = value, CustomMinimumSize = new Vector2(0, Ui.Px(36)) };
         edit.TextChanged += t => onChange(t);
         box.AddChild(edit);
         return box;
@@ -603,16 +737,16 @@ public sealed partial class HudEditorScreen : Screen
 
     private Control ColorRow(string title, string hex, Action<string> onChange)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
         row.AddThemeConstantOverride("separation", 10);
         var label = Ui.MakeLabel(title, 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(120, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
         var picker = new ColorPickerButton
         {
             Color = ParseHexColor(hex),
-            CustomMinimumSize = new Vector2(160, 36),
+            CustomMinimumSize = new Vector2(Ui.Px(160), Ui.Px(36)),
         };
         picker.ColorChanged += c => onChange("#" + c.ToHtml(false));
         row.AddChild(picker);
@@ -621,10 +755,10 @@ public sealed partial class HudEditorScreen : Screen
 
     private Control OptionRow(string title, string[] items, int selected, Action<int> onChange)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
         row.AddThemeConstantOverride("separation", 10);
         var label = Ui.MakeLabel(title, 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(120, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
         var opt = Ui.MakeOption(14);
@@ -638,11 +772,11 @@ public sealed partial class HudEditorScreen : Screen
 
     private Control SliderRow(string title, double min, double max, float value, Action<double> onChange)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
         row.AddThemeConstantOverride("separation", 10);
 
         var label = Ui.MakeLabel(title, 15, Ui.Text);
-        label.CustomMinimumSize = new Vector2(120, 0);
+        label.CustomMinimumSize = new Vector2(Ui.Px(120), 0);
         label.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(label);
 
@@ -651,14 +785,14 @@ public sealed partial class HudEditorScreen : Screen
             MinValue = min,
             MaxValue = max,
             Step = (max - min) / 200.0,
-            CustomMinimumSize = new Vector2(180, 26),
+            CustomMinimumSize = new Vector2(Ui.Px(180), Ui.Px(26)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
         slider.SetValueSilent(value);
         row.AddChild(slider);
 
         var valueLabel = Ui.MakeLabel($"{value:0.##}", 14, Ui.Accent);
-        valueLabel.CustomMinimumSize = new Vector2(56, 0);
+        valueLabel.CustomMinimumSize = new Vector2(Ui.Px(56), 0);
         valueLabel.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(valueLabel);
 
@@ -753,6 +887,9 @@ public sealed partial class HudEditorScreen : Screen
         _dragLayer.Setup(_play, _config, _selected);
         _dragLayer.Select(_selected);
         _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
+        _dragLayer.ElementClicked += SelectElement;
+        _dragLayer.EmptyAreaClicked += ToggleFullscreen;
+        ApplyEditorPageState();
     }
 
     private void SetStatus(string message)
@@ -772,9 +909,15 @@ public sealed partial class HudEditorScreen : Screen
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo) return;
 
-        // Esc：退出（保存）
+        // Esc：全屏时先退出全屏；否则退出编辑器（保存）
         if (key.Keycode == Key.Escape)
         {
+            if (_isFullscreen)
+            {
+                ExitFullscreen();
+                AcceptEvent();
+                return;
+            }
             Apply();
             Back();
             AcceptEvent();

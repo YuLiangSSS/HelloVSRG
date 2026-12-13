@@ -389,6 +389,8 @@ public static class Loc
             "Tail texture {0}: top padding {1}px, bottom padding {2}px, content {3}x{4}px."),
         ["skin.holdTrimNote"] = ("单位是列宽比例：正值缩短尾巴，负值加长。范围 -1.0 ~ 3.0，可 0.01 微调。",
             "In column-width units: positive shortens the tail, negative lengthens it. Range -1.0 to 2.0."),
+        ["skin.holdTrimPreviewNote"] = ("小屏预览可能有微小误差，请使用全屏预览实际查看效果。",
+            "Small-screen preview may have slight inaccuracies; use Fullscreen Preview to verify the result."),
         ["skin.columnWidth"] = ("列宽比例", "Column Width"),
         ["skin.columnSpacing"] = ("列间距", "Column Spacing"),
         ["skin.judgeLine"] = ("判定线位置", "Judgement Line"),
@@ -612,8 +614,11 @@ public static class Loc
 
         // HUD / 皮肤编辑器
         ["hud.editorTitle"] = ("HUD 编辑器", "HUD Editor"),
+        ["editor.title"] = ("HUD / 皮肤编辑器", "HUD / Skin Editor"),
         ["editor.tabHud"] = ("HUD 编辑", "HUD Editing"),
         ["editor.tabSkin"] = ("皮肤编辑", "Skin Editing"),
+        ["hud.fullscreen"] = ("全屏预览", "Fullscreen Preview"),
+        ["hud.exitFullscreen"] = ("退出全屏", "Exit Fullscreen"),
         ["hud.elements"] = ("元素", "Elements"),
         ["hud.properties"] = ("属性", "Properties"),
         ["hud.hint"] = ("选中元素后用右侧滑条调参数，方向键微调（Shift 大步进），Esc 保存退出。",
