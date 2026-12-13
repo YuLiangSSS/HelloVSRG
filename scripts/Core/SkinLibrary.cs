@@ -570,7 +570,10 @@ public static class SkinLibrary
         sourcePixelSize = Vector2.Zero;
         if (skin.IsDefault || spriteName.Length == 0) return null;
 
-        foreach (string candidate in new[] { spriteName + "@2x", spriteName })
+        string normalized = NormalizeSpriteName(spriteName);
+        if (normalized.Length == 0) return null;
+
+        foreach (string candidate in new[] { normalized + "@2x", normalized })
         {
             if (!skin.Ini.Files.TryGetValue(candidate.ToLowerInvariant(), out string? relative)) continue;
 
@@ -580,6 +583,20 @@ public static class SkinLibrary
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 把 skin.ini 里的素材值规范成和 SkinIni.Files 一致的相对路径：
+    /// 兼容 Windows 反斜杠目录、去掉图片扩展名，避免 `Notes4K\NZ\LNTailsbgr` 因分隔符
+    /// 与文件表中的 `notes4k/nz/lntailsbgr` 不一致而找不到贴图。
+    /// </summary>
+    private static string NormalizeSpriteName(string spriteName)
+    {
+        string normalized = spriteName.Replace('\\', '/').Trim().TrimStart('/');
+        string ext = Path.GetExtension(normalized).ToLowerInvariant();
+        if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
+            normalized = normalized[..^ext.Length];
+        return normalized;
     }
 
     /// <summary>
@@ -644,8 +661,10 @@ public static class SkinLibrary
     public static bool HasSprite(SkinInfo skin, string spriteName)
     {
         if (skin.IsDefault || spriteName.Length == 0) return false;
-        return skin.Ini.Files.ContainsKey(spriteName.ToLowerInvariant())
-               || skin.Ini.Files.ContainsKey((spriteName + "@2x").ToLowerInvariant());
+        string normalized = NormalizeSpriteName(spriteName);
+        return normalized.Length > 0
+               && (skin.Ini.Files.ContainsKey(normalized.ToLowerInvariant())
+                   || skin.Ini.Files.ContainsKey((normalized + "@2x").ToLowerInvariant()));
     }
 
     private static Texture2D? LoadTexture(string path, out Vector2 sourcePixelSize)
