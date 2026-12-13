@@ -74,11 +74,11 @@ public sealed partial class HudEditorScreen : Screen
     private Control _playHolder = null!;
     private Control _playHolderParent = null!;
     private Control _fullscreenOverlay = null!;
+    private Control _fullscreenAnim = null!;
     private Button _fullscreenButton = null!;
     private Button _exitFullscreenButton = null!;
     private bool _isFullscreen;
-    private Vector2 _fullscreenSmallScale = Vector2.One;
-    private Vector2 _fullscreenSmallPosition = Vector2.Zero;
+    private Rect2 _fullscreenSmallRect;
 
     /// <summary>从选歌界面的「皮肤编辑」进入时，直接打开皮肤页。</summary>
     public bool StartOnSkinPage { get; set; }
@@ -211,6 +211,13 @@ public sealed partial class HudEditorScreen : Screen
         _fullscreenOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_fullscreenOverlay);
 
+        _fullscreenAnim = new Control
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _fullscreenOverlay.AddChild(_fullscreenAnim);
+
         _exitFullscreenButton = Ui.MakeGhostButton(Ui.T("hud.exitFullscreen"), ExitFullscreen, 15);
         _exitFullscreenButton.CustomMinimumSize = new Vector2(Ui.Px(170), Ui.Px(42));
         _exitFullscreenButton.SetAnchorsPreset(LayoutPreset.TopRight);
@@ -239,32 +246,32 @@ public sealed partial class HudEditorScreen : Screen
 
         var full = Size;
         if (full.X < 2 || full.Y < 2) full = GetViewportRect().Size;
-        var smallRect = _playAspect.GetGlobalRect();
-        _fullscreenSmallScale = new Vector2(
-            Mathf.Max(0.02f, smallRect.Size.X / Mathf.Max(1f, full.X)),
-            Mathf.Max(0.02f, smallRect.Size.Y / Mathf.Max(1f, full.Y)));
-        _fullscreenSmallPosition = smallRect.GetCenter() - full * 0.5f;
+        var smallGlobal = _playHolder.GetGlobalRect();
+        _fullscreenSmallRect = new Rect2(
+            smallGlobal.Position - _fullscreenOverlay.GlobalPosition,
+            smallGlobal.Size);
 
         _playHolderParent.RemoveChild(_playAspect);
-        _fullscreenOverlay.AddChild(_playAspect);
+        _fullscreenAnim.AddChild(_playAspect);
+        _fullscreenAnim.MoveToFront();
         _fullscreenOverlay.MoveChild(_exitFullscreenButton, -1);
+
+        _fullscreenAnim.Position = _fullscreenSmallRect.Position;
+        _fullscreenAnim.Size = _fullscreenSmallRect.Size;
         _playAspect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _playAspect.Position = Vector2.Zero;
-        _playAspect.Size = full;
+        _playAspect.Size = _fullscreenSmallRect.Size;
 
         _fullscreenOverlay.Visible = true;
-        _fullscreenOverlay.PivotOffset = full * 0.5f;
-        _fullscreenOverlay.Scale = _fullscreenSmallScale;
-        _fullscreenOverlay.Position = _fullscreenSmallPosition;
-
+        _fullscreenAnim.Visible = true;
         _header.Visible = false;
         _leftPanel.Visible = false;
 
         _fullscreenTween = CreateTween();
         _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
         _fullscreenTween.SetParallel(true);
-        _fullscreenTween.TweenProperty(_fullscreenOverlay, "scale", Vector2.One, 0.34);
-        _fullscreenTween.TweenProperty(_fullscreenOverlay, "position", Vector2.Zero, 0.34);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "position", Vector2.Zero, 0.34);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "size", full, 0.34);
     }
 
     private void ExitFullscreen()
@@ -277,22 +284,21 @@ public sealed partial class HudEditorScreen : Screen
         _fullscreenTween = CreateTween();
         _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
         _fullscreenTween.SetParallel(true);
-        _fullscreenTween.TweenProperty(_fullscreenOverlay, "scale", _fullscreenSmallScale, 0.32);
-        _fullscreenTween.TweenProperty(_fullscreenOverlay, "position", _fullscreenSmallPosition, 0.32);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "position", _fullscreenSmallRect.Position, 0.32);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "size", _fullscreenSmallRect.Size, 0.32);
         _fullscreenTween.Finished += FinishExitFullscreen;
     }
 
     private void FinishExitFullscreen()
     {
         if (_isFullscreen || _playAspect == null || _fullscreenOverlay == null) return;
-        _fullscreenOverlay.RemoveChild(_playAspect);
+        _fullscreenAnim.RemoveChild(_playAspect);
         _playHolderParent.AddChild(_playAspect);
         _playAspect.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
         _playAspect.Size = Vector2.Zero;
         _playAspect.Position = Vector2.Zero;
+        _fullscreenAnim.Visible = false;
         _fullscreenOverlay.Visible = false;
-        _fullscreenOverlay.Scale = Vector2.One;
-        _fullscreenOverlay.Position = Vector2.Zero;
         _header.Visible = true;
         _leftPanel.Visible = true;
     }
