@@ -639,7 +639,7 @@ public sealed partial class SettingsScreen : Screen
             Disabled = !Settings.MusicFadeEnabled,
         };
         fadeBar.SetValueSilent(Settings.MusicFadeMs);
-        fadeBar.WithDefault(500);
+        fadeBar.WithDefault(800);
 
         var fadeValue = Ui.MakeLabel($"{Settings.MusicFadeMs:0} ms", 19, Accent);
         fadeValue.CustomMinimumSize = new Vector2(110, 0);

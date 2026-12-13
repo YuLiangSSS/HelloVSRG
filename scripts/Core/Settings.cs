@@ -993,7 +993,7 @@ public static class Settings
     private static bool _musicFadeEnabled = true;
 
     /// <summary>歌曲淡入淡出时长（毫秒），同时用于切歌、暂停/播放、启动与窗口焦点变化。</summary>
-    private static double _musicFadeMs = 500;
+    private static double _musicFadeMs = 800;
 
     public const double MinMusicFadeMs = 100;
     public const double MaxMusicFadeMs = 2000;
@@ -1024,7 +1024,7 @@ public static class Settings
 
     public static void SetMusicFadeMs(double ms)
     {
-        if (!double.IsFinite(ms)) ms = 500;
+        if (!double.IsFinite(ms)) ms = 800;
         ms = Math.Round(ms / MusicFadeStepMs) * MusicFadeStepMs;
         ms = Math.Clamp(ms, MinMusicFadeMs, MaxMusicFadeMs);
         if (Math.Abs(_musicFadeMs - ms) < 0.0001) return;
@@ -1217,8 +1217,8 @@ public static class Settings
         _volumeHitSound = ReadVolume(config, "volume_hit", 0f);
         _musicFocusDuck = ReadVolume(config, "music_focus_duck", 1f);
         _musicFadeEnabled = (bool)config.GetValue(Section, "music_fade_enabled", true);
-        double fadeMs = (double)config.GetValue(Section, "music_fade_ms", 500.0);
-        if (!double.IsFinite(fadeMs)) fadeMs = 500;
+        double fadeMs = (double)config.GetValue(Section, "music_fade_ms", 800.0);
+        if (!double.IsFinite(fadeMs)) fadeMs = 800;
         _musicFadeMs = Math.Clamp(
             Math.Round(fadeMs / MusicFadeStepMs) * MusicFadeStepMs,
             MinMusicFadeMs, MaxMusicFadeMs);
@@ -1346,7 +1346,7 @@ public static class Settings
         _volumeHitSound = 0f;
         _musicFocusDuck = 1f;
         _musicFadeEnabled = true;
-        _musicFadeMs = 500;
+        _musicFadeMs = 800;
         ChartOffsets.Clear();
     }
 
