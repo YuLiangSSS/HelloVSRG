@@ -243,7 +243,7 @@ public static class SkinLibrary
             // 先解析 skin.ini 里引用的素材名，自定义命名的图片（如 NoteImage5T: lnBody）
             // 也必须保留，否则皮肤里引用的图片会被过滤掉。
             var referenced = CollectReferencedSprites(iniText);
-            GD.Print($"[skin] skin.ini 引用了 {referenced.Count} 个素材");
+            GD.Print($"[skin] skin.ini 引用了 {referenced.Files.Count} 个素材名、{referenced.Folders.Count} 个目录");
 
             foreach (var entry in entries)
             {
@@ -355,18 +355,34 @@ public static class SkinLibrary
         "lighting", "hit0", "hit50", "hit100", "hit200", "hit300",
     };
 
+    /// <summary>skin.ini 里显式引用的素材文件名与文件夹。</summary>
+    private sealed class ReferencedSkinAssets
+    {
+        public readonly HashSet<string> Files = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> Folders = new(StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// 判断压缩包里的一个文件要不要落地。只留游玩界面用得到的：
-    /// skin.ini、mania 系列贴图、打击光，**以及 skin.ini 里显式引用的任何素材**。
-    /// 字体、UI 元素、cursor、音效、视频全部跳过。
-    ///
-    /// 注意：皮肤可以用 NoteImage5T: lnBody 这类自定义命名，只按前缀过滤会把它们误删，
-    /// 所以先解析 skin.ini 得到引用集合，命中集合的一律保留。
+    /// skin.ini、mania 系列贴图、打击光，**以及 skin.ini 里显式引用的任何素材和文件夹**。
+    /// 字体、UI 元素、cursor、音效、视频全部跳过；但只要某个文件夹被 skin.ini 引用，
+    /// 该文件夹下的所有文件（含子文件夹）都保留，避免自定义目录结构被拆散。
     /// </summary>
-    private static bool IsGameplayAsset(string relativePath, HashSet<string> referenced)
+    private static bool IsGameplayAsset(string relativePath, ReferencedSkinAssets referenced)
     {
-        string name = Path.GetFileName(relativePath);
+        string relative = relativePath.Replace('\\', '/').Trim().TrimStart('/');
+        string name = Path.GetFileName(relative);
         if (name.Length == 0) return false;
+
+        // 0) skin.ini 指定的文件夹：整个目录原样保留，包含任意扩展名。
+        foreach (string folder in referenced.Folders)
+        {
+            if (relative.Equals(folder, StringComparison.OrdinalIgnoreCase)
+                || relative.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
 
         string ext = Path.GetExtension(name).ToLowerInvariant();
         if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".ini"
@@ -381,9 +397,13 @@ public static class SkinLibrary
         if (dash > 0 && int.TryParse(baseName[(dash + 1)..], out _))
             baseName = baseName[..dash];
 
-        // 1) skin.ini 里显式引用的，优先保留（含 @2x 与动画帧）
-        if (referenced.Contains(stem) || referenced.Contains(baseName)
-            || referenced.Contains(name.ToLowerInvariant()))
+        // 1) skin.ini 里显式引用的，优先保留（支持相对路径、@2x 与动画帧）
+        string relativeStem = ext.Length > 0 ? relative[..^ext.Length] : relative;
+        if (referenced.Files.Contains(relative.ToLowerInvariant())
+            || referenced.Files.Contains(relativeStem.ToLowerInvariant())
+            || referenced.Files.Contains(stem)
+            || referenced.Files.Contains(baseName)
+            || referenced.Files.Contains(name.ToLowerInvariant()))
         {
             return true;
         }
@@ -402,13 +422,14 @@ public static class SkinLibrary
     }
 
     /// <summary>
-    /// 从 skin.ini 里收集所有被引用的素材名（小写、不含扩展名）。
+    /// 从 skin.ini 里收集所有被引用的素材名与文件夹。
     /// 覆盖 NoteImage* / KeyImage* / Hit* / Stage* / Lighting* / WarningArrow 等字段。
+    /// 支持 `Notes4K\NZ\LNTailsbgr` 这类带目录的值；只要指定了目录，整个目录都会保留。
     /// </summary>
-    private static HashSet<string> CollectReferencedSprites(string iniText)
+    private static ReferencedSkinAssets CollectReferencedSprites(string iniText)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (iniText.Length == 0) return set;
+        var result = new ReferencedSkinAssets();
+        if (iniText.Length == 0) return result;
 
         foreach (var raw in iniText.Split('\n'))
         {
@@ -424,22 +445,41 @@ public static class SkinLibrary
             string value = line[(colon + 1)..].Trim();
             foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
-                string name = part.Trim().ToLowerInvariant();
+                string name = part.Trim().Trim('"').Trim();
                 if (name.Length == 0) continue;
 
                 // 纯数字是坐标/尺寸，不是素材名
                 if (float.TryParse(name, System.Globalization.NumberStyles.Float,
                         System.Globalization.CultureInfo.InvariantCulture, out _)) continue;
 
-                // 去掉可能的扩展名
-                int dot = name.LastIndexOf('.');
-                if (dot > 0) name = name[..dot];
+                string normalized = name.Replace('\\', '/').TrimStart('/');
+                if (normalized.Length == 0) continue;
 
-                set.Add(name);
+                // 先记录目录；值为目录或目录下任意文件时都保留整个目录。
+                string? directory = Path.GetDirectoryName(normalized)?.Replace('\\', '/');
+                if (!string.IsNullOrWhiteSpace(directory))
+                {
+                    directory = directory.Trim('/');
+                    if (directory.Length > 0) result.Folders.Add(directory);
+                }
+
+                int dot = normalized.LastIndexOf('.');
+                string withoutExt = dot > 0 ? normalized[..dot] : normalized;
+                result.Files.Add(normalized.ToLowerInvariant());
+                result.Files.Add(withoutExt.ToLowerInvariant());
+
+                string fileName = Path.GetFileName(withoutExt).ToLowerInvariant();
+                if (fileName.Length > 0) result.Files.Add(fileName);
+
+                string animationBase = fileName.Replace("@2x", "");
+                int dash = animationBase.LastIndexOf('-');
+                if (dash > 0 && int.TryParse(animationBase[(dash + 1)..], out _))
+                    animationBase = animationBase[..dash];
+                if (animationBase.Length > 0) result.Files.Add(animationBase);
             }
         }
 
-        return set;
+        return result;
     }
 
     /// <summary>这些字段的值是素材文件名。</summary>
