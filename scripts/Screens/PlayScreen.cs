@@ -75,7 +75,8 @@ public sealed partial class PlayScreen : Screen
 
     private double _songTime;         // 歌曲时间（毫秒），可为负（准备阶段）
     private ulong _songTimeStampUsec; // 上次更新 _songTime 的单调时钟时刻，用于输入事件补间
-    private double _startDelay = 900; // 准备阶段时长
+    /// <summary>准备阶段在谱面时间轴上的长度（毫秒）。由真实前摇按当前速率折算，保证倒计时与游玩共用同一时间尺度。</summary>
+    private double _startDelay = 900;
     private bool _started;
     private bool _finished;
 
@@ -665,12 +666,22 @@ public sealed partial class PlayScreen : Screen
         _replayCursor = 0;
     }
 
-    private double ReplayStartDelay()
+    /// <summary>
+    /// 准备阶段的真实时长（毫秒）。这里的所有量都是玩家感知的实时时间：
+    /// 落速 <see cref="_scrollMs"/>、目标前摇 <see cref="Settings.PreRollMs"/> 都不随 Rate 变化。
+    /// 注意谱面里的 first note 时间是谱面时间，要先除以 Rate 才能和真实前摇比较。
+    /// </summary>
+    private double StartDelayRealMs()
     {
-        double firstNoteTime = double.IsFinite(_firstNoteTime) ? _firstNoteTime : 0;
-        double preRollExtra = Math.Max(0, Math.Max(0, Settings.PreRollMs) - firstNoteTime);
+        double rate = Math.Max(0.001, AudioPlaybackRate);
+        double firstNoteTime = double.IsFinite(_firstNoteTime) ? Math.Max(0, _firstNoteTime) : 0;
+        double firstNoteRealMs = firstNoteTime / rate;
+        double preRollExtra = Math.Max(0, Math.Max(0, Settings.PreRollMs) - firstNoteRealMs);
         return _scrollMs + preRollExtra;
     }
+
+    /// <summary>准备阶段占用的谱面时间：真实前摇 × 播放速率，与游玩阶段的谱面时钟同尺度。</summary>
+    private double StartDelayChartMs() => StartDelayRealMs() * AudioPlaybackRate;
 
     /// <summary>重放模式下，按时间轴喂入玩家的历史输入。</summary>
     private void AdvanceReplayInputs()
@@ -1069,7 +1080,7 @@ public sealed partial class PlayScreen : Screen
         // 自适应前摇：只有当谱面开头过于急促（第一颗音符来得比「目标准备时间」还早）时，
         // 才补足差值——给足「完整下落 + 空段落」的准备时间；本来就有长前奏的谱面不额外加空白。
         // 起始 songTime 从负值推进到 0 才播音频，所以音频与音符是同步延后的。
-        _startDelay = ReplayStartDelay();
+        _startDelay = StartDelayChartMs();
         // 倒计时至少要从音频时钟的起点之前开始，否则极短的准备时间 + 大偏移会在第一帧就向后校正。
         _songTime = Math.Min(-_startDelay, AudioStartSongTime());
         _started = false;
@@ -1916,7 +1927,10 @@ public sealed partial class PlayScreen : Screen
     {
         if (!_started)
         {
-            _songTime += delta * 1000.0;
+            // 准备阶段没有音频时钟可跟，但谱面时间必须和正式游玩一样按 Rate 推进。
+            // 之前这里固定按 1x 走：EffectiveScrollMs 已经按 Rate 放大，结果就是
+            // 高倍速下前摇里的音符反而落得更慢、低倍速下反而落得更快；音频一开始又突然恢复正常。
+            _songTime += delta * 1000.0 * AudioPlaybackRate;
 
             // 音频开始播放的那一帧，音频时钟的「歌曲时间」并不是 0：
             // raw = 播放位置 - 输出延迟 - 偏移，播放位置为 0 时等于 -(输出延迟 + 偏移)。
@@ -2170,8 +2184,8 @@ public sealed partial class PlayScreen : Screen
         double gapLen = nextNoteMs - gapStart;
         if (!isIntro && gapLen < Settings.RestSkipThresholdSec * 1000.0) return false;
 
-        // 落点 = 下一颗音符的 StartTime - 前摇时间（本局已按最低 250ms 保护）。
-        targetMs = nextNoteMs - _leadInMs;
+        // 落点 = 下一颗音符的 StartTime - 前摇对应的谱面时间（_leadInMs 是真实时间，要按 Rate 折算）。
+        targetMs = nextNoteMs - _leadInMs * AudioPlaybackRate;
         if (targetMs < 0 || targetMs < gapStart + 1) return false;
         if (targetMs <= _songTime + 50) return false;
         gapStartMs = gapStart;
@@ -4410,9 +4424,12 @@ public sealed partial class PlayScreen : Screen
         if (_cfxOverlay != null) _cfxOverlay.Visible = true;
     }
 
-    /// <summary>练习起点的「歌曲时钟」：段首减去前摇，音频从这里提前播放。</summary>
+    /// <summary>
+    /// 练习起点的「歌曲时钟」：段首减去前摇对应的谱面时间。
+    /// 前摇是真实手感时间，Rate 越高，同样的真实前摇在谱面时间轴上越长。
+    /// </summary>
     private double PracticeLeadInStartMs()
-        => _practice.StartMs - _leadInMs;
+        => _practice.StartMs - _leadInMs * AudioPlaybackRate;
 
     /// <summary>
     /// 把歌曲时间移动到练习前摇起点。目标可能是负数（选段离歌曲开头太近），
