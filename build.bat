@@ -5,8 +5,9 @@ rem ===================================================================
 rem  HelloVSRG - build a Windows x64 release into .\build
 rem
 rem  Double-click this file. It checks the .NET 8 environment, restores
-rem  NuGet packages, exports the Godot project, and copies the runtime
-rem  data directories next to the exported executable.
+rem  NuGet packages, exports the Godot project, copies the runtime data
+rem  directories next to the exported executable, and creates a clean
+rem  distribution zip without Mapset / Skin / Cache / personal settings.
 rem
 rem  The export is written to a temporary folder first, so a failed
 rem  export does not destroy the previous build.
@@ -21,8 +22,9 @@ set "PROJECT=%~dp0HelloVSRG.csproj"
 set "BUILD=%~dp0build"
 set "STAGE=%TEMP%\HelloVSRG_build_stage"
 set "LOG=%BUILD%\build.log"
+set "PACKAGE_SCRIPT=%~dp0package_release.ps1"
 
-echo [1/6] Checking .NET 8.0 environment...
+echo [1/7] Checking .NET 8.0 environment...
 
 where dotnet >nul 2>&1
 if errorlevel 1 goto :missing_dotnet
@@ -39,7 +41,7 @@ if not defined HAS_DOTNET_SDK goto :missing_sdk
 echo       OK: .NET 8.0 runtime detected.
 echo.
 
-echo [2/6] Checking Godot and export templates...
+echo [2/7] Checking Godot and export templates...
 if not exist "%GODOT%" (
     echo [ERROR] Godot not found:
     echo         %GODOT%
@@ -61,7 +63,7 @@ if not exist "%TEMPLATES%\windows_release_x86_64.exe" (
 echo       OK: Godot and export template found.
 echo.
 
-echo [3/6] Restoring NuGet packages...
+echo [3/7] Restoring NuGet packages...
 rem dotnet restore is incremental: it verifies project.assets.json and the
 rem global package cache, then downloads only what is missing.
 dotnet restore "%PROJECT%" --nologo --verbosity minimal
@@ -75,7 +77,7 @@ if errorlevel 1 (
 echo       OK: NuGet packages are restored.
 echo.
 
-echo [4/6] Exporting Windows x64 release...
+echo [4/7] Exporting Windows x64 release...
 echo       This can take a minute; details go to build\build.log.
 if not exist "%BUILD%" mkdir "%BUILD%"
 if errorlevel 1 goto :build_dir_failed
@@ -96,7 +98,7 @@ if not exist "%STAGE%\data_HelloVSRG_windows_x86_64" goto :export_failed
 echo       OK: Export completed.
 echo.
 
-echo [5/6] Updating build output and game data...
+echo [5/7] Updating build output and game data...
 move /y "%STAGE%\HelloVSRG.exe" "%BUILD%\HelloVSRG.exe" >nul
 if errorlevel 1 goto :copy_failed
 
@@ -124,13 +126,21 @@ if exist "%STAGE%" rmdir /s /q "%STAGE%"
 echo       OK: Build folder updated.
 echo.
 
-echo [6/6] Done.
+echo [6/7] Creating clean release zip...
+echo       Excluding Mapset, Skin, Cache, HudAssets and all personal settings.
+if not exist "%PACKAGE_SCRIPT%" goto :package_script_missing
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PACKAGE_SCRIPT%" -BuildDir "%BUILD%" -OutputZip "%BUILD%\HelloVSRG-Windows-x64-Release.zip"
+if errorlevel 1 goto :package_failed
+echo       OK: Clean release package created.
 echo.
-echo   EXE: %BUILD%\HelloVSRG.exe
-echo   PCK: %BUILD%\HelloVSRG.pck
+echo [7/7] Done.
+echo.
+echo   EXE:  %BUILD%\HelloVSRG.exe
+echo   PCK:  %BUILD%\HelloVSRG.pck
 echo   Data: %BUILD%\data_HelloVSRG_windows_x86_64
+echo   ZIP:  %BUILD%\HelloVSRG-Windows-x64-Release.zip  (clean, ready to distribute)
 echo.
-echo   Keep the whole build folder together when distributing the game.
+echo   The full build folder is for local testing; distribute only the clean ZIP.
 echo.
 pause
 exit /b 0
@@ -193,6 +203,22 @@ exit /b 1
 echo.
 echo [ERROR] Could not update the build folder. It may be in use.
 echo         Close the running game and try again.
+echo.
+pause
+exit /b 1
+
+:package_script_missing
+echo.
+echo [ERROR] Clean release packaging script not found:
+echo         %PACKAGE_SCRIPT%
+echo.
+pause
+exit /b 1
+
+:package_failed
+echo.
+echo [ERROR] Could not create the clean release zip.
+echo         Check that the build folder is complete and not in use.
 echo.
 pause
 exit /b 1
