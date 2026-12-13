@@ -382,6 +382,8 @@ public sealed partial class SettingsScreen : Screen
         ["settings.volumeSfx"] = new[] { "volume", "sfx", "effect", "audio", "音量", "音效" },
         ["settings.volumeHit"] = new[] { "volume", "hitsound", "hit", "audio", "打击音", "音量" },
         ["settings.musicFocusDuck"] = new[] { "volume", "music", "focus", "unfocused", "background", "duck", "audio", "音量", "音乐", "失焦", "后台", "切出", "衰减" },
+        ["settings.musicFade"] = new[] { "music", "fade", "crossfade", "audio", "transition", "音乐", "淡入", "淡出", "淡入淡出", "交叉淡化", "切歌" },
+        ["settings.musicFadeDuration"] = new[] { "music", "fade", "duration", "time", "ms", "音乐", "淡入", "淡出", "时长", "毫秒" },
         ["settings.language"] = new[] { "language", "locale", "english", "chinese", "语言", "中文", "英文" },
         ["settings.themeColor"] = new[] { "theme", "color", "accent", "colour", "主题", "颜色", "配色" },
         ["settings.uiScale"] = new[] { "scale", "ui", "zoom", "缩放", "界面" },
@@ -611,6 +613,62 @@ public sealed partial class SettingsScreen : Screen
         var focusNote = Ui.MakeLabel(Ui.T("settings.musicFocusDuckNote"), 15, TextDim);
         focusNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(focusNote);
+
+        box.AddChild(Ui.Spacer(10));
+        box.AddChild(Ui.MakeDivider());
+
+        var fadeToggle = new SignalSwitch
+        {
+            Text = Ui.T("settings.musicFade"),
+            ButtonPressed = Settings.MusicFadeEnabled,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        box.AddChild(fadeToggle);
+
+        var fadeNote = Ui.MakeLabel(Ui.T("settings.musicFadeNote"), 15, TextDim);
+        fadeNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(fadeNote);
+
+        var fadeBar = new ValueSlider
+        {
+            MinValue = Settings.MinMusicFadeMs,
+            MaxValue = Settings.MaxMusicFadeMs,
+            Step = Settings.MusicFadeStepMs,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            Disabled = !Settings.MusicFadeEnabled,
+        };
+        fadeBar.SetValueSilent(Settings.MusicFadeMs);
+        fadeBar.WithDefault(500);
+
+        var fadeValue = Ui.MakeLabel($"{Settings.MusicFadeMs:0} ms", 19, Accent);
+        fadeValue.CustomMinimumSize = new Vector2(110, 0);
+        fadeValue.VerticalAlignment = VerticalAlignment.Center;
+        fadeValue.HorizontalAlignment = HorizontalAlignment.Right;
+        fadeBar.ValueChanged += value =>
+        {
+            Settings.SetMusicFadeMs(value);
+            fadeBar.SetValueSilent(Settings.MusicFadeMs);
+            fadeValue.Text = $"{Settings.MusicFadeMs:0} ms";
+        };
+
+        box.AddChild(MakeSliderRow(Ui.T("settings.musicFadeDuration"), fadeBar, fadeValue));
+
+        var fadeDurationNote = Ui.MakeLabel(Ui.T("settings.musicFadeDurationNote"), 15, TextDim);
+        fadeDurationNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(fadeDurationNote);
+
+        fadeToggle.Toggled += on =>
+        {
+            Settings.SetMusicFadeEnabled(on);
+            fadeBar.Disabled = !on;
+            var alpha = new Color(1f, 1f, 1f, on ? 1f : 0.55f);
+            fadeDurationNote.Modulate = alpha;
+            fadeValue.Modulate = alpha;
+        };
+        var initialAlpha = new Color(1f, 1f, 1f, Settings.MusicFadeEnabled ? 1f : 0.55f);
+        fadeDurationNote.Modulate = initialAlpha;
+        fadeValue.Modulate = initialAlpha;
 
         return panel;
     }

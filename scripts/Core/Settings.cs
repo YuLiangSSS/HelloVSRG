@@ -989,11 +989,49 @@ public static class Settings
     /// <summary>窗口失焦时音乐降低的比例（0 = 不降低，1 = 完全静音）。</summary>
     private static float _musicFocusDuck = 1f;
 
+    /// <summary>歌曲淡入淡出总开关（默认开启）。</summary>
+    private static bool _musicFadeEnabled = true;
+
+    /// <summary>歌曲淡入淡出时长（毫秒），同时用于切歌、暂停/播放、启动与窗口焦点变化。</summary>
+    private static double _musicFadeMs = 500;
+
+    public const double MinMusicFadeMs = 100;
+    public const double MaxMusicFadeMs = 2000;
+    public const double MusicFadeStepMs = 10;
+
     /// <summary>主音量（全局）。</summary>
     public static float VolumeMaster => _volumeMaster;
 
     /// <summary>失焦时音乐降低的比例（0~1）。</summary>
     public static float MusicFocusDuck => _musicFocusDuck;
+
+    /// <summary>是否启用歌曲淡入淡出。</summary>
+    public static bool MusicFadeEnabled => _musicFadeEnabled;
+
+    /// <summary>歌曲淡入淡出时长（毫秒）。</summary>
+    public static double MusicFadeMs => _musicFadeMs;
+
+    /// <summary>把淡入淡出时长换算成秒，供音频节点直接使用。</summary>
+    public static float MusicFadeSeconds => (float)(_musicFadeMs / 1000.0);
+
+    public static void SetMusicFadeEnabled(bool enabled)
+    {
+        if (_musicFadeEnabled == enabled) return;
+        _musicFadeEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetMusicFadeMs(double ms)
+    {
+        if (!double.IsFinite(ms)) ms = 500;
+        ms = Math.Round(ms / MusicFadeStepMs) * MusicFadeStepMs;
+        ms = Math.Clamp(ms, MinMusicFadeMs, MaxMusicFadeMs);
+        if (Math.Abs(_musicFadeMs - ms) < 0.0001) return;
+        _musicFadeMs = ms;
+        MarkModified();
+        Save();
+    }
 
     public static float VolumeMusic => _volumeMusic;
 
@@ -1178,6 +1216,12 @@ public static class Settings
         _volumeSfx = ReadVolume(config, "volume_sfx", 0.85f);
         _volumeHitSound = ReadVolume(config, "volume_hit", 0f);
         _musicFocusDuck = ReadVolume(config, "music_focus_duck", 1f);
+        _musicFadeEnabled = (bool)config.GetValue(Section, "music_fade_enabled", true);
+        double fadeMs = (double)config.GetValue(Section, "music_fade_ms", 500.0);
+        if (!double.IsFinite(fadeMs)) fadeMs = 500;
+        _musicFadeMs = Math.Clamp(
+            Math.Round(fadeMs / MusicFadeStepMs) * MusicFadeStepMs,
+            MinMusicFadeMs, MaxMusicFadeMs);
 
         string locale = (string)config.GetValue(Section, "language", Loc.ZhCn);
         _language = locale == Loc.En ? Loc.En : Loc.ZhCn;
@@ -1301,6 +1345,8 @@ public static class Settings
         _volumeSfx = 0.85f;
         _volumeHitSound = 0f;
         _musicFocusDuck = 1f;
+        _musicFadeEnabled = true;
+        _musicFadeMs = 500;
         ChartOffsets.Clear();
     }
 
@@ -1399,6 +1445,8 @@ public static class Settings
         config.SetValue(Section, "volume_sfx", _volumeSfx);
         config.SetValue(Section, "volume_hit", _volumeHitSound);
         config.SetValue(Section, "music_focus_duck", _musicFocusDuck);
+        config.SetValue(Section, "music_fade_enabled", _musicFadeEnabled);
+        config.SetValue(Section, "music_fade_ms", _musicFadeMs);
 
         foreach (var pair in ChartOffsets)
             config.SetValue(PerChartSection, pair.Key, pair.Value);
