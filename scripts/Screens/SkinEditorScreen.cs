@@ -32,6 +32,7 @@ public sealed partial class SkinEditorScreen : Screen
 
     private VBoxContainer _paramBox = null!;
     private VBoxContainer _laneDirBox = null!;
+    private Label? _tailModeNote;
     private int _laneEditKeys = 4;
     private HoldPreview _preview = null!;
     private CoverPreview _coverPreview = null!;
@@ -126,6 +127,7 @@ public sealed partial class SkinEditorScreen : Screen
     private void BuildParams()
     {
         foreach (var c in _paramBox.GetChildren()) { _paramBox.RemoveChild(c); c.QueueFree(); }
+        _tailModeNote = null;
 
         var title = Ui.MakeLabel(_skin!.IsDefault ? Ui.T("skin.defaultTitle") : _skin.DisplayName, 20, Colors.White);
         _paramBox.AddChild(title);
@@ -148,23 +150,22 @@ public sealed partial class SkinEditorScreen : Screen
 
         _paramBox.AddChild(Ui.Spacer(8));
 
-        // ---- 面尾拼接渲染 ----
+        // ---- 长条 / 面尾渲染 ----
         _paramBox.AddChild(Ui.MakeSectionTitle(Ui.T("skin.tailSection"), 18));
         _paramBox.AddChild(Ui.Spacer(4));
 
-        var alignToggle = new CheckBox
+        _paramBox.AddChild(TailModeRow(_tuning.EffectiveTailRenderMode, mode =>
         {
-            Text = Ui.T("skin.alignTail"),
-            ButtonPressed = _tuning.AlignHoldTail,
-        };
-        alignToggle.Toggled += on => { _tuning.AlignHoldTail = on; ApplyAndPreview(); };
-        _paramBox.AddChild(alignToggle);
+            _tuning.SetTailRenderMode(mode);
+            if (_tailModeNote != null) _tailModeNote.Text = TailModeNote(mode);
+            ApplyAndPreview();
+        }));
 
-        var alignNote = Ui.MakeLabel(Ui.T("skin.alignTailNote"), 13, TextDim);
-        alignNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _paramBox.AddChild(alignNote);
+        _tailModeNote = Ui.MakeLabel(TailModeNote(_tuning.EffectiveTailRenderMode), 13, TextDim);
+        _tailModeNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(_tailModeNote);
 
-        var shortHideToggle = new CheckBox
+        var shortHideToggle = new SignalSwitch
         {
             Text = Ui.T("skin.hideShortHoldTail"),
             ButtonPressed = _tuning.HideShortHoldTail,
@@ -176,11 +177,15 @@ public sealed partial class SkinEditorScreen : Screen
         shortHideNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _paramBox.AddChild(shortHideNote);
 
-        // 对齐微调
+        // 对齐微调（只对拼接自动对齐模式有意义）
         _paramBox.AddChild(SliderRow(
             Ui.T("skin.tailOffset"),
             -60.0, 60.0, 1.0, _tuning.HoldTailOffset,
             v => { _tuning.HoldTailOffset = (float)v; ApplyAndPreview(); }));
+
+        var tailOffsetNote = Ui.MakeLabel(Ui.T("skin.tailOffsetNote"), 13, TextDim);
+        tailOffsetNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _paramBox.AddChild(tailOffsetNote);
 
         // 贴图留白诊断：把当前面尾图的实际透明边告诉玩家
         var diag = Ui.MakeLabel(TailDiagnosticsText(), 13, TextDim);
@@ -233,7 +238,7 @@ public sealed partial class SkinEditorScreen : Screen
         _paramBox.AddChild(coverNote);
 
         // 上隐
-        var suddenToggle = new CheckBox
+        var suddenToggle = new SignalSwitch
         {
             Text = Ui.T("skin.sudden"),
             ButtonPressed = _tuning.SuddenEnabled,
@@ -249,7 +254,7 @@ public sealed partial class SkinEditorScreen : Screen
             0.0, 0.9, 0.01, _tuning.SuddenHeight,
             v => { _tuning.SuddenHeight = (float)v; ApplyAndPreview(); }));
 
-        var suddenSv = new CheckBox
+        var suddenSv = new SignalSwitch
         {
             Text = Ui.T("skin.followSv"),
             ButtonPressed = _tuning.SuddenFollowSv,
@@ -261,7 +266,7 @@ public sealed partial class SkinEditorScreen : Screen
         _paramBox.AddChild(Ui.Spacer(8));
 
         // 下隐
-        var hiddenToggle = new CheckBox
+        var hiddenToggle = new SignalSwitch
         {
             Text = Ui.T("skin.hidden"),
             ButtonPressed = _tuning.HiddenEnabled,
@@ -277,7 +282,7 @@ public sealed partial class SkinEditorScreen : Screen
             0.0, 0.9, 0.01, _tuning.HiddenHeight,
             v => { _tuning.HiddenHeight = (float)v; ApplyAndPreview(); }));
 
-        var hiddenSv = new CheckBox
+        var hiddenSv = new SignalSwitch
         {
             Text = Ui.T("skin.followSv"),
             ButtonPressed = _tuning.HiddenFollowSv,
@@ -305,7 +310,7 @@ public sealed partial class SkinEditorScreen : Screen
             0.0, 1.0, 0.01, _tuning.LaneLightOpacity,
             v => { _tuning.LaneLightOpacity = (float)v; ApplyAndPreview(); }));
 
-        var useSkinColor = new CheckBox
+        var useSkinColor = new SignalSwitch
         {
             Text = Ui.T("skin.laneLightUseSkin"),
             ButtonPressed = _tuning.LaneLightUseSkinColor,
@@ -373,6 +378,49 @@ public sealed partial class SkinEditorScreen : Screen
     }
 
     // ---------- 轨道滚动方向（本游戏专用，写入 VSRGConfig.json） ----------
+
+    /// <summary>面尾渲染方式下拉。枚举新增模式后，这里会自动多出一项。</summary>
+    private Control TailModeRow(HoldTailRenderMode current, Action<HoldTailRenderMode> onChanged)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
+        row.AddThemeConstantOverride("separation", 10);
+
+        var label = Ui.MakeLabel(Ui.T("skin.tailMode"), 15, Ui.Text);
+        label.CustomMinimumSize = new Vector2(150, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+
+        var option = Ui.MakeOption(15);
+        option.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var modes = Enum.GetValues<HoldTailRenderMode>();
+        var labels = new string[modes.Length];
+        for (int i = 0; i < modes.Length; i++) labels[i] = Ui.T(TailModeLabelKey(modes[i]));
+        Ui.FillOption(option, labels);
+
+        int selected = Array.IndexOf(modes, current);
+        option.Selected = selected >= 0 ? selected : 0;
+        option.ItemSelected += index =>
+        {
+            int i = Mathf.Clamp((int)index, 0, modes.Length - 1);
+            onChanged(modes[i]);
+        };
+        row.AddChild(option);
+        return row;
+    }
+
+    private static string TailModeLabelKey(HoldTailRenderMode mode) => mode switch
+    {
+        HoldTailRenderMode.StitchAuto => "skin.tailModeStitch",
+        HoldTailRenderMode.OsuNative => "skin.tailModeOsuNative",
+        _ => "skin.tailModeOsuNative",
+    };
+
+    private static string TailModeNote(HoldTailRenderMode mode) => Ui.T(mode switch
+    {
+        HoldTailRenderMode.StitchAuto => "skin.tailModeNoteStitch",
+        HoldTailRenderMode.OsuNative => "skin.tailModeNoteOsuNative",
+        _ => "skin.tailModeNoteOsuNative",
+    });
 
     /// <summary>消失方式下拉（0 = 滚出屏幕，1 = 判定瞬间，2 = 过判定线）。</summary>
     private Control DisappearRow(string title, int value, Action<int> onChanged)
@@ -448,7 +496,7 @@ public sealed partial class SkinEditorScreen : Screen
         _paramBox.AddChild(quick);
 
         _laneDirBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _laneDirBox.AddThemeConstantOverride("separation", 4);
+        _laneDirBox.AddThemeConstantOverride("separation", Ui.Px(8));
         _paramBox.AddChild(_laneDirBox);
         RebuildLaneDirectionRows();
     }
@@ -461,7 +509,7 @@ public sealed partial class SkinEditorScreen : Screen
         var lanes = _vsrgConfig.GetLanes(_laneEditKeys);
         for (int lane = 0; lane < _laneEditKeys; lane++)
         {
-            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 36) };
+            var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
             row.AddThemeConstantOverride("separation", 10);
 
             var name = Ui.MakeLabel(Ui.T("skin.laneLabel", $"{lane + 1}"), 14, Ui.Text);
@@ -470,11 +518,12 @@ public sealed partial class SkinEditorScreen : Screen
             row.AddChild(name);
 
             int captured = lane;
-            var up = new CheckBox
+            var up = new SignalSwitch
             {
                 Text = Ui.T("skin.laneUpScroll"),
                 ButtonPressed = lanes[lane],
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, Ui.Px(38)),
             };
             up.AddThemeFontSizeOverride("font_size", 14);
             up.Toggled += on =>
@@ -556,7 +605,7 @@ public sealed partial class SkinEditorScreen : Screen
 
     /// <summary>
     /// 面尾贴图的留白诊断：把实际透明边显示出来，
-    /// 让玩家知道开拼接对齐后会自动怎么处理。
+    /// 让玩家知道「拼接自动对齐」模式会自动怎么处理。
     /// </summary>
     private string TailDiagnosticsText()
     {
@@ -684,20 +733,20 @@ public sealed partial class SkinEditorScreen : Screen
             // 尾
             if (mode == 3)
             {
-                // 第 4 列：演示面尾对齐。
-                // 画一条虚线表示尾巴末端，再画贴图矩形，体现「自动对齐」把内容贴到末端
+                // 第 4 列：演示当前面尾渲染方式。
+                // 画一条参考线表示尾巴末端，再画贴图矩形。
                 float tailTop = tailY - noteHeight * 1.6f;
-                var tailRect = new Rect2(left, tailTop, laneWidth, noteHeight * 1.6f);
+                bool stitch = _tuning.EffectiveTailRenderMode == HoldTailRenderMode.StitchAuto;
 
-                if (_tuning.AlignHoldTail)
+                if (stitch)
                 {
-                    // 对齐：贴图内容紧贴尾巴末端
+                    // 拼接自动对齐：贴图内容紧贴尾巴末端
                     DrawRect(new Rect2(left + laneWidth * 0.1f, tailY - noteHeight,
                         laneWidth * 0.8f, noteHeight), headColor with { A = 0.85f });
                 }
                 else
                 {
-                    // 不对齐：整张图居中，可能露出错位
+                    // osu 原生：整张图以尾巴位置居中，透明留白保留原有作用
                     DrawRect(new Rect2(left + laneWidth * 0.1f, tailTop + noteHeight * 0.3f,
                         laneWidth * 0.8f, noteHeight), headColor with { A = 0.55f });
                 }
@@ -708,14 +757,15 @@ public sealed partial class SkinEditorScreen : Screen
 
                 if (font != null)
                 {
-                    string tag = _tuning.AlignHoldTail ? Ui.T("skin.alignOn") : Ui.T("skin.alignOff");
+                    string tag = Ui.T(stitch ? "skin.alignOn" : "skin.alignOff");
                     DrawString(font, new Vector2(left, height - 38), tag,
                         HorizontalAlignment.Center, laneWidth, 12,
-                        _tuning.AlignHoldTail ? new Color(0.4f, 1f, 0.6f) : new Color(1f, 0.5f, 0.5f));
+                        stitch ? new Color(0.4f, 1f, 0.6f) : new Color(0.55f, 0.78f, 1f));
 
-                    string off = $"{_tuning.HoldTailOffset:+0;-0;0}px";
-                    DrawString(font, new Vector2(left, height - 22), off,
-                        HorizontalAlignment.Center, laneWidth, 11, new Color(1, 1, 1, 0.45f));
+                    string off = stitch ? $"{_tuning.HoldTailOffset:+0;-0;0}px" : "";
+                    if (off.Length > 0)
+                        DrawString(font, new Vector2(left, height - 22), off,
+                            HorizontalAlignment.Center, laneWidth, 11, new Color(1, 1, 1, 0.45f));
                 }
 
                 return;

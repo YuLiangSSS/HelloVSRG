@@ -19,7 +19,6 @@ public sealed class SongSelectStateData
     public int ChartSort { get; set; }
     public int CollectionMode { get; set; }
     public bool FavoritesOnly { get; set; }
-    public bool ListenAsPlayer { get; set; }
     /// <summary>历史成绩主排序字段（旧字段名保留，兼容已有存档）。</summary>
     public int HistorySort { get; set; }
     public bool HistorySortAscending { get; set; } = true;

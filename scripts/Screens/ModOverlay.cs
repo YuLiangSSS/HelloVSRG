@@ -70,6 +70,9 @@ public sealed partial class ModOverlay : Control
     private Label _tooltipDesc = null!;
     private Timer _tooltipTimer = null!;
     private ModDef? _hoverDef;
+    private PanelContainer _surface = null!;
+    private SignalOverlayEffect _overlayEffect = null!;
+    private bool _closing;
 
     // 预设
     private OptionButton _presetOption = null!;
@@ -117,6 +120,7 @@ public sealed partial class ModOverlay : Control
         AddChild(margin);
 
         var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.5f }, 22, 18);
+        _surface = card;
         margin.AddChild(card);
 
         var root = new VBoxContainer();
@@ -138,6 +142,10 @@ public sealed partial class ModOverlay : Control
         body.AddChild(BuildDetailPanel());
 
         BuildTooltip();           // 最后添加，保证提示绘制在最上层
+
+        _overlayEffect = new SignalOverlayEffect();
+        Ui.Fill(_overlayEffect);
+        AddChild(_overlayEffect);
     }
 
     private void BuildHeader(VBoxContainer root)
@@ -813,6 +821,7 @@ public sealed partial class ModOverlay : Control
 
     public void Open()
     {
+        if (_closing) return;
         if (_selectedId.Length == 0)
             _selectedId = ModRegistry.PanelToggles.FirstOrDefault()?.Id ?? "";
 
@@ -820,7 +829,6 @@ public sealed partial class ModOverlay : Control
         _searchTerm = "";
         if (_searchEdit != null) _searchEdit.Text = "";
 
-        Visible = true;
         RebuildActiveOrderFromMods();
         HideTooltip();
         RebuildPresetOption();
@@ -828,20 +836,22 @@ public sealed partial class ModOverlay : Control
         RefreshCards();
         RebuildDetail();
 
-        Modulate = new Color(1, 1, 1, 0);
-        CreateTween().TweenProperty(this, "modulate:a", 1.0f, 0.12f);
+        _overlayEffect.Open(this, _surface);
     }
 
     public void Close()
     {
+        if (_closing || !Visible) return;
+        _closing = true;
         HideTooltip();
-        Visible = false;
         Changed?.Invoke(_mods.Clone());
+        if (!_overlayEffect.Close(this, _surface, () => _closing = false))
+            _closing = false;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (!Visible) return;
+        if (!Visible || _closing) return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
         {
             Close();
@@ -1271,7 +1281,7 @@ public sealed partial class ModOverlay : Control
 
     private static Control ToggleRow(string labelKey, bool value, Action<bool> onChange)
     {
-        var box = new CheckBox { Text = Ui.T(labelKey), ButtonPressed = value };
+        var box = new SignalSwitch { Text = Ui.T(labelKey), ButtonPressed = value };
         box.AddThemeFontSizeOverride("font_size", 15);
         box.Toggled += on => onChange(on);
         return box;

@@ -44,7 +44,7 @@ public sealed partial class ChartPreviewScreen : Screen
     private NpsGraph _npsGraph = null!;
     private Button _practiceToggle = null!;
     private Button _practiceStartBtn = null!;
-    private CheckBox _practiceLoop = null!;
+    private SignalSwitch _practiceLoop = null!;
     private Label _zoomLabel = null!;
     private Label _rateValue = null!;
     private ValueSlider _rateSlider = null!;
@@ -165,10 +165,15 @@ public sealed partial class ChartPreviewScreen : Screen
         zoomIn.TooltipText = Ui.T("preview.zoomIn");
         practiceRow.AddChild(zoomIn);
 
+        column.AddChild(practiceRow);
+
+        var rateRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 38) };
+        rateRow.AddThemeConstantOverride("separation", 12);
+
         // 倍速：只改本局 / 本次练习使用的速率，不改谱面文件。
         var rateLabel = Ui.MakeMonoLabel(Ui.T("preview.rateLabel"), Ui.Fs(10), TextDim);
         rateLabel.VerticalAlignment = VerticalAlignment.Center;
-        practiceRow.AddChild(rateLabel);
+        rateRow.AddChild(rateLabel);
 
         _rateSlider = new ValueSlider
         {
@@ -184,28 +189,28 @@ public sealed partial class ChartPreviewScreen : Screen
         {
             if (!dragging) RefreshHeaderChips();
         };
-        practiceRow.AddChild(_rateSlider);
+        rateRow.AddChild(_rateSlider);
 
         _rateValue = Ui.MakeMonoLabel($"{_mods.Rate:0.###}x", Ui.Fs(10), Accent);
         _rateValue.CustomMinimumSize = new Vector2(Ui.Px(52), 0);
         _rateValue.VerticalAlignment = VerticalAlignment.Center;
-        practiceRow.AddChild(_rateValue);
+        rateRow.AddChild(_rateValue);
 
-        _practiceLoop = new CheckBox { Text = Ui.T("preview.practiceLoop"), ButtonPressed = true };
+        _practiceLoop = new SignalSwitch { Text = Ui.T("preview.practiceLoop"), ButtonPressed = true };
         _practiceLoop.AddThemeFontSizeOverride("font_size", 13);
-        practiceRow.AddChild(_practiceLoop);
+        rateRow.AddChild(_practiceLoop);
 
         _practiceStartBtn = Ui.MakeButton(Ui.T("preview.practiceStart"), StartSelectedPractice, 14);
         _practiceStartBtn.CustomMinimumSize = new Vector2(0, 32);
         _practiceStartBtn.Disabled = true;
         _practiceStartBtn.Visible = OnPracticeRange != null;
-        practiceRow.AddChild(_practiceStartBtn);
+        rateRow.AddChild(_practiceStartBtn);
 
         var clearBtn = Ui.MakeButton(Ui.T("preview.practiceClear"), ClearPracticeSelection, 14);
         clearBtn.CustomMinimumSize = new Vector2(0, 32);
-        practiceRow.AddChild(clearBtn);
+        rateRow.AddChild(clearBtn);
 
-        column.AddChild(practiceRow);
+        column.AddChild(rateRow);
 
         var holder = new Control { SizeFlagsVertical = SizeFlags.ExpandFill };
         holder.SizeFlagsHorizontal = SizeFlags.ExpandFill;

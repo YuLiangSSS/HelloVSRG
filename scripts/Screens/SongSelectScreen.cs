@@ -131,12 +131,8 @@ public sealed partial class SongSelectScreen : Screen
     private int _songLevelCacheDataRevision = -1;
     private int _songLevelCacheLibraryVersion = -1;
 
-    // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）与「当听歌界面」开关
+    // 顶栏全局播放控制（上一首 / 播放暂停 / 下一首）。
     private TransportButton _ppPlay = null!;
-    private CheckBox _listenToggle = null!;
-
-    /// <summary>临时把选歌界面当听歌界面（播完按全局切歌方式、从头播放）。</summary>
-    private static bool _listenAsPlayer;
 
     private SongSet? _song;
 
@@ -227,7 +223,7 @@ public sealed partial class SongSelectScreen : Screen
     private LineEdit? _practiceEndInput;
     private Label? _practiceStartValue;
     private Label? _practiceEndValue;
-    private CheckBox? _practiceLoopToggle;
+    private SignalSwitch? _practiceLoopToggle;
     private bool _syncingPracticeInputs;
 
     /// <summary>歌单管理对话框（懒创建）。</summary>
@@ -339,7 +335,6 @@ public sealed partial class SongSelectScreen : Screen
         _chartSort = (ChartSortMode)Math.Clamp(state.ChartSort, 0, (int)ChartSortMode.Stars);
         _collectionMode = Math.Max(0, state.CollectionMode);
         _favoritesOnly = state.FavoritesOnly;
-        _listenAsPlayer = state.ListenAsPlayer;
         _historySortPrimary = (HistorySortMode)Math.Clamp(state.HistorySort, 0, (int)HistorySortMode.Rate);
         _historySortPrimaryAscending = state.HistorySortAscending;
         if (state.HistorySortSecondary >= 0)
@@ -377,7 +372,6 @@ public sealed partial class SongSelectScreen : Screen
         ChartSort = (int)_chartSort,
         CollectionMode = _collectionMode,
         FavoritesOnly = _favoritesOnly,
-        ListenAsPlayer = _listenAsPlayer,
         HistorySort = (int)_historySortPrimary,
         HistorySortAscending = _historySortPrimaryAscending,
         HistorySortSecondary = (int)_historySortSecondary,
@@ -432,6 +426,8 @@ public sealed partial class SongSelectScreen : Screen
         // 导入完成后（设置开启时）立即重扫曲库，新歌不用回主页再进就能看到
         ChartLibrary.Imported += OnLibraryImported;
         SongLibraryCache.Changed += OnLibraryCacheChanged;
+        // 皮肤导入完成后刷新标题栏下拉框，不用离开选歌界面再回来
+        SkinLibrary.Imported += OnSkinLibraryImported;
 
         _lastDiffRevision = ChartDifficulty.Revision;
         _lastDataRevision = ChartDifficulty.DataRevision;
@@ -461,6 +457,13 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (!IsInstanceValid(this)) return;
         LoadLibraryAsync();
+    }
+
+    /// <summary>皮肤导入完成 → 重新扫描皮肤列表，刷新标题栏下拉框。</summary>
+    private void OnSkinLibraryImported()
+    {
+        if (!IsInstanceValid(this)) return;
+        _ = LoadSkinPickerAsync();
     }
 
     /// <summary>曲库快照元数据更新（例如刚打完一局，最近游玩时间变了）。</summary>
@@ -1112,7 +1115,7 @@ public sealed partial class SongSelectScreen : Screen
         // 速率旁：变速是否变调（和设置页共用同一个 Settings 开关）
         var pitchRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 26) };
         pitchRow.AddThemeConstantOverride("separation", 8);
-        var pitchToggle = new CheckBox
+        var pitchToggle = new SignalSwitch
         {
             Text = Ui.T("mods.pitchFollowsRate"),
             ButtonPressed = Settings.PitchFollowsRate,
@@ -1277,9 +1280,9 @@ public sealed partial class SongSelectScreen : Screen
         var chart = _song.Charts[index];
         var mods = _mods.Clone();
 
-        // 预览页继承选歌界面的试听语境：默认循环当前预览，勾了「当听歌界面」才按全局切歌。
+        // 预览页继承选歌界面的试听语境：默认循环当前预览，设置里开启听歌模式才按全局切歌。
         if (Game.Instance?.Music is { } music)
-            music.PreviewMode = !_listenAsPlayer;
+            music.PreviewMode = !Settings.SongSelectAsPlayer;
 
         Game.Instance?.ShowChartPreview(chart,
             (start, end, loop, previewMods) => StartPractice(chart, previewMods, start, end, loop),
@@ -1842,9 +1845,11 @@ public sealed partial class SongSelectScreen : Screen
     private OptionButton? _skinPickerOption;
     private List<SkinInfo> _skinPickerSkins = new();
     private bool _syncingSkinPicker;
+    private int _skinPickerLoadVersion;
 
     private async Task LoadSkinPickerAsync()
     {
+        int version = ++_skinPickerLoadVersion;
         List<SkinInfo> skins;
         try
         {
@@ -1856,7 +1861,8 @@ public sealed partial class SongSelectScreen : Screen
             return;
         }
 
-        if (!IsInstanceValid(this) || _skinPickerOption == null) return;
+        // 导入皮肤会再次触发扫描；旧扫描晚回来时不能覆盖新结果。
+        if (!IsInstanceValid(this) || _skinPickerOption == null || version != _skinPickerLoadVersion) return;
         _skinPickerSkins = skins;
         RefreshSkinPicker();
     }
@@ -3188,7 +3194,7 @@ public sealed partial class SongSelectScreen : Screen
         box.AddChild(formatHint);
 
         // 循环
-        _practiceLoopToggle = new CheckBox { Text = Ui.T("practice.loop"), ButtonPressed = true };
+        _practiceLoopToggle = new SignalSwitch { Text = Ui.T("practice.loop"), ButtonPressed = true };
         _practiceLoopToggle.AddThemeFontSizeOverride("font_size", 15);
         box.AddChild(_practiceLoopToggle);
 
@@ -4246,7 +4252,7 @@ public sealed partial class SongSelectScreen : Screen
         Game.Instance?.ShowSettings();
     }
 
-    // ---------- 顶栏全局播放控制（上一首 / 播放暂停 / 下一首 + 当听歌界面） ----------
+    // ---------- 顶栏全局播放控制（上一首 / 播放暂停 / 下一首） ----------
 
     private Control BuildPlayerControls()
     {
@@ -4268,16 +4274,6 @@ public sealed partial class SongSelectScreen : Screen
         next.Pressed += () => SwitchSongByButton(1);
         next.TooltipText = Ui.T("listen.next");
         box.AddChild(next);
-
-        _listenToggle = new CheckBox
-        {
-            Text = Ui.T("select.treatAsPlayer"),
-            ButtonPressed = _listenAsPlayer,
-            SizeFlagsVertical = SizeFlags.ShrinkCenter,
-        };
-        _listenToggle.TooltipText = Ui.T("select.treatAsPlayerTip");
-        _listenToggle.Toggled += OnListenToggle;
-        box.AddChild(_listenToggle);
 
         return box;
     }
@@ -4320,18 +4316,6 @@ public sealed partial class SongSelectScreen : Screen
         else music.PlayFromStart(music.CurrentSong, music.CurrentChart ?? music.CurrentSong.Charts[0]);
     }
 
-    /// <summary>勾选「当听歌界面」：选歌界面照听歌模式处理，播完按全局切歌方式且从头播放。</summary>
-    private void OnListenToggle(bool on)
-    {
-        _listenAsPlayer = on;
-        var music = Game.Instance?.Music;
-        if (music == null) return;
-
-        // 立即切换当前这首歌播完后的行为：开 = 全局（从头），关 = 循环当前预览
-        music.PreviewMode = !on;
-        if (on && music.CurrentSong == null) StartPreview();
-    }
-
     // ---------- 预览播放（交给全局 MusicManager，跨界面不断） ----------
 
     private void StartPreview()
@@ -4372,13 +4356,13 @@ public sealed partial class SongSelectScreen : Screen
         }
         else
         {
-            // 换到另一首歌 / 另一个倍速版本：当听歌界面时从头播，否则按谱面预览点试听
-            if (_listenAsPlayer) music.PlayFromStart(_song, chart);
+            // 换到另一首歌 / 另一个倍速版本：听歌模式从头播，否则按谱面预览点试听
+            if (Settings.SongSelectAsPlayer) music.PlayFromStart(_song, chart);
             else music.Play(_song, chart, -1);
         }
 
-        // 语境：默认循环当前预览；勾选「当听歌界面」后按全局切歌方式（从头）切歌
-        music.PreviewMode = !_listenAsPlayer;
+        // 语境：默认循环当前预览；设置里开启听歌模式后按全局切歌方式（从头）切歌
+        music.PreviewMode = !Settings.SongSelectAsPlayer;
 
         _previewDuration = music.Duration;
         _previewTimer = 0;
@@ -4552,6 +4536,7 @@ public sealed partial class SongSelectScreen : Screen
         Collections.Changed -= OnCollectionsChanged;
         ChartLibrary.Imported -= OnLibraryImported;
         SongLibraryCache.Changed -= OnLibraryCacheChanged;
+        SkinLibrary.Imported -= OnSkinLibraryImported;
         Settings.SongSelectDifficultyMetricChanged -= OnSongSelectDifficultyMetricChanged;
         // 难度预计算是全局后台任务：离开选歌仍继续，进入游玩时由 Game 切到低优先级。
         _filter?.Dispose();

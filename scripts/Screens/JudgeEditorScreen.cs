@@ -786,7 +786,7 @@ public sealed partial class JudgeEditorScreen : Screen
             RebuildDetail();
         }, decimals: 2));
 
-        var fullCombo = new CheckBox
+        var fullCombo = new SignalSwitch
         {
             Text = Ui.T("judge.gradeFullComboShort"),
             ButtonPressed = rule.RequiresFullCombo,
@@ -1392,7 +1392,7 @@ public sealed partial class JudgeEditorScreen : Screen
             layerHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             box.AddChild(layerHint);
 
-            var layerHead = new CheckBox
+            var layerHead = new SignalSwitch
             {
                 Text = Ui.T("hold.layerHead"),
                 ButtonPressed = mech.LayerHeadEnabled,
@@ -1420,7 +1420,7 @@ public sealed partial class JudgeEditorScreen : Screen
                     UpdateExplain(set, mech.TailWindowMultiplier, null);
                 }, mech.LayerHeadEnabled));
 
-            var layerTail = new CheckBox
+            var layerTail = new SignalSwitch
             {
                 Text = Ui.T("hold.layerTail"),
                 ButtonPressed = mech.LayerTailEnabled,
@@ -1448,7 +1448,7 @@ public sealed partial class JudgeEditorScreen : Screen
                     UpdateExplain(set, v, null);
                 }, mech.LayerTailEnabled));
 
-            var layerCombined = new CheckBox
+            var layerCombined = new SignalSwitch
             {
                 Text = Ui.T("hold.layerCombined"),
                 ButtonPressed = mech.LayerCombinedEnabled,
@@ -1614,7 +1614,7 @@ public sealed partial class JudgeEditorScreen : Screen
             box.AddChild(reboundRow);
 
             // 面身松开的两个独立开关：是否断连 / 是否影响尾判上限
-            var bodyBreakCombo = new CheckBox
+            var bodyBreakCombo = new SignalSwitch
             {
                 Text = Ui.T("hold.bodyBreakCombo"),
                 ButtonPressed = mech.BodyBreakBreaksCombo,
@@ -1629,7 +1629,7 @@ public sealed partial class JudgeEditorScreen : Screen
             };
             box.AddChild(bodyBreakCombo);
 
-            var reboundCapTail = new CheckBox
+            var reboundCapTail = new SignalSwitch
             {
                 Text = Ui.T("hold.reboundCapTail"),
                 ButtonPressed = mech.ReboundCapsTail,
@@ -1647,7 +1647,7 @@ public sealed partial class JudgeEditorScreen : Screen
 
         if (mech.Kind == HoldMechanicKind.BreakBody)
         {
-            var forceMiss = new CheckBox
+            var forceMiss = new SignalSwitch
             {
                 Text = Ui.T("hold.breakForceMiss"),
                 ButtonPressed = mech.BreakForceMiss,

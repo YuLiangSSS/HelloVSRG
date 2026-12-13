@@ -223,7 +223,7 @@ public sealed partial class HudEditorScreen : Screen
         }
 
         // 全局：吸附开关（对所有元素生效）
-        var snapBox = new CheckBox
+        var snapBox = new SignalSwitch
         {
             Text = Ui.T("hud.snapEnabled"),
             ButtonPressed = _dragLayer != null && _dragLayer.SnapEnabled,
@@ -497,7 +497,7 @@ public sealed partial class HudEditorScreen : Screen
 
     private Control ToggleRow(string title, bool value, Action<bool> onChange)
     {
-        var box = new CheckBox { Text = title, ButtonPressed = value };
+        var box = new SignalSwitch { Text = title, ButtonPressed = value };
         box.Toggled += on => onChange(on);
         return box;
     }

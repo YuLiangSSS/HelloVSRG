@@ -104,6 +104,15 @@ public static class SkinLibrary
         }
     }
 
+    /// <summary>皮肤目录因导入发生变化后触发（延迟到主线程，供选歌界面刷新皮肤下拉框）。</summary>
+    public static event Action? Imported;
+
+    private static void RaiseImported()
+    {
+        // ImportOsk 在后台线程执行；UI 订阅者必须回到主线程再刷新。
+        Callable.From(() => Imported?.Invoke()).CallDeferred();
+    }
+
     private static List<SkinInfo> ScanCore(string root)
     {
         var list = new List<SkinInfo>
@@ -313,6 +322,7 @@ public static class SkinLibrary
             ExistsCache.Clear();
             TextureCache.Clear();
             InvalidateScanCache();
+            RaiseImported();
 
             result.Ok = true;
             result.SkinId = Path.GetFileName(folder);

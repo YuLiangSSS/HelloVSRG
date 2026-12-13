@@ -110,6 +110,25 @@ public static class Settings
         Save();
     }
 
+    public static void SetOverlayOpenAnimation(OverlayAnimationStyle style)
+    {
+        _overlayOpenAnimation = style is OverlayAnimationStyle.Fade or OverlayAnimationStyle.Signal
+            ? style
+            : OverlayAnimationStyle.Signal;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetOverlayCloseAnimation(OverlayAnimationStyle style)
+    {
+        _overlayCloseAnimation = style is OverlayAnimationStyle.Fade
+            or OverlayAnimationStyle.Signal or OverlayAnimationStyle.Shards
+            ? style
+            : OverlayAnimationStyle.Signal;
+        MarkModified();
+        Save();
+    }
+
     /// <summary>变速时音调是否跟随速率变化（关闭 = 保持原音高）。</summary>
     private static bool _pitchFollowsRate = true;
 
@@ -719,6 +738,23 @@ public static class Settings
     private static PlayOnLaunchMode _playOnLaunch = PlayOnLaunchMode.ResumeLast;
     private static PlayEndMode _playEnd = PlayEndMode.Sequential;
 
+    /// <summary>弹层打开时的动画。</summary>
+    public enum OverlayAnimationStyle
+    {
+        /// <summary>整体淡入淡出。</summary>
+        Fade,
+        /// <summary>现有的 SIGNAL 动效：打开为切角光圈展开，关闭为闪光粒子爆散。</summary>
+        Signal,
+        /// <summary>关闭时把弹层切成碎片，按抛物线飞散并旋转坠落。</summary>
+        Shards,
+    }
+
+    private static OverlayAnimationStyle _overlayOpenAnimation = OverlayAnimationStyle.Signal;
+    private static OverlayAnimationStyle _overlayCloseAnimation = OverlayAnimationStyle.Signal;
+
+    /// <summary>选歌界面是否按听歌模式播放（播完按全局切歌方式、从当前预览点开始）。</summary>
+    private static bool _songSelectAsPlayer;
+
     /// <summary>上次播放的歌曲文件夹路径（用于启动续播）。</summary>
     private static string _lastSongFolder = "";
 
@@ -856,6 +892,15 @@ public static class Settings
 
     public static PlayEndMode PlayEnd => _playEnd;
 
+    /// <summary>弹层打开动画。</summary>
+    public static OverlayAnimationStyle OverlayOpenAnimation => _overlayOpenAnimation;
+
+    /// <summary>弹层关闭动画。</summary>
+    public static OverlayAnimationStyle OverlayCloseAnimation => _overlayCloseAnimation;
+
+    /// <summary>选歌界面是否按听歌模式播放（播完按全局切歌方式）。</summary>
+    public static bool SongSelectAsPlayer => _songSelectAsPlayer;
+
     /// <summary>上次播放的歌曲文件夹（空串表示无）。</summary>
     public static string LastSongFolder => _lastSongFolder;
 
@@ -992,6 +1037,16 @@ public static class Settings
         _screenTransitionsEnabled = (bool)config.GetValue(Section, "screen_transitions_enabled", true);
         string transitionStyle = (string)config.GetValue(Section, "screen_transition_style", "fade");
         _screenTransitionStyle = transitionStyle is "fade" or "wipe" or "scanline" ? transitionStyle : "fade";
+        int overlayOpen = (int)config.GetValue(Section, "overlay_open_animation",
+            (int)OverlayAnimationStyle.Signal);
+        _overlayOpenAnimation = overlayOpen is >= 0 and <= 1
+            ? (OverlayAnimationStyle)overlayOpen
+            : OverlayAnimationStyle.Signal;
+        int overlayClose = (int)config.GetValue(Section, "overlay_close_animation",
+            (int)OverlayAnimationStyle.Signal);
+        _overlayCloseAnimation = overlayClose is >= 0 and <= 2
+            ? (OverlayAnimationStyle)overlayClose
+            : OverlayAnimationStyle.Signal;
         _pitchFollowsRate = (bool)config.GetValue(Section, "pitch_follows_rate", true);
         _preRollMs = Math.Clamp((double)config.GetValue(Section, "pre_roll_ms", 2000.0), MinPreRollMs, MaxPreRollMs);
         _globalOffsetMs = Math.Clamp((double)config.GetValue(Section, "global_offset_ms", 0.0), MinOffsetMs, MaxOffsetMs);
@@ -1002,6 +1057,7 @@ public static class Settings
         _playOnLaunch = launchMode is >= 0 and <= 1 ? (PlayOnLaunchMode)launchMode : PlayOnLaunchMode.ResumeLast;
         int endMode = (int)config.GetValue(Section, "play_end", (int)PlayEndMode.Sequential);
         _playEnd = endMode is >= 0 and <= 2 ? (PlayEndMode)endMode : PlayEndMode.Sequential;
+        _songSelectAsPlayer = (bool)config.GetValue(Section, "song_select_as_player", false);
         _lastSongFolder = (string)config.GetValue(Section, "last_song_folder", "");
         _lastSongPosMs = Math.Max(0, (double)config.GetValue(Section, "last_song_pos_ms", 0.0));
 
@@ -1164,6 +1220,8 @@ public static class Settings
         _performanceMode = true;
         _screenTransitionsEnabled = true;
         _screenTransitionStyle = "fade";
+        _overlayOpenAnimation = OverlayAnimationStyle.Signal;
+        _overlayCloseAnimation = OverlayAnimationStyle.Signal;
         _pitchFollowsRate = true;
         _preRollMs = 2000;
         _globalOffsetMs = 0;
@@ -1172,6 +1230,7 @@ public static class Settings
         _replayClearCover = false;
         _playOnLaunch = PlayOnLaunchMode.ResumeLast;
         _playEnd = PlayEndMode.Sequential;
+        _songSelectAsPlayer = false;
         _lastSongFolder = "";
         _lastSongPosMs = 0;
         _oszTarget = OszImportTarget.Mapset;
@@ -1255,6 +1314,8 @@ public static class Settings
         config.SetValue(Section, "performance_mode", _performanceMode);
         config.SetValue(Section, "screen_transitions_enabled", _screenTransitionsEnabled);
         config.SetValue(Section, "screen_transition_style", _screenTransitionStyle);
+        config.SetValue(Section, "overlay_open_animation", (int)_overlayOpenAnimation);
+        config.SetValue(Section, "overlay_close_animation", (int)_overlayCloseAnimation);
         config.SetValue(Section, "pitch_follows_rate", _pitchFollowsRate);
         config.SetValue(Section, "pre_roll_ms", _preRollMs);
         config.SetValue(Section, "global_offset_ms", _globalOffsetMs);
@@ -1263,6 +1324,7 @@ public static class Settings
         config.SetValue(Section, "replay_clear_cover", _replayClearCover);
         config.SetValue(Section, "play_on_launch", (int)_playOnLaunch);
         config.SetValue(Section, "play_end", (int)_playEnd);
+        config.SetValue(Section, "song_select_as_player", _songSelectAsPlayer);
         config.SetValue(Section, "last_song_folder", _lastSongFolder);
         config.SetValue(Section, "last_song_pos_ms", _lastSongPosMs);
         config.SetValue(Section, "osz_import_target", (int)_oszTarget);
@@ -1605,6 +1667,15 @@ public static class Settings
     public static void SetPlayEnd(PlayEndMode mode)
     {
         _playEnd = mode;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置选歌界面是否按听歌模式播放。</summary>
+    public static void SetSongSelectAsPlayer(bool on)
+    {
+        if (_songSelectAsPlayer == on) return;
+        _songSelectAsPlayer = on;
         MarkModified();
         Save();
     }

@@ -36,11 +36,14 @@ public sealed partial class NotificationCenter : Control
     private int _nextProgressId = 1;
     private int _unread;
     private bool _open;
+    private bool _closing;
     private int _mainThread;
 
     private VBoxContainer _box = null!;
     private Control _overlay = null!;
     private Control _toastLayer = null!;
+    private PanelContainer _surface = null!;
+    private SignalOverlayEffect _overlayEffect = null!;
     private Vector2 _lastViewportSize;
 
     /// <summary>通知历史变化（新增 / 完成）时触发。</summary>
@@ -128,6 +131,7 @@ public sealed partial class NotificationCenter : Control
         _overlay.AddChild(center);
 
         var card = Ui.MakeCard(Ui.Presets.CardBg, Ui.Accent with { A = 0.65f }, 18, 14);
+        _surface = card;
         card.CustomMinimumSize = new Vector2(820, 0);
         center.AddChild(card);
 
@@ -162,6 +166,10 @@ public sealed partial class NotificationCenter : Control
         _box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _box.AddThemeConstantOverride("separation", 8);
         scroll.AddChild(_box);
+
+        _overlayEffect = new SignalOverlayEffect();
+        Ui.Fill(_overlayEffect);
+        _overlay.AddChild(_overlayEffect);
     }
 
     private static Color AccentOf(string kind) => kind switch
@@ -203,19 +211,20 @@ public sealed partial class NotificationCenter : Control
 
     public void Open()
     {
+        if (_closing || _open) return;
         _open = true;
         _unread = 0;
-        _overlay.Visible = true;
         UnreadChanged?.Invoke();
-        _overlay.Modulate = new Color(1, 1, 1, 0);
-        var tween = CreateTween();
-        tween.TweenProperty(_overlay, "modulate:a", 1.0f, 0.12f);
+        _overlayEffect.Open(_overlay, _surface);
     }
 
     public void Close()
     {
+        if (!_open || _closing) return;
         _open = false;
-        _overlay.Visible = false;
+        _closing = true;
+        if (!_overlayEffect.Close(_overlay, _surface, () => _closing = false))
+            _closing = false;
     }
 
     /// <summary>弹一条通知，写入历史但不自动占右上角。</summary>

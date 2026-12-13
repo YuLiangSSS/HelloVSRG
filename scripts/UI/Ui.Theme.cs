@@ -103,6 +103,7 @@ public static partial class Ui
         theme.SetColor("font_disabled_color", "OptionButton", TextDim with { A = 0.5f });
         theme.SetFontSize("font_size", "OptionButton", Fs(15));
         theme.SetConstant("arrow_margin", "OptionButton", Px(14));
+        theme.SetConstant("modulate_arrow", "OptionButton", 1);
         theme.SetConstant("h_separation", "OptionButton", Px(8));
         theme.SetIcon("arrow", "OptionButton", MakeChevronIcon());
 
@@ -115,8 +116,7 @@ public static partial class Ui
         checkFocus.ContentMarginRight = checkFlat.ContentMarginRight;
         checkFocus.ContentMarginTop = checkFlat.ContentMarginTop;
         checkFocus.ContentMarginBottom = checkFlat.ContentMarginBottom;
-        var checkOn = MakeCheckIcon(true);
-        var checkOff = MakeCheckIcon(false);
+        var invisible = SvgTexture("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\" viewBox=\"0 0 1 1\"></svg>", 1);
 
         foreach (string type in new[] { "CheckBox", "CheckButton" })
         {
@@ -134,11 +134,11 @@ public static partial class Ui
             theme.SetFontSize("font_size", type, Fs(15));
             theme.SetConstant("h_separation", type, Px(9));
             theme.SetConstant("outline_size", type, 0);
-            theme.SetIcon("checked", type, checkOn);
-            theme.SetIcon("unchecked", type, checkOff);
-            theme.SetIcon("checked_disabled", type, checkOn);
-            theme.SetIcon("unchecked_disabled", type, checkOff);
-            theme.SetConstant("icon_max_width", type, Px(18));
+            theme.SetIcon("checked", type, invisible);
+            theme.SetIcon("unchecked", type, invisible);
+            theme.SetIcon("checked_disabled", type, invisible);
+            theme.SetIcon("unchecked_disabled", type, invisible);
+            theme.SetConstant("icon_max_width", type, 0);
         }
     }
 
@@ -248,20 +248,6 @@ public static partial class Ui
             theme.SetConstant("slider_width", type, Px(5));
             theme.SetConstant("center_grabber", type, 0);
         }
-    }
-
-    /// <summary>高对比复选框图标（19×19）：方框 + 方勾，与 SIGNAL 的硬边几何一致。</summary>
-    private static ImageTexture MakeCheckIcon(bool on)
-    {
-        string accent = "#" + Accent.ToHtml(false);
-        string check = on
-            ? $"<path d=\"M4 9.5 L7.4 12.8 L14.6 5.2\" fill=\"none\" stroke=\"{accent}\" stroke-width=\"2.2\" stroke-linecap=\"square\"/>"
-            : "";
-        string svg =
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"19\" height=\"19\" viewBox=\"0 0 19 19\">" +
-            "<rect x=\"1\" y=\"1\" width=\"17\" height=\"17\" fill=\"#0c0a08\" stroke=\"#776c5d\" stroke-width=\"1.4\"/>" +
-            check + "</svg>";
-        return SvgTexture(svg, 19);
     }
 
     private static ImageTexture MakeChevronIcon()

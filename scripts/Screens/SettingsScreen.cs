@@ -391,6 +391,9 @@ public sealed partial class SettingsScreen : Screen
         ["settings.lowPerformanceMode"] = new[] { "performance", "low performance", "low end", "effects", "slow", "低性能", "低配", "性能", "特效", "卡顿" },
         ["settings.screenTransitions"] = new[] { "transition", "transitions", "screen", "animation", "切换", "转场", "动画" },
         ["settings.screenTransitionStyle"] = new[] { "transition", "style", "fade", "wipe", "scanline", "转场", "样式", "淡入", "扫描线" },
+        ["settings.overlayAnimationSection"] = new[] { "overlay", "popup", "dialog", "animation", "fade", "shatter", "shard", "弹层", "弹窗", "覆盖层", "动画", "淡入淡出", "碎片", "碎裂" },
+        ["settings.overlayAnimationOpen"] = new[] { "overlay", "popup", "open", "animation", "弹层", "打开", "动画" },
+        ["settings.overlayAnimationClose"] = new[] { "overlay", "popup", "close", "animation", "shatter", "shard", "弹层", "关闭", "动画", "碎片", "碎裂" },
         ["settings.difficulty"] = new[] { "difficulty", "star", "sunny", "osu", "sr", "rating", "难度", "星级" },
         ["settings.diffFilterMetric"] = new[] { "difficulty", "filter", "range", "sunny", "osu", "难度", "筛选", "区间", "太阳", "月亮" },
         ["settings.sunnyParamsSection"] = new[] { "sunny", "star", "difficulty", "难度", "星级" },
@@ -410,6 +413,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.restSkipThreshold"] = new[] { "skip", "rest", "跳段", "休息" },
         ["settings.skipLead"] = new[] { "skip", "lead", "跳段", "提前量" },
         ["settings.playEndLabel"] = new[] { "playback", "loop", "shuffle", "播放" },
+        ["settings.songSelectAsPlayer"] = new[] { "song select", "player", "playback", "preview", "选歌", "听歌", "播放", "预览" },
         ["settings.analysisSection"] = new[] { "analysis", "radar", "skill", "分析", "雷达", "技巧" },
         ["settings.showAnalysis"] = new[] { "analysis", "radar", "analyze", "分析", "雷达" },
         ["settings.showPp"] = new[] { "pp", "performance", "⚡", "表现分" },
@@ -521,7 +525,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(matchRow);
 
         box.AddChild(Ui.Spacer(6));
-        var performanceToggle = new CheckBox
+        var performanceToggle = new SignalSwitch
         {
             Text = Ui.T("settings.performanceMode"),
             ButtonPressed = Settings.PerformanceMode,
@@ -751,7 +755,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(rateStepNote);
 
         // 变速是否变调：和选歌界面 Mod 面板共用同一个设置
-        var pitchToggle = new CheckBox
+        var pitchToggle = new SignalSwitch
         {
             Text = Ui.T("settings.pitchFollowsRateCheck"),
             ButtonPressed = Settings.PitchFollowsRate,
@@ -828,7 +832,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(8));
 
         // 判定文字 pop 动画开关
-        var popupBox = new CheckBox
+        var popupBox = new SignalSwitch
         {
             Text = Ui.T("settings.judgePopup"),
             ButtonPressed = Settings.JudgePopupEnabled,
@@ -842,7 +846,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(popupNote);
 
         // 结算界面切换判定集时是否同步到全局
-        var judgeSyncBox = new CheckBox
+        var judgeSyncBox = new SignalSwitch
         {
             Text = Ui.T("settings.resultJudgeSync"),
             ButtonPressed = Settings.ResultJudgeSyncGlobal,
@@ -858,7 +862,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(6));
 
         // Pacemaker 开关
-        var paceBox = new CheckBox
+        var paceBox = new SignalSwitch
         {
             Text = Ui.T("settings.pacemaker"),
             ButtonPressed = Settings.PacemakerEnabled,
@@ -926,7 +930,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.searchDelaySection"), 17));
         box.AddChild(Ui.Spacer(4));
 
-        var delayToggle = new CheckBox
+        var delayToggle = new SignalSwitch
         {
             Text = Ui.T("settings.searchDelayEnabled"),
             ButtonPressed = Settings.SearchDelayEnabled,
@@ -1013,7 +1017,7 @@ public sealed partial class SettingsScreen : Screen
         autoplayNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(autoplayNote);
 
-        var replayClearCover = new CheckBox
+        var replayClearCover = new SignalSwitch
         {
             Text = Ui.T("settings.replayClearCover"),
             ButtonPressed = Settings.ReplayClearCover,
@@ -1055,6 +1059,20 @@ public sealed partial class SettingsScreen : Screen
             Settings.SetPlayEnd((Settings.PlayEndMode)Mathf.Clamp((int)index, 0, 2));
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.playEndLabel"), endOption));
 
+        box.AddChild(Ui.Spacer(4));
+        var songSelectPlayer = new SignalSwitch
+        {
+            Text = Ui.T("settings.songSelectAsPlayer"),
+            ButtonPressed = Settings.SongSelectAsPlayer,
+            TooltipText = Ui.T("settings.songSelectAsPlayerNote"),
+        };
+        songSelectPlayer.Toggled += Settings.SetSongSelectAsPlayer;
+        box.AddChild(songSelectPlayer);
+        var songSelectPlayerNote = Ui.MakeLabel(Ui.T("settings.songSelectAsPlayerNote"), 14, TextDim);
+        songSelectPlayerNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(songSelectPlayerNote);
+        box.AddChild(Ui.Spacer(2));
+
         // 全局音乐：跨界面常驻播放（见 Game 的界面切换逻辑），不再提供关闭开关
         var musicNote = Ui.MakeLabel(Ui.T("settings.musicNote"), 14, TextDim);
         musicNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -1066,7 +1084,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.uiSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
-        var escToggle = new CheckBox
+        var escToggle = new SignalSwitch
         {
             Text = Ui.T("settings.escQuit"),
             ButtonPressed = Settings.EscQuitsOnMainMenu,
@@ -1078,7 +1096,7 @@ public sealed partial class SettingsScreen : Screen
         escNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(escNote);
 
-        var escConfirmToggle = new CheckBox
+        var escConfirmToggle = new SignalSwitch
         {
             Text = Ui.T("settings.escConfirm"),
             ButtonPressed = Settings.MainMenuEscConfirm,
@@ -1156,7 +1174,7 @@ public sealed partial class SettingsScreen : Screen
         // ---- 操作辅助 ----
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.operationSection"), 17));
         box.AddChild(Ui.Spacer(4));
-        var guardToggle = new CheckBox
+        var guardToggle = new SignalSwitch
         {
             Text = Ui.T("settings.sliderGuard"),
             ButtonPressed = Settings.SliderGuard,
@@ -1169,7 +1187,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.visualEffectsSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
-        var lowPerformanceToggle = new CheckBox
+        var lowPerformanceToggle = new SignalSwitch
         {
             Text = Ui.T("settings.lowPerformanceMode"),
             ButtonPressed = Settings.LowPerformanceMode,
@@ -1178,7 +1196,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(lowPerformanceToggle);
         box.AddChild(Ui.MakeLabel(Ui.T("settings.lowPerformanceModeNote"), 13, TextDim, true));
 
-        var transitionsToggle = new CheckBox
+        var transitionsToggle = new SignalSwitch
         {
             Text = Ui.T("settings.screenTransitions"),
             ButtonPressed = Settings.ScreenTransitionsEnabled,
@@ -1217,6 +1235,32 @@ public sealed partial class SettingsScreen : Screen
         };
 
         box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.overlayAnimationSection"), 17));
+        box.AddChild(Ui.Spacer(4));
+
+        var overlayOpen = Ui.MakeOption(15);
+        Ui.FillOption(overlayOpen,
+            Ui.T("settings.overlayAnimationFade"),
+            Ui.T("settings.overlayAnimationSignal"));
+        overlayOpen.Selected = (int)Settings.OverlayOpenAnimation;
+        overlayOpen.ItemSelected += index => Settings.SetOverlayOpenAnimation(
+            (Settings.OverlayAnimationStyle)Mathf.Clamp((int)index, 0, 1));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.overlayAnimationOpen"), overlayOpen));
+
+        var overlayClose = Ui.MakeOption(15);
+        Ui.FillOption(overlayClose,
+            Ui.T("settings.overlayAnimationFade"),
+            Ui.T("settings.overlayAnimationSignal"),
+            Ui.T("settings.overlayAnimationShards"));
+        overlayClose.Selected = (int)Settings.OverlayCloseAnimation;
+        overlayClose.ItemSelected += index => Settings.SetOverlayCloseAnimation(
+            (Settings.OverlayAnimationStyle)Mathf.Clamp((int)index, 0, 2));
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.overlayAnimationClose"), overlayClose));
+
+        var overlayAnimationNote = Ui.MakeLabel(Ui.T("settings.overlayAnimationNote"), 13, TextDim, true);
+        box.AddChild(overlayAnimationNote);
+
+        box.AddChild(Ui.MakeDivider());
         box.AddChild(Ui.Spacer(8));
 
         // ---- 选歌列表 ----
@@ -1225,7 +1269,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeLabel(Ui.T("settings.listNote"), 14, TextDim));
         box.AddChild(Ui.Spacer(4));
 
-        var keepSelectionToggle = new CheckBox
+        var keepSelectionToggle = new SignalSwitch
         {
             Text = Ui.T("settings.keepSelectionOnFilter"),
             ButtonPressed = Settings.KeepSelectionOnFilter,
@@ -1238,7 +1282,7 @@ public sealed partial class SettingsScreen : Screen
         keepSelectionNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(keepSelectionNote);
 
-        var rememberFiltersToggle = new CheckBox
+        var rememberFiltersToggle = new SignalSwitch
         {
             Text = Ui.T("settings.rememberSongSelectFilters"),
             ButtonPressed = Settings.RememberSongSelectFilters,
@@ -1252,7 +1296,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(rememberFiltersNote);
 
         // 显示艺术家
-        var artistToggle = new CheckBox
+        var artistToggle = new SignalSwitch
         {
             Text = Ui.T("settings.listShowArtist"),
             ButtonPressed = Settings.ListShowArtist,
@@ -1261,7 +1305,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(artistToggle);
 
         // 显示时长
-        var durToggle = new CheckBox
+        var durToggle = new SignalSwitch
         {
             Text = Ui.T("settings.listShowDuration"),
             ButtonPressed = Settings.ListShowDuration,
@@ -1270,7 +1314,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(durToggle);
 
         // 显示键数
-        var keyToggle = new CheckBox
+        var keyToggle = new SignalSwitch
         {
             Text = Ui.T("settings.listShowKeys"),
             ButtonPressed = Settings.ListShowKeys,
@@ -1361,7 +1405,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.modMenuSection"), 17));
         box.AddChild(Ui.Spacer(4));
 
-        var showAllToggle = new CheckBox
+        var showAllToggle = new SignalSwitch
         {
             Text = Ui.T("settings.modPanelShowAll"),
             ButtonPressed = Settings.ModPanelShowAll,
@@ -1375,7 +1419,7 @@ public sealed partial class SettingsScreen : Screen
 
         box.AddChild(Ui.Spacer(4));
 
-        var hideDescToggle = new CheckBox
+        var hideDescToggle = new SignalSwitch
         {
             Text = Ui.T("settings.modPanelHideDesc"),
             ButtonPressed = Settings.ModPanelHideDesc,
@@ -1393,11 +1437,11 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.Spacer(4));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.vizNote"), 13, TextDim, true));
 
-        var vizBars = new CheckBox { Text = Ui.T("settings.vizBars"), ButtonPressed = Settings.VizShowBars };
+        var vizBars = new SignalSwitch { Text = Ui.T("settings.vizBars"), ButtonPressed = Settings.VizShowBars };
         vizBars.Toggled += on => Settings.SetVizShowBars(on);
         box.AddChild(vizBars);
 
-        var vizKps = new CheckBox { Text = Ui.T("settings.vizKps"), ButtonPressed = Settings.VizShowKps };
+        var vizKps = new SignalSwitch { Text = Ui.T("settings.vizKps"), ButtonPressed = Settings.VizShowKps };
         vizKps.Toggled += on => Settings.SetVizShowKps(on);
         box.AddChild(vizKps);
 
@@ -1423,11 +1467,11 @@ public sealed partial class SettingsScreen : Screen
         kpsHoverNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(kpsHoverNote);
 
-        var vizRadar = new CheckBox { Text = Ui.T("settings.vizRadar"), ButtonPressed = Settings.VizShowRadar };
+        var vizRadar = new SignalSwitch { Text = Ui.T("settings.vizRadar"), ButtonPressed = Settings.VizShowRadar };
         vizRadar.Toggled += on => Settings.SetVizShowRadar(on);
         box.AddChild(vizRadar);
 
-        var vizDan = new CheckBox { Text = Ui.T("settings.vizDan"), ButtonPressed = Settings.VizShowDan };
+        var vizDan = new SignalSwitch { Text = Ui.T("settings.vizDan"), ButtonPressed = Settings.VizShowDan };
         vizDan.Toggled += on => Settings.SetVizShowDan(on);
         box.AddChild(vizDan);
 
@@ -1485,7 +1529,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeLabel(Ui.T("settings.keysNote"), 15, TextDim));
         box.AddChild(Ui.MakeLabel(Ui.T("settings.keysHint"), 15, TextDim));
 
-        var uiNavToggle = new CheckBox
+        var uiNavToggle = new SignalSwitch
         {
             Text = Ui.T("settings.uiKeyboardNavigation"),
             ButtonPressed = Settings.UiKeyboardNavigation,
@@ -1506,11 +1550,11 @@ public sealed partial class SettingsScreen : Screen
                 var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
                 row.AddThemeConstantOverride("separation", 12);
 
-                var enabledBox = new CheckBox
+                var enabledBox = new SignalSwitch
                 {
                     ButtonPressed = KeyBindings.IsEnabled(action),
                     TooltipText = Ui.T("settings.keyEnable"),
-                    CustomMinimumSize = new Vector2(24, 0),
+                    CustomMinimumSize = new Vector2(Ui.Px(48), 0),
                 };
                 row.AddChild(enabledBox);
 
@@ -1754,7 +1798,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffShowSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
-        var sunnyToggle = new CheckBox
+        var sunnyToggle = new SignalSwitch
         {
             Text = Ui.T("settings.diffShowSunny"),
             ButtonPressed = Settings.ShowSunnyStar,
@@ -1762,7 +1806,7 @@ public sealed partial class SettingsScreen : Screen
         sunnyToggle.Toggled += on => { Settings.SetShowSunnyStar(on); };
         box.AddChild(sunnyToggle);
 
-        var osuToggle = new CheckBox
+        var osuToggle = new SignalSwitch
         {
             Text = Ui.T("settings.diffShowOsu"),
             ButtonPressed = Settings.ShowOsuStar,
@@ -1790,7 +1834,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.diffCacheSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
-        var realtimeToggle = new CheckBox
+        var realtimeToggle = new SignalSwitch
         {
             Text = Ui.T("settings.diffRealtimeRecalc"),
             ButtonPressed = Settings.DifficultyRealtimeRecalc,
@@ -1875,7 +1919,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.analysisSection"), 16));
         box.AddChild(Ui.Spacer(2));
 
-        var analysisToggle = new CheckBox
+        var analysisToggle = new SignalSwitch
         {
             Text = Ui.T("settings.showAnalysis"),
             ButtonPressed = Settings.ShowAnalysis,
@@ -1883,7 +1927,7 @@ public sealed partial class SettingsScreen : Screen
         analysisToggle.Toggled += on => Settings.SetShowAnalysis(on);
         box.AddChild(analysisToggle);
 
-        var ppToggle = new CheckBox
+        var ppToggle = new SignalSwitch
         {
             Text = Ui.T("settings.showPp"),
             ButtonPressed = Settings.ShowPp,
@@ -1982,7 +2026,7 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(Ui.MakeSettingRow(Ui.T("settings.oszTarget"), target));
 
         // 导入完成后是否立即刷新歌曲列表（默认开；关掉则保持旧行为）
-        var autoRefresh = new CheckBox
+        var autoRefresh = new SignalSwitch
         {
             Text = Ui.T("settings.importAutoRefresh"),
             ButtonPressed = Settings.ImportAutoRefresh,
@@ -2059,7 +2103,7 @@ public sealed partial class SettingsScreen : Screen
             try { rel = System.IO.Path.GetRelativePath(root, realm); }
             catch { rel = realm; }
 
-            var check = new CheckBox
+            var check = new SignalSwitch
             {
                 Text = rel,
                 ButtonPressed = Settings.IsLazerRealmSelected(realm),

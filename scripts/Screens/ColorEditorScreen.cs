@@ -134,7 +134,7 @@ public sealed partial class ColorEditorScreen : Screen
         rightColumn.AddChild(targetRow);
 
         // 长条面尾 note 开关（单独一行，避免挤到右边缘）
-        var capToggle = new CheckBox
+        var capToggle = new SignalSwitch
         {
             Text = Ui.T("colors.holdCap"),
             ButtonPressed = ColumnColors.HoldCap,

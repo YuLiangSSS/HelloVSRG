@@ -15,7 +15,9 @@ namespace HelloVSRG.UI;
 public sealed partial class HelpOverlay : Control
 {
     private PanelContainer _panel = null!;
+    private SignalOverlayEffect _effect = null!;
     private bool _open;
+    private bool _closing;
 
     public override void _Ready()
     {
@@ -23,6 +25,9 @@ public sealed partial class HelpOverlay : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Visible = false;
         Build();
+        _effect = new SignalOverlayEffect();
+        Ui.Fill(_effect);
+        AddChild(_effect);
     }
 
     private void Build()
@@ -89,7 +94,7 @@ public sealed partial class HelpOverlay : Control
         foot.HorizontalAlignment = HorizontalAlignment.Center;
         box.AddChild(foot);
 
-        var close = Ui.MakeOverlayCloseButton(Ui.T("help.close"), Hide, Ui.Fs(13));
+        var close = Ui.MakeOverlayCloseButton(Ui.T("help.close"), Close, Ui.Fs(13));
         close.CustomMinimumSize = new Vector2(0, Ui.Px(42));
         box.AddChild(close);
     }
@@ -116,24 +121,25 @@ public sealed partial class HelpOverlay : Control
 
     public void Open()
     {
+        if (_closing || _open) return;
         _open = true;
-        Visible = true;
-        Modulate = new Color(1, 1, 1, 0);
-        var t = CreateTween();
-        t.TweenProperty(this, "modulate:a", 1.0f, 0.12f);
+        _effect.Open(this, _panel);
     }
 
     public void Close()
     {
+        if (!_open || _closing) return;
         _open = false;
-        Visible = false;
+        _closing = true;
+        if (!_effect.Close(this, _panel, () => _closing = false))
+            _closing = false;
     }
 
     public bool IsOpen => _open;
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (!_open) return;
+        if (!_open || _closing) return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo
             && (key.Keycode == Key.Escape || KeyBindings.Matches(key, BindAction.ToggleHelp)))
         {

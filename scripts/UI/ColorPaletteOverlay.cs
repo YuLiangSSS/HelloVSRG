@@ -14,6 +14,8 @@ public sealed partial class ColorPaletteOverlay : Control
 {
     private PanelContainer _panel = null!;
     private LineEdit _hexInput = null!;
+    private SignalOverlayEffect _effect = null!;
+    private bool _closing;
 
     public event Action<Color>? ColorPicked;
     public event Action? Closed;
@@ -105,22 +107,32 @@ public sealed partial class ColorPaletteOverlay : Control
         var footer = Ui.MakeLabel(Ui.T("palette.footer"), 12, Ui.TextDim);
         footer.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         box.AddChild(footer);
+
+        _effect = new SignalOverlayEffect();
+        Ui.Fill(_effect);
+        AddChild(_effect);
     }
 
     public void Open(Color current)
     {
+        if (_closing) return;
         _hexInput.Text = "#" + current.ToHtml(current.A < 0.999f);
-        Visible = true;
         MoveToFront();
+        _effect.Open(this, _panel);
         _hexInput.GrabFocus();
         _hexInput.SelectAll();
     }
 
     public void Close()
     {
-        if (!Visible) return;
-        Visible = false;
-        Closed?.Invoke();
+        if (!Visible || _closing) return;
+        _closing = true;
+        if (!_effect.Close(this, _panel, () =>
+        {
+            _closing = false;
+            Closed?.Invoke();
+        }))
+            _closing = false;
     }
 
     private void Pick(Color color)
@@ -161,7 +173,7 @@ public sealed partial class ColorPaletteOverlay : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (!Visible) return;
+        if (!Visible || _closing) return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo && key.Keycode == Key.Escape)
         {
             Close();

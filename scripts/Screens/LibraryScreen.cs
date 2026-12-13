@@ -25,7 +25,7 @@ public sealed partial class LibraryScreen : Screen
     private ProgressBar _progress = null!;
     private Button _pickButton = null!;
     private Button _lazerButton = null!;
-    private CheckBox _lazerCollectionsCheck = null!;
+    private SignalSwitch _lazerCollectionsCheck = null!;
     private FileDialog? _dialog;
     private FileDialog? _lazerFolderPicker;
     private ConfirmationDialog? _realmDialog;
@@ -169,7 +169,7 @@ public sealed partial class LibraryScreen : Screen
         _lazerButton.CustomMinimumSize = new Vector2(0, Ui.Px(44));
         buttons.AddChild(_lazerButton);
 
-        _lazerCollectionsCheck = new CheckBox
+        _lazerCollectionsCheck = new SignalSwitch
         {
             Text = Ui.T("library.lazerCollections"),
             ButtonPressed = true,
@@ -1132,11 +1132,11 @@ public sealed partial class LibraryScreen : Screen
         box.AddThemeConstantOverride("separation", 10);
         row.AddChild(box);
 
-        var check = new CheckBox
+        var check = new SignalSwitch
         {
             ButtonPressed = folder.Enabled,
             Text = "",
-            CustomMinimumSize = new Vector2(26, 26),
+            CustomMinimumSize = new Vector2(Ui.Px(48), Ui.Px(34)),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             TooltipText = Ui.T("folders.checkHint"),
         };

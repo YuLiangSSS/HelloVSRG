@@ -5561,11 +5561,10 @@ public sealed partial class PlayScreen : Screen
         private float _noteHeightRef = 30f;
 
         /// <summary>
-        /// 画面尾。开启「拼接对齐」时自动检测贴图的不透明区域，
-        /// 让内容底部对齐尾巴末端，因此皮肤不需要额外添加透明留白。
-        ///
-        /// osu 原生的面尾贴图靠底部透明边把主体推到尾巴位置，
-        /// 手动加透明容易算不准；这里改成按实际内容对齐。
+        /// 按皮肤设置的面尾渲染方式绘制面尾。
+        /// - 拼接自动对齐（本游戏扩展，非 osu 原生）：自动检测贴图不透明区域，
+        ///   把内容底边对齐到尾巴末端，因此皮肤不需要额外添加透明留白；
+        /// - osu 原生：整张贴图以尾巴位置为中心绘制，保留贴图自身的透明留白。
         /// </summary>
         private void DrawSkinTail(SkinTexture texture, int column, float x, float w,
             float tailY, float alpha, Color? tint = null)
@@ -5580,26 +5579,31 @@ public sealed partial class PlayScreen : Screen
             float drawTop;
             float drawHeight = height;
 
-            if (_game._tuning.AlignHoldTail)
+            switch (_game._tuning.EffectiveTailRenderMode)
             {
-                // 把纹理里的不透明内容缩放到绘制高度，再按内容边界对齐
-                float opaqueRatio = texture.DisplayHeight <= 0.001f
-                    ? 1f
-                    : texture.OpaqueHeight / texture.DisplayHeight;
-                if (opaqueRatio <= 0.001f) opaqueRatio = 1f;
+                case HoldTailRenderMode.StitchAuto:
+                {
+                    // 把纹理里的不透明内容缩放到绘制高度，再按内容边界对齐
+                    float opaqueRatio = texture.DisplayHeight <= 0.001f
+                        ? 1f
+                        : texture.OpaqueHeight / texture.DisplayHeight;
+                    if (opaqueRatio <= 0.001f) opaqueRatio = 1f;
 
-                float opaqueHeight = height * opaqueRatio;
-                float bottomGap = height * (texture.OpaqueBottom / Math.Max(0.001f, texture.DisplayHeight));
+                    float opaqueHeight = height * opaqueRatio;
+                    float bottomGap = height * (texture.OpaqueBottom / Math.Max(0.001f, texture.DisplayHeight));
 
-                // 内容底部对齐到尾巴末端（正 offset 让尾巴往外伸）
-                drawTop = tailY - opaqueHeight - bottomGap
-                          + _game._tuning.HoldTailOffset;
-                drawHeight = height;
-            }
-            else
-            {
-                // osu 原生行为：整张贴图以尾巴位置为中心
-                drawTop = tailY - height * 0.5f;
+                    // 内容底部对齐到尾巴末端（正 offset 让尾巴往外伸）
+                    drawTop = tailY - opaqueHeight - bottomGap
+                              + _game._tuning.HoldTailOffset;
+                    drawHeight = height;
+                    break;
+                }
+
+                case HoldTailRenderMode.OsuNative:
+                default:
+                    // osu 原生行为：整张贴图以尾巴位置为中心
+                    drawTop = tailY - height * 0.5f;
+                    break;
             }
 
             var rect = new Rect2(x, drawTop, w, drawHeight);

@@ -18,6 +18,12 @@ public sealed partial class MainMenuScreen : Screen
     private TransportButton? _npPlay;
     private AudioPulseBars? _npPulse;
     private GameProgressBar? _npProgress;
+    private CoverArt? _npCover;
+    private Label? _npTitle;
+    private Label? _npArtist;
+    private HBoxContainer? _npChips;
+    private VBoxContainer? _npQueue;
+    private string _npFolder = "";
     private double _npDurationMs;
     private bool _npScrubbing;
 
@@ -312,6 +318,7 @@ public sealed partial class MainMenuScreen : Screen
             Tint = Ui.Pink,
             ShowLabel = false,
         };
+        _npCover = cover;
         box.AddChild(cover);
 
         var meta = new VBoxContainer();
@@ -319,14 +326,16 @@ public sealed partial class MainMenuScreen : Screen
         box.AddChild(meta);
         var titleLabel = Ui.MakeDisplayLabel(song.DisplayTitle, Ui.Fs(24), Colors.White);
         titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _npTitle = titleLabel;
         meta.AddChild(titleLabel);
-        meta.AddChild(Ui.MakeLabel(song.DisplayArtist, Ui.Fs(13), Ui.Accent));
+        var artistLabel = Ui.MakeLabel(song.DisplayArtist, Ui.Fs(13), Ui.Accent);
+        _npArtist = artistLabel;
+        meta.AddChild(artistLabel);
 
         var chips = new HBoxContainer();
         chips.AddThemeConstantOverride("separation", Ui.Px(6));
-        if (song.Charts.Count > 0)
-            chips.AddChild(Ui.MakeChip(song.Charts[0].DiffTag, Ui.Accent, 10));
-        chips.AddChild(Ui.MakeChip(Ui.T("menu.chartCount", song.Charts.Count), Ui.TextDim, 10));
+        _npChips = chips;
+        FillNowPlayingChips(song, chips);
         meta.AddChild(chips);
 
         box.AddChild(Ui.MakeDivider());
@@ -348,8 +357,12 @@ public sealed partial class MainMenuScreen : Screen
 
         box.AddChild(Ui.MakeDivider());
         box.AddChild(Ui.MakeMonoLabel(Ui.T("menu.upNext"), Ui.Fs(9), Ui.TextDim));
-        foreach (var row in UpNext(song, _compact ? 2 : 4))
-            box.AddChild(row);
+        var queue = new VBoxContainer();
+        queue.AddThemeConstantOverride("separation", Ui.Px(10));
+        _npQueue = queue;
+        FillNowPlayingQueue(song, queue);
+        box.AddChild(queue);
+        _npFolder = song.FolderPath;
 
         // 播放控制靠近进度条，封面与操作之间留出空白。
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
@@ -400,6 +413,49 @@ public sealed partial class MainMenuScreen : Screen
         openSelect.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         transport.AddChild(openSelect);
         return card;
+    }
+
+    /// <summary>
+    /// 主菜单切歌只换 MusicManager 的曲目，不会重建页面；这里同步刷新 NOW PLAYING
+    /// 的封面、标题、歌手、标签与队列，避免要绕一圈选歌界面才更新。
+    /// </summary>
+    private void RefreshNowPlayingSong(SongSet song)
+    {
+        if (_npCover == null || _npTitle == null || _npArtist == null
+            || _npChips == null || _npQueue == null)
+            return;
+
+        _npFolder = song.FolderPath;
+        _npTitle.Text = song.DisplayTitle;
+        _npArtist.Text = song.DisplayArtist;
+        _npCover.Artwork = ChartLibrary.LoadTexture(song.BackgroundPath);
+        _npCover.QueueRedraw();
+        FillNowPlayingChips(song, _npChips);
+        FillNowPlayingQueue(song, _npQueue);
+    }
+
+    private static void FillNowPlayingChips(SongSet song, HBoxContainer chips)
+    {
+        ClearChildren(chips);
+        if (song.Charts.Count > 0)
+            chips.AddChild(Ui.MakeChip(song.Charts[0].DiffTag, Ui.Accent, 10));
+        chips.AddChild(Ui.MakeChip(Ui.T("menu.chartCount", song.Charts.Count), Ui.TextDim, 10));
+    }
+
+    private void FillNowPlayingQueue(SongSet song, VBoxContainer queue)
+    {
+        ClearChildren(queue);
+        foreach (var row in UpNext(song, _compact ? 2 : 4))
+            queue.AddChild(row);
+    }
+
+    private static void ClearChildren(Node parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
     }
 
     private static IEnumerable<Control> UpNext(SongSet current, int count)
@@ -570,6 +626,11 @@ public sealed partial class MainMenuScreen : Screen
     {
         var music = Game.Instance?.Music;
         if (music == null) return;
+
+        var song = music.CurrentSong;
+        if (song != null && !string.Equals(_npFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
+            RefreshNowPlayingSong(song);
+
         if (_npPlay != null && _npPlay.Playing != music.IsPlaying)
         {
             _npPlay.Playing = music.IsPlaying;
@@ -627,6 +688,10 @@ public sealed partial class MainMenuScreen : Screen
 /// </summary>
 public sealed partial class QuitConfirmOverlay : Control
 {
+    private PanelContainer _surface = null!;
+    private SignalOverlayEffect _effect = null!;
+    private bool _closing;
+
     public event Action? StayRequested;
 
     public bool IsOpen { get; private set; }
@@ -651,6 +716,7 @@ public sealed partial class QuitConfirmOverlay : Control
         AddChild(center);
 
         var card = Ui.MakeCard(Ui.Presets.CardBgHi, Ui.Accent with { A = 0.55f }, 26, 0);
+        _surface = card;
         card.CustomMinimumSize = new Vector2(Ui.Px(420), 0);
         center.AddChild(card);
 
@@ -677,28 +743,34 @@ public sealed partial class QuitConfirmOverlay : Control
         buttons.AddChild(quit);
 
         box.AddChild(Ui.MakeMonoLabel(Ui.T("menu.quitHint"), Ui.Fs(9), Ui.TextDim));
+
+        _effect = new SignalOverlayEffect();
+        Ui.Fill(_effect);
+        AddChild(_effect);
     }
 
     public void Open()
     {
+        if (_closing || IsOpen) return;
         IsOpen = true;
-        Visible = true;
-        Modulate = new Color(1, 1, 1, 0);
-        var tween = CreateTween();
-        tween.TweenProperty(this, "modulate:a", 1.0f, 0.12f)
-            .SetTrans(Tween.TransitionType.Quad)
-            .SetEase(Tween.EaseType.Out);
+        _effect.Open(this, _surface);
     }
 
     public void Close()
     {
-        IsOpen = false;
-        Visible = false;
+        if (!IsOpen || _closing) return;
+        _closing = true;
+        if (!_effect.Close(this, _surface, () =>
+        {
+            IsOpen = false;
+            _closing = false;
+        }))
+            _closing = false;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
-        if (!IsOpen) return;
+        if (!IsOpen || _closing) return;
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
             StayRequested?.Invoke();

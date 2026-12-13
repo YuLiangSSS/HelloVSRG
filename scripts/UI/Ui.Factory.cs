@@ -165,6 +165,9 @@ public static partial class Ui
         return 0;
     }
 
+    public static SignalSwitch MakeSwitch(string text = "", bool value = false)
+        => new() { Text = text, ButtonPressed = value };
+
     /// <summary>设置页的每一个设置项都是「左标题 + 右控件」一行。</summary>
     public static HBoxContainer MakeSettingRow(string title, Control control, float labelWidth = 200)
     {

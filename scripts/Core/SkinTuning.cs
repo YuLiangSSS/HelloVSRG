@@ -3,8 +3,19 @@ using Godot;
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace HelloVSRG.Core;
+
+/// <summary>面尾渲染方式。以后新增模式时只需追加枚举值，并在皮肤编辑器里补对应文案。</summary>
+public enum HoldTailRenderMode
+{
+    /// <summary>拼接自动对齐：自动检测面尾贴图的不透明内容，把内容底边对齐到长条末端。本游戏扩展，不是 osu 原生机制。</summary>
+    StitchAuto = 0,
+
+    /// <summary>osu 原生：整张贴图以尾巴位置为中心绘制，保留贴图自身的透明留白。</summary>
+    OsuNative = 1,
+}
 
 /// <summary>
 /// 皮肤微调参数。参考 YAVSRG 的 noteskin 配置：
@@ -41,15 +52,36 @@ public sealed class SkinTuning
     public bool FlipHoldTail { get; set; } = true;
 
     /// <summary>
-    /// 面尾拼接渲染（osu 原生机制）。
-    ///
-    /// osu 的面尾图靠「底部透明留白」把贴图主体推到尾巴位置，
-    /// 玩家往往要手动加透明才能对准。开启后自动检测贴图的不透明区域，
-    /// 用内容边界对齐尾巴末端，因此不需要手动加透明。
+    /// 旧版「拼接自动对齐」开关。保留它只为兼容已有的 hellovsrgtuning.json：
+    /// 旧存档没有 TailRenderMode 字段时，用它迁移到对应渲染方式。
     /// </summary>
     public bool AlignHoldTail { get; set; } = true;
 
-    /// <summary>拼接对齐的额外微调（逻辑像素，正值让尾巴往外伸）。</summary>
+    /// <summary>
+    /// 面尾渲染方式（HoldTailRenderMode）。-1 = 旧存档没有该字段，按 AlignHoldTail 迁移。
+    /// </summary>
+    public int TailRenderMode { get; set; } = -1;
+
+    /// <summary>实际生效的面尾渲染方式。</summary>
+    [JsonIgnore]
+    public HoldTailRenderMode EffectiveTailRenderMode
+    {
+        get
+        {
+            if (Enum.IsDefined(typeof(HoldTailRenderMode), TailRenderMode))
+                return (HoldTailRenderMode)TailRenderMode;
+            return AlignHoldTail ? HoldTailRenderMode.StitchAuto : HoldTailRenderMode.OsuNative;
+        }
+    }
+
+    /// <summary>切换面尾渲染方式，同时同步旧字段供旧版本/旧存档读取。</summary>
+    public void SetTailRenderMode(HoldTailRenderMode mode)
+    {
+        TailRenderMode = (int)mode;
+        AlignHoldTail = mode == HoldTailRenderMode.StitchAuto;
+    }
+
+    /// <summary>拼接对齐的额外微调（逻辑像素，正值让尾巴往外伸）。仅拼接自动对齐模式生效。</summary>
     public float HoldTailOffset { get; set; }
 
     /// <summary>
