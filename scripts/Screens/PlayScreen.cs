@@ -17,7 +17,6 @@ public sealed partial class PlayScreen : Screen
 {
     protected override bool UseAmbientBackdrop => false;
 
-    private const double JudgeLineRatio = 0.84;
     private ChartInfo _chart = null!;
     private ChartNote[] _notes = Array.Empty<ChartNote>();
     private int _keyCount = 4;
@@ -4754,7 +4753,7 @@ public sealed partial class PlayScreen : Screen
                     return Mathf.Clamp(y, Size.Y * 0.35f, Size.Y * 0.98f);
                 }
 
-                return Size.Y * (float)JudgeLineRatio;
+                return Size.Y * Mathf.Clamp(_game._tuning.JudgeLineRatio, 0.5f, 0.98f);
             }
         }
 
@@ -5635,6 +5634,10 @@ public sealed partial class PlayScreen : Screen
         {
             _noteHeightRef = (_game._skin == null ? 30f : _game._skin.NoteHeightReference() * SkinScale())
                             * _game._tuning.NoteHeightScale;
+            // 列宽/列距/判定线比例等微调不改变画布尺寸和皮肤 Id，
+            // 必须主动让布局缓存失效，否则 HUD/皮肤编辑器里拖动滑条预览不会变。
+            _layoutCacheKeys = -1;
+            _layoutCacheSize = Vector2.Zero;
             QueueRedraw();
         }
 
