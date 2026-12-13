@@ -605,8 +605,9 @@ public static class SkinLibrary
             if (image == null) return null;
 
             // GPU 纹理尺寸有上限（常见 8192/16384）。皮肤里存在 128x40000 这种
-            // 超长条贴图，直接上传会失败并连带整帧渲染报错，所以超限时等比缩小。
-            image = ImageUtil.ClampToMaxSize(image);
+            // 超长条贴图，直接上传会失败并连带整帧渲染报错。
+            // 这里只从顶部裁到上限，不缩放：缩放会把「削面」圆头压扁并糊掉。
+            image = ImageUtil.CropToMaxSize(image);
 
             var texture = ImageTexture.CreateFromImage(image);
             TextureCache[path] = texture;

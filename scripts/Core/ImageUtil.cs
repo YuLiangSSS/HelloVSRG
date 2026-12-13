@@ -35,4 +35,23 @@ public static class ImageUtil
         copy.Resize(newW, newH, Image.Interpolation.Bilinear);
         return copy;
     }
+
+    /// <summary>
+    /// 皮肤贴图专用：超出纹理上限时从左上角裁剪，不做任何缩放。
+    ///
+    /// 超长面尾图（例如 128x40000）靠原始像素精度绘制「削面」圆头；
+    /// 一旦按高度缩放，顶部圆头会被压扁并产生模糊。实际可见长条最多占屏幕高度，
+    /// 从顶部裁到 8192 已足够覆盖所有可见取样，同时保留原始像素。
+    /// </summary>
+    public static Image CropToMaxSize(Image image)
+    {
+        int w = image.GetWidth();
+        int h = image.GetHeight();
+        if (w <= MaxTextureSide && h <= MaxTextureSide) return image;
+
+        int newW = Math.Min(w, MaxTextureSide);
+        int newH = Math.Min(h, MaxTextureSide);
+        GD.PushWarning($"皮肤贴图 {w}x{h} 超出纹理上限，从左上角裁剪到 {newW}x{newH}（不缩放）");
+        return image.GetRegion(new Rect2I(0, 0, newW, newH));
+    }
 }
