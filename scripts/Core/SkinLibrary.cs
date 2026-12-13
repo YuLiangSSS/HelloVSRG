@@ -170,7 +170,9 @@ public static class SkinLibrary
             Ini = SkinIni.Parse(text, fileNames),
         };
 
-        skin.Name = skin.Ini.Name.Length > 0 ? skin.Ini.Name : skin.Id;
+        // 显示名统一使用皮肤文件夹名（导入时就是压缩包文件名），
+        // 不读取 skin.ini 的 Name，避免同名皮肤/皮肤内名称覆盖目录名。
+        skin.Name = skin.Id;
         skin.Author = skin.Ini.Author;
         return skin;
     }
@@ -206,7 +208,8 @@ public static class SkinLibrary
         {
             using var zip = ZipFile.OpenRead(oskPath);
 
-            // 先读 skin.ini 拿到皮肤名，用作文件夹名
+            // 只读压缩包根目录的 skin.ini。皮肤文件夹名和显示名都使用压缩包文件名，
+            // 不读取 skin.ini 里的 Name，也不修改 skin.ini 本身。
             string iniText = "";
             var entries = new List<ZipArchiveEntry>();
             foreach (var entry in zip.Entries)
@@ -214,7 +217,8 @@ public static class SkinLibrary
                 if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
                 entries.Add(entry);
 
-                if (Path.GetFileName(entry.FullName).Equals("skin.ini", StringComparison.OrdinalIgnoreCase))
+                string entryPath = entry.FullName.Replace('\\', '/');
+                if (entryPath.Equals("skin.ini", StringComparison.OrdinalIgnoreCase))
                 {
                     using var reader = new StreamReader(entry.Open(), Encoding.UTF8, true);
                     iniText = reader.ReadToEnd();
@@ -227,8 +231,7 @@ public static class SkinLibrary
                 return result;
             }
 
-            var parsed = SkinIni.Parse(iniText, Array.Empty<string>());
-            string folderName = Sanitize(parsed.Name.Length > 0 ? parsed.Name : baseName);
+            string folderName = Sanitize(baseName);
 
             string root = SkinPath;
             Directory.CreateDirectory(root);
