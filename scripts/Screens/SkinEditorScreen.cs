@@ -34,10 +34,13 @@ public sealed partial class SkinEditorScreen : Screen
     private VBoxContainer _laneDirBox = null!;
     private Label? _tailModeNote;
     private int _laneEditKeys = 4;
-    private HoldPreview _preview = null!;
-    private CoverPreview _coverPreview = null!;
-    private Label _statusLabel = null!;
+    private HoldPreview? _preview;
+    private CoverPreview? _coverPreview;
+    private Label? _statusLabel;
     private double _statusTimer;
+
+    /// <summary>嵌入 HUD 编辑器时，皮肤参数变化后回调给外部实时刷新预览。</summary>
+    private Action<SkinTuning, VsrgConfig>? _embeddedChanged;
 
     protected override void Build()
     {
@@ -111,8 +114,22 @@ public sealed partial class SkinEditorScreen : Screen
         _tuning = SkinTuning.Load(_skin);
         _vsrgConfig = VsrgConfig.Load(_skin);
         BuildParams();
-        _preview.SetTuning(_skin, _tuning);
-        _coverPreview.SetTuning(_tuning);
+        _preview?.SetTuning(_skin, _tuning);
+        _coverPreview?.SetTuning(_tuning);
+    }
+
+    /// <summary>
+    /// 嵌入 HUD 编辑器的左侧面板。只构建参数区，不创建独立预览；
+    /// 参数变化时通过 onChanged 让外部游玩预览立即刷新。
+    /// </summary>
+    public void BuildEmbedded(VBoxContainer host, Action<SkinTuning, VsrgConfig> onChanged)
+    {
+        _embeddedChanged = onChanged;
+        _skin = Settings.ResolveSkin();
+        _tuning = SkinTuning.Load(_skin);
+        _vsrgConfig = VsrgConfig.Load(_skin);
+        _paramBox = host;
+        BuildParams();
     }
 
     private void BuildNoSkinNotice()
@@ -369,8 +386,9 @@ public sealed partial class SkinEditorScreen : Screen
             SkinTuning.Save(_skin!, _tuning);
             VsrgConfig.Save(_skin!, _vsrgConfig);
             BuildParams();
-            _preview.SetTuning(_skin!, _tuning);
-            _coverPreview.SetTuning(_tuning);
+            _preview?.SetTuning(_skin!, _tuning);
+            _coverPreview?.SetTuning(_tuning);
+            _embeddedChanged?.Invoke(_tuning, _vsrgConfig);
             SetStatus(Ui.T("skin.saved"));
         }, 16);
         reset.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
@@ -540,6 +558,7 @@ public sealed partial class SkinEditorScreen : Screen
     {
         if (_skin == null) return;
         VsrgConfig.Save(_skin, _vsrgConfig);
+        _embeddedChanged?.Invoke(_tuning, _vsrgConfig);
         SetStatus(Ui.T("skin.saved"));
     }
 
@@ -625,13 +644,15 @@ public sealed partial class SkinEditorScreen : Screen
     {
         if (_skin == null) return;
         SkinTuning.Save(_skin, _tuning);
-        _preview.SetTuning(_skin, _tuning);
-        _coverPreview.SetTuning(_tuning);
+        _preview?.SetTuning(_skin, _tuning);
+        _coverPreview?.SetTuning(_tuning);
+        _embeddedChanged?.Invoke(_tuning, _vsrgConfig);
         SetStatus(Ui.T("skin.saved"));
     }
 
     private void SetStatus(string message)
     {
+        if (_statusLabel == null) return;
         _statusLabel.Text = message;
         _statusTimer = 2.0;
     }
@@ -640,7 +661,7 @@ public sealed partial class SkinEditorScreen : Screen
     {
         if (_statusTimer <= 0) return;
         _statusTimer -= delta;
-        if (_statusTimer <= 0) _statusLabel.Text = "";
+        if (_statusTimer <= 0) _statusLabel?.Text = "";
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)

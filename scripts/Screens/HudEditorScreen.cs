@@ -55,6 +55,19 @@ public sealed partial class HudEditorScreen : Screen
     private VBoxContainer _propBox = null!;
     private LineEdit _presetName = null!;
 
+    private enum EditorPage
+    {
+        Hud,
+        Skin,
+    }
+
+    private EditorPage _editorPage = EditorPage.Hud;
+    private VBoxContainer _hudPage = null!;
+    private VBoxContainer _skinPage = null!;
+    private SkinEditorScreen _skinEditor = null!;
+    private Button _hudTab = null!;
+    private Button _skinTab = null!;
+
     private static readonly HudLayout.Element[] ElementOrder =
     {
         HudLayout.Element.JudgeCounter,
@@ -94,11 +107,24 @@ public sealed partial class HudEditorScreen : Screen
         body.AddThemeConstantOverride("separation", 14);
         column.AddChild(body);
 
-        // 左：元素选择与属性
+        // 左：HUD / 皮肤编辑页切换 + 当前页参数
         var leftPanel = Ui.MakePanel();
-        leftPanel.CustomMinimumSize = new Vector2(420, 0);
+        leftPanel.CustomMinimumSize = new Vector2(540, 0);
         leftPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
         body.AddChild(leftPanel);
+
+        var leftRoot = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        leftRoot.AddThemeConstantOverride("separation", 10);
+        leftPanel.AddChild(leftRoot);
+
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 6);
+        _hudTab = MakeEditorTab(Ui.T("editor.tabHud"), EditorPage.Hud);
+        _skinTab = MakeEditorTab(Ui.T("editor.tabSkin"), EditorPage.Skin);
+        tabs.AddChild(_hudTab);
+        tabs.AddChild(_skinTab);
+        tabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        leftRoot.AddChild(tabs);
 
         var scroll = new ScrollContainer
         {
@@ -106,13 +132,30 @@ public sealed partial class HudEditorScreen : Screen
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        leftPanel.AddChild(scroll);
+        leftRoot.AddChild(scroll);
 
         var leftBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         leftBox.AddThemeConstantOverride("separation", 8);
         scroll.AddChild(leftBox);
 
-        BuildLeftPanel(leftBox);
+        _hudPage = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _hudPage.AddThemeConstantOverride("separation", 8);
+        leftBox.AddChild(_hudPage);
+
+        _skinPage = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _skinPage.AddThemeConstantOverride("separation", 8);
+        leftBox.AddChild(_skinPage);
+
+        BuildLeftPanel(_hudPage);
+
+        _skinEditor = new SkinEditorScreen();
+        _skinEditor.BuildEmbedded(_skinPage, (tuning, vsrg) =>
+        {
+            _play?.ApplySkinEditorSettings(tuning, vsrg);
+            SetStatus(Ui.T("skin.saved"));
+        });
+        _skinPage.Visible = false;
+        SwitchEditorPage(EditorPage.Hud);
 
         // 右：回放画面（PlayScreen 带 Autoplay）
         var playHolder = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -123,6 +166,52 @@ public sealed partial class HudEditorScreen : Screen
     }
 
     private HudDragLayer _dragLayer = null!;
+
+    private Button MakeEditorTab(string text, EditorPage page)
+    {
+        var button = new Button
+        {
+            Text = text,
+            ToggleMode = true,
+            CustomMinimumSize = new Vector2(Ui.Px(120), Ui.Px(34)),
+            FocusMode = FocusModeEnum.All,
+        };
+        button.AddThemeFontSizeOverride("font_size", Ui.Fs(14));
+        button.Pressed += () => SwitchEditorPage(page);
+        return button;
+    }
+
+    private void SwitchEditorPage(EditorPage page)
+    {
+        _editorPage = page;
+        if (_hudPage != null) _hudPage.Visible = page == EditorPage.Hud;
+        if (_skinPage != null) _skinPage.Visible = page == EditorPage.Skin;
+        RefreshEditorTabStyles();
+    }
+
+    private void RefreshEditorTabStyles()
+    {
+        StyleEditorTab(_hudTab, _editorPage == EditorPage.Hud);
+        StyleEditorTab(_skinTab, _editorPage == EditorPage.Skin);
+    }
+
+    private static void StyleEditorTab(Button button, bool selected)
+    {
+        var normal = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : new Color("17110f"),
+            selected ? Ui.Accent : new Color("3a3329"),
+            1, 0, Ui.Px(10), Ui.Px(5));
+        var hover = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : Ui.Presets.CardBgHi,
+            selected ? Ui.Accent : Ui.Accent with { A = 0.55f },
+            1, 0, Ui.Px(10), Ui.Px(5));
+        foreach (string state in new[] { "normal", "hover", "pressed" })
+            button.AddThemeStyleboxOverride(state, state == "hover" ? hover : normal);
+        button.AddThemeColorOverride("font_color", selected ? Ui.Accent : Ui.Text);
+        button.AddThemeColorOverride("font_hover_color", selected ? Ui.Accent : Colors.White);
+        button.AddThemeColorOverride("font_pressed_color", selected ? Ui.Accent : Colors.White);
+        button.SetPressedNoSignal(selected);
+    }
 
     private void BuildLeftPanel(VBoxContainer box)
     {

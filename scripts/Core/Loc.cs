@@ -610,8 +610,10 @@ public static class Loc
         ["settings.holdMovedNote"] = ("长条判定机制现在属于「判定集」——每个判定集可以有自己的面尾设置，在判定编辑器里调整。",
             "Hold mechanics now belong to each judgement set. Edit them in the Judgement Editor."),
 
-        // HUD 编辑器
+        // HUD / 皮肤编辑器
         ["hud.editorTitle"] = ("HUD 编辑器", "HUD Editor"),
+        ["editor.tabHud"] = ("HUD 编辑", "HUD Editing"),
+        ["editor.tabSkin"] = ("皮肤编辑", "Skin Editing"),
         ["hud.elements"] = ("元素", "Elements"),
         ["hud.properties"] = ("属性", "Properties"),
         ["hud.hint"] = ("选中元素后用右侧滑条调参数，方向键微调（Shift 大步进），Esc 保存退出。",

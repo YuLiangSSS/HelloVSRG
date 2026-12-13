@@ -1129,6 +1129,19 @@ public sealed partial class PlayScreen : Screen
     }
 
     /// <summary>
+    /// 应用皮肤编辑器里的微调/轨道方向，供 HUD 编辑器的实时预览使用。
+    /// 不重建皮肤贴图资产，只更新渲染参数，滑条拖动时不会卡顿。
+    /// </summary>
+    public void ApplySkinEditorSettings(SkinTuning tuning, VsrgConfig vsrgConfig)
+    {
+        _tuning = tuning;
+        _vsrgConfig = vsrgConfig;
+        _laneUp = vsrgConfig.GetLanes(_keyCount);
+        _area?.RefreshSkinMetrics();
+        _area?.QueueRedraw();
+    }
+
+    /// <summary>
     /// 应用 HUD 配置：显隐、位置、字号、透明度。
     /// 游玩时用存档值，HUD 编辑器里拖动滑条时实时调用。
     /// </summary>
