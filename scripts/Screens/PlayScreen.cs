@@ -5660,11 +5660,17 @@ public sealed partial class PlayScreen : Screen
                 return;
             }
 
-            // 与 osu 一致：长条体按参考高度换算，
-            // 取源图底部那一段（长度按实际长条高度占比）
+            // 与 osu 一致：长条体按参考高度换算，取源图顶部那一段
+            // （长度按实际长条高度占比）。超长面尾图的圆头在顶端，
+            // 必须从顶部往下取样，方向本身保持不变。
+            // 跳过顶部的透明留白，避免短面条从全透明像素开始取样而消失。
+            float opaqueTop = texture.OpaqueBounds.Size.Y > 0
+                ? texture.OpaqueBounds.Position.Y
+                : 0f;
+            float availableHeight = Mathf.Max(1f, texH - opaqueTop);
             float ratio = Mathf.Clamp(rect.Size.Y / ManiaSkinAssets.HoldBodyReferenceHeight, 0f, 1f);
-            float srcHeight = Mathf.Max(1f, texH * ratio);
-            float srcTop = texH - srcHeight;
+            float srcHeight = Mathf.Clamp(texH * ratio, 1f, availableHeight);
+            float srcTop = opaqueTop;
 
             var src = new Rect2(0, srcTop, texW, srcHeight);
             DrawTextureRectRegion(texture.Texture, rect, src, NoteTint(alpha));
