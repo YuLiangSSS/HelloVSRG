@@ -216,18 +216,23 @@ public sealed class HudConfig
 
     // ---------- 缩放辅助 ----------
 
-    /// <summary>把基准 900p 的值换算到当前画布高度。</summary>
-    public static float ScaleY(Control c, float v)
+    /// <summary>
+    /// 控件自己的画布尺寸。优先用 Control.Size，而不是整个窗口的 Viewport：
+    /// HUD 编辑器会把完整游玩界面嵌进小屏预览，此时两者并不相同。
+    /// </summary>
+    private static Vector2 CanvasSize(Control c)
     {
-        var size = c.GetViewportRect().Size;
-        return v * size.Y / 900f;
+        var size = c.Size;
+        if (size.X < 1f || size.Y < 1f) size = c.GetViewportRect().Size;
+        return size;
     }
 
+    /// <summary>把基准 900p 的值换算到当前画布高度。</summary>
+    public static float ScaleY(Control c, float v)
+        => v * CanvasSize(c).Y / 900f;
+
     public static float ScaleX(Control c, float v)
-    {
-        var size = c.GetViewportRect().Size;
-        return v * size.X / 1600f;
-    }
+        => v * CanvasSize(c).X / 1600f;
 
     // ---------- 存取 ----------
 

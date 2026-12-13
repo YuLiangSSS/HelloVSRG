@@ -253,6 +253,15 @@ public sealed partial class PlayScreen : Screen
     private PlayfieldWarpEffect? _playfieldWarp;
     private WindLinesOverlay? _windLines;
     private Control _hudRoot = null!;
+
+    /// <summary>
+    /// HUD 的逻辑画布。所有 HUD 元素都按 1600×900 基准坐标布局，
+    /// 再由这一层统一缩放到当前 PlayScreen 的实际尺寸。
+    /// 这样嵌入 HUD 编辑器的小屏预览时，控件位置/字号/线宽会一起等比缩放。
+    /// </summary>
+    private Control _hudStage = null!;
+
+    private static readonly Vector2 HudDesignSize = new(1600f, 900f);
     private bool _windEnabled;
     private bool _windBendHud = true;
     private float _windStrength;          // 0..1
@@ -1031,24 +1040,24 @@ public sealed partial class PlayScreen : Screen
         // KPS 组件（始终创建，显隐/位置由 HUD 配置与设置共同决定，便于 HUD 编辑器里编辑）
         _kps = new KpsOverlay();
         Ui.Fill(_kps);
-        AddChild(_kps);
+        _hudStage.AddChild(_kps);
         _kps.Configure(_hudConfig, _keyCount);
         _kps.Visible = _hudConfig.ShowKps && Settings.KpsMode != Settings.KpsDisplayMode.Off;
 
         // HUD 文本 / 图片组件
         _hudText = new HudTextOverlay();
         Ui.Fill(_hudText);
-        AddChild(_hudText);
+        _hudStage.AddChild(_hudText);
         _hudText.Configure(_hudConfig);
 
         _hudImage = new HudImageOverlay();
         Ui.Fill(_hudImage);
-        AddChild(_hudImage);
+        _hudStage.AddChild(_hudImage);
         _hudImage.Configure(_hudConfig);
 
         // 快/慢显示（Fast/Slow）
         _fastSlow = new FastSlowOverlay();
-        AddChild(_fastSlow);
+        _hudStage.AddChild(_fastSlow);
         ApplyFastSlowLayout(_hudConfig);
 
         // 整屏 S 形扭曲要放在所有 HUD / 覆盖层之上，才能真正连 HUD 一起扭曲
@@ -1124,6 +1133,7 @@ public sealed partial class PlayScreen : Screen
     /// <summary>按当前画布尺寸与皮肤参数重新摆正 HUD 元素。</summary>
     private void RepositionHud()
     {
+        UpdateHudStageTransform();
         _area?.RefreshSkinMetrics();
         RepositionCombo();
         RepositionReadyLabel();
@@ -1166,11 +1176,9 @@ public sealed partial class PlayScreen : Screen
         _comboLabel.AddThemeFontSizeOverride("font_size", config.ComboSize);
         RepositionCombo();
 
-        // 准确率（右上）
+        // 准确率（右上）。标签在 HUD 逻辑画布内，偏移直接使用基准坐标。
         _accuracyLabel.Visible = config.ShowAccuracy;
-        _accuracyLabel.Position = new Vector2(
-            -HudConfig.ScaleX(this, config.AccRight) - 320,
-            HudConfig.ScaleY(this, config.ScorePos));
+        _accuracyLabel.Position = new Vector2(-config.AccRight - 320f, config.ScorePos);
 
         // 「准备…」（回放 / 练习模式永不显示）
         _readyLabel.Visible = config.ShowReady && _autoplay == null && !_practice.Enabled;
@@ -1196,7 +1204,8 @@ public sealed partial class PlayScreen : Screen
     private void ApplyFastSlowLayout(HudConfig config)
     {
         if (_fastSlow == null) return;
-        var rect = HudLayout.GetRect(config, HudLayout.Element.FastSlow, Size, JudgeLineY(), TrackCenterX(), _keyCount);
+        var rect = HudLayout.GetRect(config, HudLayout.Element.FastSlow, HudDesignSize,
+            HudJudgeLineY(), HudTrackCenterX(), _keyCount);
         _fastSlow.Position = rect.Position;
         _fastSlow.Size = rect.Size;
         _fastSlow.Configure(config, _keyCount);
@@ -1208,8 +1217,34 @@ public sealed partial class PlayScreen : Screen
         if (what == NotificationResized)
         {
             SyncPlayfieldViewport();
+            UpdateHudStageTransform();
             CallDeferred(nameof(RepositionHud));
         }
+    }
+
+    /// <summary>把 1600×900 的 HUD 逻辑画布等比铺到当前 PlayScreen 的实际尺寸。</summary>
+    private void UpdateHudStageTransform()
+    {
+        if (_hudStage == null) return;
+
+        var size = Size;
+        if (size.X < 2f || size.Y < 2f) size = GetViewportRect().Size;
+        _hudStage.Scale = new Vector2(
+            Mathf.Max(0.01f, size.X / HudDesignSize.X),
+            Mathf.Max(0.01f, size.Y / HudDesignSize.Y));
+    }
+
+    /// <summary>把轨道/判定线的局部坐标换算回 HUD 逻辑画布坐标。</summary>
+    private float HudTrackCenterX()
+    {
+        float x = _area?.TrackCenterX() ?? Size.X * 0.5f;
+        return x / Mathf.Max(0.01f, _hudStage?.Scale.X ?? 1f);
+    }
+
+    private float HudJudgeLineY()
+    {
+        float y = _area?.JudgeLineY() ?? Size.Y * 0.84f;
+        return y / Mathf.Max(0.01f, _hudStage?.Scale.Y ?? 1f);
     }
 
     /// <summary>让离屏轨道画布跟随窗口尺寸（弯折不改变坐标，PlayArea 仍按整屏坐标绘制）。</summary>
@@ -1224,9 +1259,24 @@ public sealed partial class PlayScreen : Screen
 
     private void BuildHud()
     {
+        // HUD 先画在固定 1600×900 的逻辑画布上，再整体缩放到实际窗口尺寸。
+        // 这样全屏游玩与编辑器里的小屏预览共用同一套坐标，不会出现部分控件只缩位置、不缩内容。
+        _hudStage = new Control
+        {
+            Name = "HudStage",
+            MouseFilter = MouseFilterEnum.Ignore,
+            ClipContents = false,
+        };
+        _hudStage.SetAnchorsPreset(LayoutPreset.TopLeft);
+        _hudStage.Position = Vector2.Zero;
+        _hudStage.Size = HudDesignSize;
+        _hudStage.PivotOffset = Vector2.Zero;
+        AddChild(_hudStage);
+        UpdateHudStageTransform();
+
         var hud = new Control { MouseFilter = MouseFilterEnum.Ignore };
         Ui.Fill(hud);
-        AddChild(hud);
+        _hudStage.AddChild(hud);
         _hudRoot = hud;
 
         var topLeft = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -1374,7 +1424,7 @@ public sealed partial class PlayScreen : Screen
         // 判定覆盖层放在 HUD 之上，判断信息不被遮挡
         _hud = new JudgeOverlay();
         Ui.Fill(_hud);
-        AddChild(_hud);
+        _hudStage.AddChild(_hud);
         _hud.Configure(_judgeSet, _judgeCounts);
     }
 
@@ -1576,7 +1626,7 @@ public sealed partial class PlayScreen : Screen
             // 普通游玩时只读（不抢鼠标），回放时可拖动跳转；HUD 编辑器可在皮肤页临时开启。
             MouseFilter = IsReplayMode ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore,
         };
-        AddChild(_seekBar);
+        _hudStage.AddChild(_seekBar);
 
         // 统一订阅；只有 MouseFilter 为 Stop 时才会真正收到点击。
         _seekBar.SeekRequested += OnSeekBarSeek;
@@ -1593,9 +1643,11 @@ public sealed partial class PlayScreen : Screen
     {
         if (_seekBar == null) return;
 
-        float w = Mathf.Max(100, HudConfig.ScaleX(this, config.ProgressBarWidth));
-        float h = Mathf.Max(8, HudConfig.ScaleY(this, config.ProgressBarHeight));
-        float bottom = Mathf.Max(0, HudConfig.ScaleY(this, config.ProgressBarBottom));
+        // _seekBar 已挂在 1600×900 的 HUD 逻辑画布下，这里直接使用基准尺寸；
+        // 画布整体缩放会同时缩放进度条的宽高、圆角和文字。
+        float w = Mathf.Max(100, config.ProgressBarWidth);
+        float h = Mathf.Max(8, config.ProgressBarHeight);
+        float bottom = Mathf.Max(0, config.ProgressBarBottom);
 
         _seekBar.AnchorLeft = 0.5f;
         _seekBar.AnchorRight = 0.5f;
@@ -4074,9 +4126,8 @@ public sealed partial class PlayScreen : Screen
     {
         if (_readyLabel == null) return;
 
-        var viewport = GetViewportRect();
-        float centerX = _area?.TrackCenterX() ?? viewport.Size.X * 0.5f;
-        float judgeY = _area?.JudgeLineY() ?? viewport.Size.Y * 0.84f;
+        float centerX = HudTrackCenterX();
+        float judgeY = HudJudgeLineY();
 
         const float anchorWidth = 400f;
         _readyLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - 130f);
@@ -4088,12 +4139,12 @@ public sealed partial class PlayScreen : Screen
     {
         if (_judgeLabel == null) return;
 
-        var viewport = GetViewportRect().Size;
-        float centerX = _area?.TrackCenterX() ?? viewport.X * 0.5f;
-        float judgeY = _area?.JudgeLineY() ?? viewport.Y * 0.84f;
+        float centerX = HudTrackCenterX();
+        float judgeY = HudJudgeLineY();
 
         const float anchorWidth = 400f;
-        float offset = HudConfig.ScaleY(this, _hudConfig.JudgeTextOffset);
+        // 标签在 HUD 逻辑画布内，偏移量也用基准坐标；画布缩放会统一处理。
+        float offset = _hudConfig.JudgeTextOffset;
         _judgeLabel.Position = new Vector2(centerX - anchorWidth * 0.5f, judgeY - offset);
         _judgeLabel.CustomMinimumSize = new Vector2(anchorWidth, 0);
 
@@ -4109,18 +4160,17 @@ public sealed partial class PlayScreen : Screen
     {
         if (_comboLabel == null) return;
 
-        var viewport = GetViewportRect().Size;
-        float centerX = _area?.TrackCenterX() ?? viewport.X * 0.5f;
+        float centerX = HudTrackCenterX();
 
         float y;
         if (_skin is { HasKeyModeConfig: true })
         {
-            float scale = viewport.Y / ManiaSkinAssets.LogicalHeight;
+            float scale = HudDesignSize.Y / ManiaSkinAssets.LogicalHeight;
             y = Mathf.Clamp(_skin.Config.ComboPosition, 0f, ManiaSkinAssets.LogicalHeight) * scale;
         }
         else
         {
-            y = viewport.Y * 0.22f;
+            y = HudDesignSize.Y * 0.22f;
         }
 
         // Label 的宽度随文字变化，用固定的居中锚点

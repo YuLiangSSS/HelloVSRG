@@ -79,7 +79,8 @@ public sealed partial class HudDragLayer : Control
 
     // ---------- 命中检测 ----------
 
-    private const float HandleSize = 8f;
+    /// <summary>手柄随预览画布等比缩放；小屏时仍保留最小可点击尺寸。</summary>
+    private float HandleSize => Mathf.Max(5f, 8f * Size.Y / 900f);
 
     private DragMode HitHandle(Vector2 pos, Rect2 r)
     {

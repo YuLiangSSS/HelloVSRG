@@ -141,7 +141,7 @@ public sealed partial class JudgeOverlay : Control
     {
         int rows = _set.Windows.Count;
         float rowHeight = HudConfig.ScaleY(this, _config.JudgeCounterRowHeight);
-        float width = HudConfig.ScaleY(this, _config.JudgeCounterWidth);
+        float width = HudConfig.ScaleX(this, _config.JudgeCounterWidth);
         float height = rows * rowHeight;
         float right = HudConfig.ScaleX(this, _config.JudgeCounterRight);
         float left = viewport.X - width - right;

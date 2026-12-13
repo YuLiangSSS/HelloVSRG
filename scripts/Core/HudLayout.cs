@@ -51,10 +51,10 @@ public static class HudLayout
         {
             case Element.JudgeCounter:
             {
-                float width = cfg.JudgeCounterWidth * scale;
+                float width = cfg.JudgeCounterWidth * scaleX;
                 int rows = 6; // 近似：以常见 6 档计
                 float height = rows * cfg.JudgeCounterRowHeight * scale;
-                float left = viewport.X - width - cfg.JudgeCounterRight * scale;
+                float left = viewport.X - width - cfg.JudgeCounterRight * scaleX;
                 float top = (viewport.Y - height) * cfg.JudgeCounterY;
                 return new Rect2(left, top, width, height);
             }
