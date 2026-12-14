@@ -2,6 +2,8 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
+
 namespace HelloVSRG.UI;
 
 /// <summary>
@@ -108,6 +110,13 @@ public sealed partial class SignalSwitch : CheckBox
             else UiSounds.SwitchOff();
         }
         if (_moveTween != null && GodotObject.IsInstanceValid(_moveTween)) _moveTween.Kill();
+        _moveTween = null;
+        if (!Settings.UiControlAnimationsEnabled)
+        {
+            _knobPosition = pressed ? 1f : 0f;
+            QueueRedraw();
+            return;
+        }
         _moveTween = CreateTween();
         _moveTween.TweenMethod(Callable.From<float>(value =>
         {

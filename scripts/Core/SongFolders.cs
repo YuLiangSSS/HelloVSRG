@@ -60,11 +60,11 @@ public sealed class SongFolder
 /// <summary>
 /// 歌曲文件夹注册表：用户可以把任意位置的文件夹指定为谱面文件夹，
 /// 不局限于游戏目录下的 Mapset（对齐 beatoraja / Rizu 的文件夹系统）。
-/// 注册表存 user://songfolders.json；扫描时按勾选状态把 Mapset 与各目录合并。
+/// 注册表存游戏目录 UserData/songfolders.json；扫描时按勾选状态把 Mapset 与各目录合并。
 /// </summary>
 public static class SongFolders
 {
-    private const string RegistryPath = "user://songfolders.json";
+    private const string RegistryPath = "songfolders.json";
 
     private static readonly object Gate = new();
     private static readonly List<SongFolder> Folders = new();
@@ -141,7 +141,7 @@ public static class SongFolders
 
         try
         {
-            string abs = ProjectSettings.GlobalizePath(RegistryPath);
+            string abs = AppPaths.UserDataPath(RegistryPath);
             if (!File.Exists(abs)) return;
 
             string json = File.ReadAllText(abs);
@@ -211,7 +211,7 @@ public static class SongFolders
                 });
             }
 
-            string abs = ProjectSettings.GlobalizePath(RegistryPath);
+            string abs = AppPaths.UserDataPath(RegistryPath);
             File.WriteAllText(abs, JsonSerializer.Serialize(model,
                 new JsonSerializerOptions { WriteIndented = true }));
         }

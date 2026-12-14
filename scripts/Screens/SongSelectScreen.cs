@@ -226,11 +226,8 @@ public sealed partial class SongSelectScreen : Screen
     private SignalSwitch? _practiceLoopToggle;
     private bool _syncingPracticeInputs;
 
-    /// <summary>歌单管理对话框（懒创建）。</summary>
-    private ConfirmationDialog? _playlistDialog;
-    private ItemList? _playlistList;
-    private LineEdit? _playlistName;
-    private Label? _playlistStatus;
+    /// <summary>歌单管理弹层（懒创建）。</summary>
+    private PlaylistOverlay? _playlistOverlay;
 
     // ---------- 曲目列表右键菜单（删除歌曲 / 谱面） ----------
     private PopupMenu? _songContextMenu;
@@ -488,6 +485,12 @@ public sealed partial class SongSelectScreen : Screen
         _collectionFilter.AddItem(Ui.T("collections.unplayed"));
         foreach (var name in Collections.PlaylistNames) _collectionFilter.AddItem($"♪ {name}");
         _collectionFilter.AddItem(Ui.T("collections.manage"));
+
+        // 收藏夹可能非常多：限制下拉框的最大尺寸，超出后由 PopupMenu 内部
+        // ScrollContainer 处理滚轮翻页，避免菜单把整个窗口撑高。
+        PopupMenu? collectionPopup = _collectionFilter.GetPopup();
+        if (collectionPopup != null)
+            collectionPopup.MaxSize = new Vector2I(Ui.Px(520), Ui.Px(360));
 
         // 选中项不能落到最后的「管理收藏夹…」；歌单被删后同时清掉收藏过滤标记。
         if (_collectionMode >= _collectionFilter.ItemCount - 1)
@@ -3397,153 +3400,9 @@ public sealed partial class SongSelectScreen : Screen
 
     private void OnPlaylistsPressed()
     {
-        _playlistDialog ??= BuildPlaylistDialog();
-        if (_playlistDialog.GetParent() == null) AddChild(_playlistDialog);
-        RefreshPlaylistDialog();
-        _playlistDialog.PopupCentered(new Vector2I(640, 560));
-    }
-
-    private ConfirmationDialog BuildPlaylistDialog()
-    {
-        var dialog = new ConfirmationDialog
-        {
-            Title = Ui.T("playlist.title"),
-            OkButtonText = Ui.T("help.close"),
-            CancelButtonText = Ui.T("folders.cancel"),
-            Exclusive = true,
-        };
-
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(580, 420) };
-        box.AddThemeConstantOverride("separation", 10);
-        dialog.AddChild(box);
-
-        var note = Ui.MakeLabel(Ui.T("playlist.note"), 13, TextDim);
-        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(note);
-
-        _playlistList = new ItemList
-        {
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            AutoHeight = false,
-            CustomMinimumSize = new Vector2(0, 220),
-        };
-        _playlistList.ItemSelected += _ => RefreshPlaylistStatus();
-        box.AddChild(ListFactory.Wrap(_playlistList, 10));
-
-        _playlistStatus = Ui.MakeLabel("", 14, Accent);
-        box.AddChild(_playlistStatus);
-
-        // 新建
-        var createRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 40) };
-        createRow.AddThemeConstantOverride("separation", 8);
-        _playlistName = new LineEdit
-        {
-            PlaceholderText = Ui.T("playlist.newPlaceholder"),
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 38),
-        };
-        createRow.AddChild(_playlistName);
-
-        var create = Ui.MakeButton(Ui.T("playlist.create"), () =>
-        {
-            string name = _playlistName?.Text.Trim() ?? "";
-            if (!Collections.CreatePlaylist(name))
-            {
-                Game.Instance?.Notify(Ui.T("playlist.exists"), "error");
-                return;
-            }
-            if (_playlistName != null) _playlistName.Text = "";
-            Game.Instance?.Notify(Ui.T("playlist.created", name), "success", 2.5);
-            RefreshPlaylistDialog();
-        }, 15);
-        create.CustomMinimumSize = new Vector2(0, 38);
-        createRow.AddChild(create);
-        box.AddChild(createRow);
-
-        // 操作
-        var actionRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 42) };
-        actionRow.AddThemeConstantOverride("separation", 8);
-
-        var add = Ui.MakeButton(Ui.T("playlist.addCurrent"), () =>
-        {
-            string? name = SelectedPlaylist();
-            if (name == null || _song == null) return;
-            Collections.AddSongToPlaylist(name, _song.Charts.Select(c => c.ChartPath));
-            Game.Instance?.Notify(Ui.T("playlist.added", name), "success", 2.0);
-            RefreshPlaylistDialog();
-        }, 14);
-        add.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        actionRow.AddChild(add);
-
-        var remove = Ui.MakeButton(Ui.T("playlist.removeCurrent"), () =>
-        {
-            string? name = SelectedPlaylist();
-            if (name == null || _song == null) return;
-            Collections.RemoveSongFromPlaylist(name, _song.Charts.Select(c => c.ChartPath));
-            Game.Instance?.Notify(Ui.T("playlist.removed", name), "success", 2.0);
-            RefreshPlaylistDialog();
-        }, 14);
-        remove.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        actionRow.AddChild(remove);
-
-        var del = Ui.MakeButton(Ui.T("playlist.delete"), () =>
-        {
-            string? name = SelectedPlaylist();
-            if (name == null) return;
-            Collections.DeletePlaylist(name);
-            Game.Instance?.Notify(Ui.T("playlist.deleted", name), "success", 2.0);
-            RefreshPlaylistDialog();
-        }, 14);
-        del.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        actionRow.AddChild(del);
-
-        box.AddChild(actionRow);
-        return dialog;
-    }
-
-    private string? SelectedPlaylist()
-    {
-        var selected = _playlistList?.GetSelectedItems() ?? Array.Empty<int>();
-        if (selected.Length == 0) return null;
-        var names = Collections.PlaylistNames;
-        int i = selected[0];
-        return i >= 0 && i < names.Count ? names[i] : null;
-    }
-
-    private void RefreshPlaylistDialog()
-    {
-        if (_playlistList == null) return;
-
-        int keep = _playlistList.GetSelectedItems().Length > 0 ? _playlistList.GetSelectedItems()[0] : -1;
-        _playlistList.Clear();
-
-        var names = Collections.PlaylistNames;
-        foreach (var name in names)
-            _playlistList.AddItem($"{name}   ({Ui.T("playlist.count", Collections.PlaylistCount(name))})");
-
-        if (names.Count == 0)
-        {
-            _playlistList.AddItem(Ui.T("playlist.empty"));
-            _playlistList.Select(0);
-        }
-        else if (keep >= 0 && keep < names.Count)
-        {
-            _playlistList.Select(keep);
-        }
-
-        RefreshPlaylistStatus();
-    }
-
-    private void RefreshPlaylistStatus()
-    {
-        if (_playlistStatus == null) return;
-        string? name = SelectedPlaylist();
-        if (name == null)
-        {
-            _playlistStatus.Text = "";
-            return;
-        }
-        _playlistStatus.Text = $"{name} · {Ui.T("playlist.count", Collections.PlaylistCount(name))}";
+        _playlistOverlay ??= new PlaylistOverlay();
+        if (_playlistOverlay.GetParent() == null) AddChild(_playlistOverlay);
+        _playlistOverlay.Open(_song);
     }
 
     // ---------- 右侧「历史成绩」滑出抽屉 ----------

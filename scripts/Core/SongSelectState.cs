@@ -35,7 +35,7 @@ public sealed class SongSelectStateData
 /// </summary>
 public static class SongSelectStateStore
 {
-    private const string FilePath = "user://songselect_state.json";
+    private const string FilePath = "songselect_state.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -47,7 +47,7 @@ public static class SongSelectStateStore
     {
         try
         {
-            string abs = ProjectSettings.GlobalizePath(FilePath);
+            string abs = AppPaths.UserDataPath(FilePath);
             if (!File.Exists(abs)) return null;
             return JsonSerializer.Deserialize<SongSelectStateData>(File.ReadAllText(abs), JsonOptions);
         }
@@ -62,7 +62,7 @@ public static class SongSelectStateStore
     {
         try
         {
-            string abs = ProjectSettings.GlobalizePath(FilePath);
+            string abs = AppPaths.UserDataPath(FilePath);
             Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
             File.WriteAllText(abs, JsonSerializer.Serialize(data, JsonOptions));
         }
@@ -76,7 +76,7 @@ public static class SongSelectStateStore
     {
         try
         {
-            string abs = ProjectSettings.GlobalizePath(FilePath);
+            string abs = AppPaths.UserDataPath(FilePath);
             if (File.Exists(abs)) File.Delete(abs);
         }
         catch { /* 清理失败不阻断界面 */ }

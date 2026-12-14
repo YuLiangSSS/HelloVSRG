@@ -18,7 +18,7 @@ namespace HelloVSRG.Core;
 /// </summary>
 public static class LibraryVisibility
 {
-    private const string StorePath = "user://hidden_content.json";
+    private const string StorePath = "hidden_content.json";
 
     private sealed class Model
     {
@@ -49,7 +49,7 @@ public static class LibraryVisibility
         _loaded = true;
         try
         {
-            string abs = ProjectSettings.GlobalizePath(StorePath);
+            string abs = AppPaths.UserDataPath(StorePath);
             if (!File.Exists(abs)) return;
             var model = JsonSerializer.Deserialize<Model>(File.ReadAllText(abs));
             if (model == null) return;
@@ -74,7 +74,7 @@ public static class LibraryVisibility
                 HiddenSongs = HiddenSongs.ToList(),
                 HiddenCharts = HiddenCharts.ToList(),
             };
-            string abs = ProjectSettings.GlobalizePath(StorePath);
+            string abs = AppPaths.UserDataPath(StorePath);
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!);
             File.WriteAllText(abs,
                 JsonSerializer.Serialize(model, new JsonSerializerOptions { WriteIndented = true }));

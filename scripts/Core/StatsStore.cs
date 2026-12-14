@@ -36,11 +36,11 @@ public readonly struct RangeStat
 /// - 每天按键/游玩数（用于今天 / 3 天 / 7 天 / 两周 / 本月 / 最高月）
 /// - 本次运行（进程内）按键/游玩数
 ///
-/// 文件：user://stats.json。按键计数只在内存累加，偶尔/结算时落盘，避免每次按键都写文件。
+/// 文件：游戏目录 UserData/stats.json。按键计数只在内存累加，偶尔/结算时落盘，避免每次按键都写文件。
 /// </summary>
 public static class StatsStore
 {
-    private const string Path = "user://stats.json";
+    private const string Path = "stats.json";
 
     /// <summary>统计文件版本。2 = 增加分键数/轨道统计；旧版本记录直接清空。</summary>
     private const int SchemaVersion = 2;
@@ -85,7 +85,7 @@ public static class StatsStore
 
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             if (!File.Exists(abs)) return;
 
             var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(abs));
@@ -168,7 +168,7 @@ public static class StatsStore
         if (!_loaded) return;
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             File.WriteAllText(abs, JsonSerializer.Serialize(_data,
                 new JsonSerializerOptions { WriteIndented = false }));
             _unsavedPresses = 0;

@@ -14,11 +14,11 @@ namespace HelloVSRG.Core;
 /// - 收藏（Favorites）：一个全局的「标星」集合，选歌界面可一键只看收藏；
 /// - 歌单（Collections）：玩家自建命名集合，便于按主题/练习目标分组。
 ///
-/// 都以「谱面绝对路径」为键保存到 user://collections.json。
+/// 都以「谱面绝对路径」为键保存到游戏目录 UserData/collections.json。
 /// </summary>
 public static class Collections
 {
-    private const string Path = "user://collections.json";
+    private const string Path = "collections.json";
 
     private sealed class Model
     {
@@ -41,7 +41,7 @@ public static class Collections
         _loaded = true;
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             if (!File.Exists(abs)) return;
             var model = JsonSerializer.Deserialize<Model>(File.ReadAllText(abs));
             if (model == null) return;
@@ -66,7 +66,7 @@ public static class Collections
                 Favorites = Favorites.ToList(),
                 Playlists = Playlists.ToDictionary(p => p.Key, p => p.Value.ToList()),
             };
-            File.WriteAllText(ProjectSettings.GlobalizePath(Path),
+            File.WriteAllText(AppPaths.UserDataPath(Path),
                 JsonSerializer.Serialize(model, new JsonSerializerOptions { WriteIndented = true }));
             _dirty = false;
         }

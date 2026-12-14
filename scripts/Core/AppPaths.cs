@@ -20,6 +20,22 @@ public static class AppPaths
     /// <summary>数据根目录的绝对路径。</summary>
     public static string DataRoot => ResolveDataRoot();
 
+    /// <summary>
+    /// 用户数据根目录：设置、按键、成绩、收藏等所有持久化文件都放在这里，
+    /// 跟着数据根目录走（导出后就是 exe 同级的 UserData 文件夹），不再用 user://。
+    /// </summary>
+    public static string UserDataRoot => Path.Combine(DataRoot, "UserData");
+
+    /// <summary>把用户数据文件名（或旧版 user:// 路径）映射到数据根目录下的 UserData 文件夹。</summary>
+    public static string UserDataPath(string path)
+    {
+        const string prefix = "user://";
+        if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            path = path.Substring(prefix.Length);
+        return Path.Combine(UserDataRoot,
+            path.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar));
+    }
+
     /// <summary>HUD 资源包根目录（导出的 exe 同级 / 编辑器项目根）。</summary>
     public static string HudAssetsPath => Path.Combine(DataRoot, "HudAssets");
 
@@ -45,6 +61,7 @@ public static class AppPaths
     public static bool EnsureDataDirectories()
     {
         bool ok = true;
+        ok &= EnsureDirectory(UserDataRoot);
         ok &= EnsureDirectory(ChartLibrary.MapsetPath);
         ok &= EnsureDirectory(SkinLibrary.SkinPath);
         ok &= EnsureDirectory(CacheRoot);

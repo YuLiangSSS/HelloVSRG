@@ -47,7 +47,7 @@ public struct ReplayInput
 
 /// <summary>
 /// 一份完整的游玩回放：谱面标识 + 所用判定集 + 初始参数 + 全部输入。
-/// 与成绩一起保存到 user://replays/&lt;id&gt;.json，可在结算页看回放。
+/// 与成绩一起保存到游戏目录 UserData/replays/&lt;id&gt;.json，可在结算页看回放。
 /// </summary>
 public sealed class ReplayData
 {
@@ -94,9 +94,9 @@ public sealed class ReplayData
 public static class ReplayStore
 {
     /// <summary>回放目录。</summary>
-    public static string Dir => "user://replays";
+    public static string Dir => "replays";
 
-    private static string AbsDir => ProjectSettings.GlobalizePath(Dir);
+    private static string AbsDir => AppPaths.UserDataPath(Dir);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

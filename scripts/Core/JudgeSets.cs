@@ -10,14 +10,14 @@ using System.Text.Json.Serialization;
 namespace HelloVSRG.Core;
 
 /// <summary>
-/// 判定集仓库：内置预设 + 用户自定义，存到 user://judgesets.json。
+/// 判定集仓库：内置预设 + 用户自定义，存到游戏目录 UserData/judgesets.json。
 ///
 /// 参考 YAVSRG 的做法：判定体系本身是可序列化的数据，档位数量不写死，
 /// 增删档位时同步重映射权重与断连标记，避免错位。
 /// </summary>
 public static class JudgeSets
 {
-    private const string StorePath = "user://judgesets.json";
+    private const string StorePath = "judgesets.json";
     private const string SelectedKey = "selected_judge_set";
 
     private static readonly List<JudgeSet> Custom = new();
@@ -443,7 +443,7 @@ public static class JudgeSets
 
         try
         {
-            string abs = ProjectSettings.GlobalizePath(StorePath);
+            string abs = AppPaths.UserDataPath(StorePath);
 
             if (!File.Exists(abs)) return;
             var model = JsonSerializer.Deserialize<StoreModel>(File.ReadAllText(abs), JsonOptions);
@@ -625,7 +625,7 @@ public static class JudgeSets
                 model.Sets.Add(sm);
             }
 
-            string abs = ProjectSettings.GlobalizePath(StorePath);
+            string abs = AppPaths.UserDataPath(StorePath);
             Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
             File.WriteAllText(abs, JsonSerializer.Serialize(model, JsonOptions));
             ChartDifficulty.Invalidate();

@@ -9,7 +9,7 @@ namespace HelloVSRG.Core;
 
 /// <summary>
 /// 用户设置：渲染分辨率、窗口模式、语言、滚动速度、音频偏移。
-/// 存到 user://settings.cfg，启动时自动读回。快捷键单独存在 keys.cfg。
+/// 存到游戏目录 UserData/settings.cfg，启动时自动读回。快捷键单独存在 keys.cfg。
 ///
 /// 分辨率同时决定「渲染分辨率」和窗口化时的「窗口尺寸」，两者都走 Window.ContentScaleSize：
 /// 只改窗口大小不会改变渲染分辨率（stretch 模式下 viewport 是固定基准），
@@ -17,7 +17,7 @@ namespace HelloVSRG.Core;
 /// </summary>
 public static class Settings
 {
-    private const string Path = "user://settings.cfg";
+    private const string Path = "settings.cfg";
     private const string Section = "settings";
     private const string PerChartSection = "charts";
 
@@ -73,6 +73,9 @@ public static class Settings
     /// </summary>
     private static bool _performanceMode = true;
 
+    /// <summary>界面控件（CheckBox、ComboBox、按钮反馈等）是否播放微动画。</summary>
+    private static bool _uiControlAnimationsEnabled = true;
+
     /// <summary>界面切换时是否播放转场。</summary>
     private static bool _screenTransitionsEnabled = true;
 
@@ -81,6 +84,7 @@ public static class Settings
 
     public static bool LowPerformanceMode => _lowPerformanceMode;
     public static bool PerformanceMode => _performanceMode;
+    public static bool UiControlAnimationsEnabled => _uiControlAnimationsEnabled;
     public static bool ScreenTransitionsEnabled => _screenTransitionsEnabled;
     public static string ScreenTransitionStyle => _screenTransitionStyle;
 
@@ -97,6 +101,14 @@ public static class Settings
         if (enabled) WindowsPerformance.Apply();
         else WindowsPerformance.Shutdown();
 
+        MarkModified();
+        Save();
+    }
+
+    public static void SetUiControlAnimationsEnabled(bool enabled)
+    {
+        if (_uiControlAnimationsEnabled == enabled) return;
+        _uiControlAnimationsEnabled = enabled;
         MarkModified();
         Save();
     }
@@ -1056,12 +1068,12 @@ public static class Settings
         ResetToDefaults();
 
         var config = new ConfigFile();
-        var err = config.Load(Path);
+        var err = config.Load(AppPaths.UserDataPath(Path));
         if (err != Error.Ok)
         {
             // 首次启动时文件本来就不存在，这不算错误，静默用默认值即可。
             // 只有「文件存在但读不出来」才算损坏，那时先备份再退回默认值。
-            if (File.Exists(ProjectSettings.GlobalizePath(Path)))
+            if (File.Exists(AppPaths.UserDataPath(Path)))
             {
                 BackupCorruptFile();
                 GD.PushWarning($"设置读取失败，已备份并改用默认值：{Path}");
@@ -1077,6 +1089,7 @@ public static class Settings
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
         _lowPerformanceMode = (bool)config.GetValue(Section, "low_performance_mode", false);
         _performanceMode = (bool)config.GetValue(Section, "performance_mode", true);
+        _uiControlAnimationsEnabled = (bool)config.GetValue(Section, "ui_control_animations", true);
         _screenTransitionsEnabled = (bool)config.GetValue(Section, "screen_transitions_enabled", true);
         string transitionStyle = (string)config.GetValue(Section, "screen_transition_style", "fade");
         _screenTransitionStyle = transitionStyle is "fade" or "wipe" or "scanline" ? transitionStyle : "fade";
@@ -1245,7 +1258,7 @@ public static class Settings
     {
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             if (!File.Exists(abs)) return;
 
             string backup = abs + ".bak";
@@ -1267,6 +1280,7 @@ public static class Settings
         _scrollMs = 700;
         _lowPerformanceMode = false;
         _performanceMode = true;
+        _uiControlAnimationsEnabled = true;
         _screenTransitionsEnabled = true;
         _screenTransitionStyle = "fade";
         _overlayOpenAnimation = OverlayAnimationStyle.Signal;
@@ -1363,6 +1377,7 @@ public static class Settings
         config.SetValue(Section, "scroll_ms", _scrollMs);
         config.SetValue(Section, "low_performance_mode", _lowPerformanceMode);
         config.SetValue(Section, "performance_mode", _performanceMode);
+        config.SetValue(Section, "ui_control_animations", _uiControlAnimationsEnabled);
         config.SetValue(Section, "screen_transitions_enabled", _screenTransitionsEnabled);
         config.SetValue(Section, "screen_transition_style", _screenTransitionStyle);
         config.SetValue(Section, "overlay_open_animation", (int)_overlayOpenAnimation);
@@ -1451,7 +1466,7 @@ public static class Settings
         foreach (var pair in ChartOffsets)
             config.SetValue(PerChartSection, pair.Key, pair.Value);
 
-        var err = config.Save(Path);
+        var err = config.Save(AppPaths.UserDataPath(Path));
         if (err != Error.Ok) GD.PushWarning($"设置保存失败：{err}");
     }
 
@@ -1463,7 +1478,7 @@ public static class Settings
     {
         // 只在不覆盖内存值的前提下补缺失项
         var disk = new ConfigFile();
-        if (disk.Load(Path) != Error.Ok) return;
+        if (disk.Load(AppPaths.UserDataPath(Path)) != Error.Ok) return;
         if (!disk.HasSection(PerChartSection)) return;
 
         foreach (var key in disk.GetSectionKeys(PerChartSection))

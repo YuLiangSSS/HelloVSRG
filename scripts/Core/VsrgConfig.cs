@@ -12,12 +12,12 @@ namespace HelloVSRG.Core;
 /// 目前保存「每个键数下，每条轨道是向上滚动还是向下滚动」。
 ///
 /// 默认向下滚动（下落式）；每列可独立设置为向上。
-/// 文件固定叫 VSRGConfig.json，放在皮肤目录里；默认皮肤放在 user://。
+/// 文件固定叫 VSRGConfig.json，放在皮肤目录里；默认皮肤放在游戏目录 UserData 下。
 /// </summary>
 public sealed class VsrgConfig
 {
     public const string FileName = "VSRGConfig.json";
-    private const string DefaultUserPath = "user://vsrgconfig_default.json";
+    private const string DefaultUserPath = "vsrgconfig_default.json";
 
     /// <summary>键数 → 每列是否向上滚动（true=向上，false=向下）。</summary>
     public Dictionary<string, bool[]> LaneUp { get; set; } = new();
@@ -79,7 +79,7 @@ public sealed class VsrgConfig
         try
         {
             string path = skin.IsDefault
-                ? ProjectSettings.GlobalizePath(DefaultUserPath)
+                ? AppPaths.UserDataPath(DefaultUserPath)
                 : Path.Combine(skin.FolderPath, FileName);
 
             if (!File.Exists(path)) return new VsrgConfig();
@@ -99,7 +99,7 @@ public sealed class VsrgConfig
         try
         {
             string path = skin.IsDefault
-                ? ProjectSettings.GlobalizePath(DefaultUserPath)
+                ? AppPaths.UserDataPath(DefaultUserPath)
                 : Path.Combine(skin.FolderPath, FileName);
 
             File.WriteAllText(path, JsonSerializer.Serialize(config, JsonOptions));

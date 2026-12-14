@@ -2,6 +2,7 @@ using Godot;
 
 using System;
 
+using HelloVSRG.Core;
 using HelloVSRG.UI;
 
 namespace HelloVSRG.UI;
@@ -54,6 +55,11 @@ public sealed partial class Toast : Control
         _visible = true;
         Visible = true;
         _panel.Modulate = Colors.White;
+        if (!Settings.UiControlAnimationsEnabled)
+        {
+            _panel.PivotOffset = _panel.Size / 2;
+            _panel.Scale = Vector2.One;
+        }
     }
 
     public override void _Process(double delta)
@@ -72,12 +78,14 @@ public sealed partial class Toast : Control
             return;
         }
 
-        float alpha = _elapsed <= fadeStart
+        float alpha = !Settings.UiControlAnimationsEnabled || _elapsed <= fadeStart
             ? 1f
             : Mathf.Clamp((float)((Duration - _elapsed) / FadeSeconds), 0, 1);
 
         // 出现时轻微放大，消失时缩回，观感更利落
-        float scale = _elapsed < 0.08 ? Mathf.Lerp(0.92f, 1f, (float)(_elapsed / 0.08)) : 1f;
+        float scale = !Settings.UiControlAnimationsEnabled
+            ? 1f
+            : _elapsed < 0.08 ? Mathf.Lerp(0.92f, 1f, (float)(_elapsed / 0.08)) : 1f;
         _panel.Modulate = new Color(1, 1, 1, alpha);
         _panel.PivotOffset = _panel.Size / 2;
         _panel.Scale = Vector2.One * scale;

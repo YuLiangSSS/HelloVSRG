@@ -33,11 +33,13 @@ Mapset/
 
 ## 数据目录位置
 
-`Mapset/`、`Skin/` 与 `Cache/` 放在**运行时数据根目录**下，由 `AppPaths.DataRoot` 决定：
+`Mapset/`、`Skin/`、`Cache/` 与 `UserData/` 放在**运行时数据根目录**下，由 `AppPaths.DataRoot` 决定：
 
 - **导出后的游戏**：可执行文件（.exe）所在目录，玩家能直接看到、方便管理和导入
 - **编辑器里运行**：项目根目录，方便开发时查看文件
 - **exe 目录不可写时**（例如装在 `Program Files`）：回退到 `user://`，并打印警告
+
+所有玩家状态（设置、快捷键、成绩、回放、统计、收藏、曲库注册表等）都保存在 `UserData/` 下，不写 `user://`（AppData）。
 
 不能用 `res://` 作为唯一依据：导出后它指向 `.pck` 内部，不可写，放进去的歌曲与皮肤玩家根本看不到。
 
@@ -65,7 +67,7 @@ Mapset/
 
 皮肤编辑器还提供：长条缩尾 / 面尾渲染方式（拼接自动对齐 / osu 原生）、列宽列距、判定线位置、音符高度、**上隐 / 下隐（纯色块 / 渐变淡入淡出，含跟随 SV）**、**轨道渐变光效（高度/强度/颜色可调，不再整条轨道闪烁）**、**每条轨道独立向上/向下滚动**。
 
-> 轨道滚动方向等本游戏专用设置保存在皮肤目录的 `VSRGConfig.json`（与 `skin.ini` 分开）；默认皮肤存到 `user://vsrgconfig_default.json`。
+> 轨道滚动方向等本游戏专用设置保存在皮肤目录的 `VSRGConfig.json`（与 `skin.ini` 分开）；默认皮肤存到游戏目录 `UserData/vsrgconfig_default.json`。
 
 行为对齐 osu!lazer 的 `LegacyManiaSkinDecoder`：
 
@@ -82,9 +84,9 @@ Mapset/
 
 ## 成绩与统计
 
-- **每个难度单独记录成绩**：结算时写入 `user://scores.json`，保存分数、准确率、最大连击、判定明细与时间。
+- **每个难度单独记录成绩**：结算时写入游戏目录 `UserData/scores.json`，保存分数、准确率、最大连击、判定明细与时间。
 - **最佳成绩按速率区分**：原速（1.0x）与各变速成绩各自独立比较，避免 0.5x 刷分挤掉原速纪录。练习模式与自动回放不计入最佳。
-- **成绩自带回放**：每次真实游玩都会把全部按键输入保存成回放文件（`user://replays/<id>.json`），与成绩一一对应。
+- **成绩自带回放**：每次真实游玩都会把全部按键输入保存成回放文件（`UserData/replays/<id>.json`），与成绩一一对应。
   - 删除成绩 / 历史被裁掉 / 清除全部成绩时，对应回放文件会同步删除。
   - 成绩文件带结构版本号；从旧版（无回放）升级时会**自动清空旧成绩并删除旧回放**，从新版本重新记录。
 - **独立结算页面**：游玩结束进入单独的结算页，包含：
@@ -107,7 +109,7 @@ Mapset/
 - **Jack 比例**：同列相邻快速音符占比
 - **长条比例** 与 **谱面长度**
 
-结果缓存到 `user://ratings.json`，谱面文件修改后自动重算。选歌列表可按「按评级」排序，歌曲行会显示 `LV xx`。
+结果缓存到 `Cache/`，谱面文件修改后自动重算。选歌列表可按「按评级」排序，歌曲行会显示 `LV xx`。
 
 ## Mod 与练习
 
@@ -186,7 +188,7 @@ public sealed class MyMod : ModDef
 | 跟随 SV | 遮挡高度随当前 SV 倍率缩放，保持隐藏的**时间窗口**恒定 |
 
 - **上隐跟随 SV** 参考 beatoraja 的上隐跟随 SV；**下隐同样支持跟随 SV**（beatoraja 没有，这里补上）。
-- 设置保存在皮肤目录的 `hellovsrgtuning.json`；**内置默认皮肤**保存到 `user://skin_tuning_default.json`，不装皮肤也能用。
+- 设置保存在皮肤目录的 `hellovsrgtuning.json`；**内置默认皮肤**保存到游戏目录 `UserData/skin_tuning_default.json`，不装皮肤也能用。
 - 皮肤编辑器右侧有专门的「上隐 / 下隐预览」，实时显示遮挡范围。
 
 #### 每条轨道独立滚动方向（VSRGConfig.json）
@@ -196,7 +198,7 @@ public sealed class MyMod : ModDef
 - 先选「编辑键数」（4K / 6K / 8K…），再勾选第 N 轨「向上滚动」。
 - **默认全部向下滚动**（下落式）；每条轨道可以单独设为向上，互不影响。
 - 向上滚动的轨道判定线镜像到上方，音符从屏幕底部向上移动；HUD 组合数仍按整体判定线显示。
-- 该设置写入皮肤目录的 **`VSRGConfig.json`**（与 `skin.ini`、`hellovsrgtuning.json` 完全分开）；默认皮肤写入 `user://vsrgconfig_default.json`。
+- 该设置写入皮肤目录的 **`VSRGConfig.json`**（与 `skin.ini`、`hellovsrgtuning.json` 完全分开）；默认皮肤写入游戏目录 `UserData/vsrgconfig_default.json`。
 - 如果当前谱面被转谱 Mod 改成 8K/10K，会读取对应键数的车道配置。
 
 ## 收藏与歌单

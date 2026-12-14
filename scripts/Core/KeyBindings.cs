@@ -189,11 +189,11 @@ public enum BindAction
 }
 
 /// <summary>
-/// 按键绑定。全局动作与各键数的轨道按键都存到 user://keys.cfg，与 settings.cfg 分开。
+/// 按键绑定。全局动作与各键数的轨道按键都存到游戏目录 UserData/keys.cfg，与 settings.cfg 分开。
 /// </summary>
 public static class KeyBindings
 {
-    private const string Path = "user://keys.cfg";
+    private const string Path = "keys.cfg";
     private const string ActionSection = "bindings";
     private const string LaneSection = "lanes";
 
@@ -781,7 +781,7 @@ public static class KeyBindings
         foreach (int mode in KeyModes) LaneSlots[mode] = BuildDefaultSlots(mode);
 
         var config = new ConfigFile();
-        if (config.Load(Path) != Error.Ok) return;
+        if (config.Load(AppPaths.UserDataPath(Path)) != Error.Ok) return;
 
         var versionValue = config.GetValue(ActionSection, VersionKey, 0);
         int loadedVersion = versionValue.VariantType == Variant.Type.Int ? (int)versionValue : 0;
@@ -886,7 +886,7 @@ public static class KeyBindings
             config.SetValue(LaneSection, $"mode_{mode}", string.Join(";", laneTexts));
         }
 
-        var err = config.Save(Path);
+        var err = config.Save(AppPaths.UserDataPath(Path));
         if (err != Error.Ok) GD.PushWarning($"快捷键保存失败：{err}");
     }
 

@@ -17,6 +17,12 @@ public sealed partial class SignalButtonFeedback : Control
 
     public void Trigger(float origin)
     {
+        if (!HelloVSRG.Core.Settings.UiControlAnimationsEnabled)
+        {
+            _progress = 1f;
+            QueueRedraw();
+            return;
+        }
         _origin = Mathf.Clamp(origin, 0f, Size.X);
         _progress = 0f;
         if (_tween != null && GodotObject.IsInstanceValid(_tween)) _tween.Kill();

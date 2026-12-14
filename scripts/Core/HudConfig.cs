@@ -16,8 +16,8 @@ public sealed class HudConfig
 {
     public const string FileName = "hud.json";
 
-    /// <summary>默认皮肤专用的 HUD 配置（user:// 下，不依赖皮肤目录）。</summary>
-    private const string UserPath = "user://hud_default.json";
+    /// <summary>默认皮肤专用的 HUD 配置（游戏目录 UserData 下，不依赖皮肤目录）。</summary>
+    private const string UserPath = "hud_default.json";
 
     // ---------- 元素开关 ----------
 
@@ -244,12 +244,12 @@ public sealed class HudConfig
 
     public static HudConfig Load(SkinInfo? skin)
     {
-        // 默认皮肤没有皮肤目录，HUD 布局存到 user:// 下，保证不开皮肤也能自定义并持久化
+        // 默认皮肤没有皮肤目录，HUD 布局存到游戏目录 UserData 下，保证不开皮肤也能自定义并持久化
         if (skin == null || skin.IsDefault)
         {
             try
             {
-                string userPath = ProjectSettings.GlobalizePath(UserPath);
+                string userPath = AppPaths.UserDataPath(UserPath);
                 if (!File.Exists(userPath)) return new HudConfig();
                 return JsonSerializer.Deserialize<HudConfig>(File.ReadAllText(userPath)) ?? new HudConfig();
             }
@@ -280,7 +280,7 @@ public sealed class HudConfig
         {
             try
             {
-                File.WriteAllText(ProjectSettings.GlobalizePath(UserPath),
+                File.WriteAllText(AppPaths.UserDataPath(UserPath),
                     JsonSerializer.Serialize(config, JsonOptions));
             }
             catch (Exception e)

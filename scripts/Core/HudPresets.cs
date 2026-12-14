@@ -15,12 +15,12 @@ public sealed class HudPreset
 }
 
 /// <summary>
-/// HUD 布局预设存储（user://hud_presets.json）。
+/// HUD 布局预设存储（游戏目录 UserData/hud_presets.json）。
 /// 玩家在 HUD 编辑器里保存布局为预设，之后在选歌界面的「HUD 预设」下拉框一键套用。
 /// </summary>
 public static class HudPresetStore
 {
-    private const string Path = "user://hud_presets.json";
+    private const string Path = "hud_presets.json";
 
     private sealed class FileModel
     {
@@ -45,7 +45,7 @@ public static class HudPresetStore
 
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             if (!File.Exists(abs)) return;
             var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(abs));
             if (model != null)
@@ -65,7 +65,7 @@ public static class HudPresetStore
     {
         try
         {
-            File.WriteAllText(ProjectSettings.GlobalizePath(Path),
+            File.WriteAllText(AppPaths.UserDataPath(Path),
                 JsonSerializer.Serialize(_data, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch (Exception e)

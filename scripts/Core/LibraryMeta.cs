@@ -13,7 +13,7 @@ namespace HelloVSRG.Core;
 /// </summary>
 public static class LibraryMeta
 {
-    private const string Path = "user://library_meta.json";
+    private const string Path = "library_meta.json";
 
     /// <summary>key = 歌曲文件夹绝对路径。</summary>
     private sealed class Entry
@@ -38,7 +38,7 @@ public static class LibraryMeta
 
             try
             {
-                string abs = ProjectSettings.GlobalizePath(Path);
+                string abs = AppPaths.UserDataPath(Path);
                 if (!File.Exists(abs)) return;
 
                 var model = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(abs));
@@ -59,7 +59,7 @@ public static class LibraryMeta
         {
             try
             {
-                string abs = ProjectSettings.GlobalizePath(Path);
+                string abs = AppPaths.UserDataPath(Path);
                 File.WriteAllText(abs, JsonSerializer.Serialize(Data,
                     new JsonSerializerOptions { WriteIndented = true }));
             }

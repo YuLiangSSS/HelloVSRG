@@ -534,6 +534,11 @@ public sealed partial class NotificationCenter : Control
             return;
 
         entry.ToastRemoving = true;
+        if (!HelloVSRG.Core.Settings.UiControlAnimationsEnabled)
+        {
+            RemoveToast(entry);
+            return;
+        }
         var panel = entry.ToastPanel;
         var tween = CreateTween();
         tween.TweenProperty(panel, "modulate:a", 0.0f, 0.12f);
@@ -602,7 +607,8 @@ public sealed partial class NotificationCenter : Control
             var target = new Vector2(x, y);
             panel.Size = new Vector2(PanelWidth, h);
 
-            if (animate && panel.Position.DistanceTo(target) > 0.5f)
+            if (animate && HelloVSRG.Core.Settings.UiControlAnimationsEnabled
+                && panel.Position.DistanceTo(target) > 0.5f)
             {
                 var tween = CreateTween();
                 tween.TweenProperty(panel, "position", target, 0.16f)
@@ -692,6 +698,11 @@ public sealed partial class NotificationCenter : Control
             if (entry.ToastElapsed < entry.ToastLife) continue;
 
             entry.ToastRemoving = true;
+            if (!HelloVSRG.Core.Settings.UiControlAnimationsEnabled)
+            {
+                RemoveToast(entry);
+                continue;
+            }
             var panel = entry.ToastPanel;
             var tween = CreateTween();
             tween.TweenProperty(panel, "modulate:a", 0.0f, 0.22f);

@@ -391,6 +391,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.frameRate"] = new[] { "fps", "frame", "rate", "vsync", "帧率", "垂直同步" },
         ["settings.performanceMode"] = new[] { "performance", "priority", "gpu", "stutter", "frame", "性能", "优先", "优先级", "卡顿", "帧", "显卡" },
         ["settings.lowPerformanceMode"] = new[] { "performance", "low performance", "low end", "effects", "slow", "低性能", "低配", "性能", "特效", "卡顿" },
+        ["settings.uiControlAnimations"] = new[] { "ui", "control", "animation", "checkbox", "combobox", "button", "控件", "动画", "开关", "下拉", "按钮" },
         ["settings.screenTransitions"] = new[] { "transition", "transitions", "screen", "animation", "切换", "转场", "动画" },
         ["settings.screenTransitionStyle"] = new[] { "transition", "style", "fade", "wipe", "scanline", "转场", "样式", "淡入", "扫描线" },
         ["settings.overlayAnimationSection"] = new[] { "overlay", "popup", "dialog", "animation", "fade", "shatter", "shard", "弹层", "弹窗", "覆盖层", "动画", "淡入淡出", "碎片", "碎裂" },
@@ -1254,6 +1255,15 @@ public sealed partial class SettingsScreen : Screen
         lowPerformanceToggle.Toggled += Settings.SetLowPerformanceMode;
         box.AddChild(lowPerformanceToggle);
         box.AddChild(Ui.MakeLabel(Ui.T("settings.lowPerformanceModeNote"), 13, TextDim, true));
+
+        var uiControlAnimations = new SignalSwitch
+        {
+            Text = Ui.T("settings.uiControlAnimations"),
+            ButtonPressed = Settings.UiControlAnimationsEnabled,
+        };
+        uiControlAnimations.Toggled += Settings.SetUiControlAnimationsEnabled;
+        box.AddChild(uiControlAnimations);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.uiControlAnimationsNote"), 13, TextDim, true));
 
         var transitionsToggle = new SignalSwitch
         {

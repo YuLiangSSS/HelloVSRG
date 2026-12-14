@@ -24,11 +24,11 @@ public sealed class ModPreset
 /// Mod 预设存储：把「启用了哪些 Mod + 每个参数的值 + 速率」保存成命名预设，随时载入。
 ///
 /// 直接复用 <see cref="GameMods.StorageLabel"/> / <see cref="GameMods.FromStorage"/> 的序列化，
-/// 因此新增 Mod 或参数不需要改这里。文件放在 <c>user://mod_presets.cfg</c>。
+/// 因此新增 Mod 或参数不需要改这里。文件放在游戏目录 <c>UserData/mod_presets.cfg</c>。
 /// </summary>
 public static class ModPresetStore
 {
-    private const string Path = "user://mod_presets.cfg";
+    private const string Path = "mod_presets.cfg";
     private const string Section = "presets";
 
     private static readonly List<ModPreset> _items = new();
@@ -51,7 +51,7 @@ public static class ModPresetStore
         _items.Clear();
 
         var config = new ConfigFile();
-        if (config.Load(Path) != Error.Ok) return;
+        if (config.Load(AppPaths.UserDataPath(Path)) != Error.Ok) return;
 
         int count = (int)config.GetValue(Section, "count", 0);
         for (int i = 0; i < count; i++)
@@ -73,7 +73,7 @@ public static class ModPresetStore
             config.SetValue(Section, $"label_{i}", _items[i].Label);
         }
 
-        var err = config.Save(Path);
+        var err = config.Save(AppPaths.UserDataPath(Path));
         if (err != Error.Ok) GD.PushWarning($"Mod 预设保存失败：{err}");
     }
 

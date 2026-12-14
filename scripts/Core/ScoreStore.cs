@@ -88,7 +88,7 @@ public sealed class ScoreRecord
     /// <summary>各档计数（顺序与判定集档位一致）。</summary>
     public int[] JudgeCounts { get; set; } = Array.Empty<int>();
 
-    /// <summary>回放文件 id（对应 user://replays/&lt;id&gt;.json）。空串 = 无回放。</summary>
+    /// <summary>回放文件 id（对应游戏目录 UserData/replays/&lt;id&gt;.json）。空串 = 无回放。</summary>
     public string ReplayId { get; set; } = "";
 
     /// <summary>该成绩是否有可播放的回放。</summary>
@@ -206,11 +206,11 @@ public sealed class ScoreRecord
 
 /// <summary>
 /// 成绩库：按 <c>谱面绝对路径</c> 记录每个难度的最佳成绩与历史。
-/// 存到 user://scores.json。自动回放的成绩单独标记，不计入「最佳」。
+/// 存到游戏目录 UserData/scores.json。自动回放的成绩单独标记，不计入「最佳」。
 /// </summary>
 public static class ScoreStore
 {
-    private const string Path = "user://scores.json";
+    private const string Path = "scores.json";
 
     /// <summary>
     /// 成绩文件结构版本。加入回放功能后，旧版（无回放）成绩不再兼容——
@@ -252,7 +252,7 @@ public static class ScoreStore
 
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             if (!File.Exists(abs)) return;
 
             string json = File.ReadAllText(abs);
@@ -307,7 +307,7 @@ public static class ScoreStore
         if (!_dirty) return;
         try
         {
-            string abs = ProjectSettings.GlobalizePath(Path);
+            string abs = AppPaths.UserDataPath(Path);
             var file = new StoreFile { Version = SchemaVersion, Data = Data };
             File.WriteAllText(abs, JsonSerializer.Serialize(file,
                 new JsonSerializerOptions { WriteIndented = false }));

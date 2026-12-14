@@ -34,6 +34,8 @@ Skin/                osu 皮肤（同上）
 
 **`Mapset/` 与 `Skin/` 的父目录由 `AppPaths.DataRoot` 决定**：导出后在 exe 同级，编辑器里在项目根，exe 目录不可写时回退 `user://`。别直接写 `res://`——导出后它在 `.pck` 里，不可写。
 
+**所有用户状态（设置、快捷键、成绩、回放、统计、收藏、曲库注册表等）走 `AppPaths.UserDataPath(...)`，落在 `AppPaths.DataRoot/UserData/` 下**，不要写 `user://`（那会落到 AppData，换盘解压也会串档）。新增持久化文件必须用这个入口。
+
 ## 硬性约定
 
 - **所有界面代码构建**，`Ui` 里统一配色与内边距（`PadPanel` / `ScreenMarginX` 等），别硬编码边距。

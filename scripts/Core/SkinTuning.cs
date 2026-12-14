@@ -141,16 +141,16 @@ public sealed class SkinTuning
 
     public static SkinTuning Default => new();
 
-    private const string UserPath = "user://skin_tuning_default.json";
+    private const string UserPath = "skin_tuning_default.json";
 
     public static SkinTuning Load(SkinInfo skin)
     {
-        // 默认皮肤没有皮肤目录，微调存到 user://，保证内置皮肤也能用上隐/下隐
+        // 默认皮肤没有皮肤目录，微调存到游戏目录 UserData，保证内置皮肤也能用上隐/下隐
         if (skin.IsDefault)
         {
             try
             {
-                string userPath = ProjectSettings.GlobalizePath(UserPath);
+                string userPath = AppPaths.UserDataPath(UserPath);
                 if (!File.Exists(userPath)) return new SkinTuning();
                 return JsonSerializer.Deserialize<SkinTuning>(File.ReadAllText(userPath)) ?? new SkinTuning();
             }
@@ -188,7 +188,7 @@ public sealed class SkinTuning
         {
             try
             {
-                File.WriteAllText(ProjectSettings.GlobalizePath(UserPath),
+                File.WriteAllText(AppPaths.UserDataPath(UserPath),
                     JsonSerializer.Serialize(tuning, options));
             }
             catch (Exception e)

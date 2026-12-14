@@ -146,7 +146,7 @@ public static partial class Ui
 
     public static OptionButton MakeOption(int fontSize = 18)
     {
-        var option = new OptionButton
+        var option = new AnimatedOptionButton
         {
             CustomMinimumSize = new Vector2(Px(220), Px(44)),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,

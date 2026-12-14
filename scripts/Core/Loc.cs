@@ -364,8 +364,8 @@ public static class Loc
         ["skin.coverPreview"] = ("上隐 / 下隐预览", "Sudden / Hidden Preview"),
         ["skin.coverOff"] = ("未启用上隐 / 下隐", "Sudden / Hidden are off"),
         ["skin.defaultTitle"] = ("内置默认皮肤", "Built-in Default Skin"),
-        ["skin.defaultScope"] = ("当前使用内置默认皮肤；下面的设置依然会保存并生效（存在 user://）。",
-            "You are using the built-in default skin. Settings below still save and apply (stored under user://)."),
+        ["skin.defaultScope"] = ("当前使用内置默认皮肤；下面的设置依然会保存并生效（存在游戏目录 UserData 下）。",
+            "You are using the built-in default skin. Settings below still save and apply (stored in the game folder's UserData)."),
 
         // 音符消失方式
         ["skin.disappearSection"] = ("音符消失方式", "Note Disappear"),
@@ -1064,6 +1064,9 @@ public static class Loc
             "Raises process/main-thread priority, disables Windows power throttling, and uses exclusive fullscreen during play to reduce contention from animated content on other monitors. Fully applies next launch; turn off if Alt+Tab misbehaves."),
         ["settings.lowPerformanceMode"] = ("低性能模式", "Low-performance mode"),
         ["settings.lowPerformanceModeNote"] = ("简化背景并降低音乐可视化刷新率，适合性能较弱的设备。", "Simplifies the backdrop and lowers music visualizer refresh rate for lower-powered devices."),
+        ["settings.uiControlAnimations"] = ("启用 UI 控件动画", "Enable UI control animations"),
+        ["settings.uiControlAnimationsNote"] = ("控制开关、下拉菜单、按钮反馈等控件的微动画；弹层动画由下方的「弹层动画」单独控制。",
+            "Controls micro-animations for switches, dropdown menus, button feedback, and similar controls. Overlay animations are configured separately below."),
         ["settings.screenTransitions"] = ("启用界面转场", "Enable screen transitions"),
         ["settings.screenTransitionStyle"] = ("转场样式", "Transition Style"),
         ["settings.transitionFade"] = ("柔和淡变", "Soft Fade"),
