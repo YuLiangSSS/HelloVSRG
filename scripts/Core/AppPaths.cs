@@ -39,6 +39,9 @@ public static class AppPaths
     /// <summary>HUD 资源包根目录（导出的 exe 同级 / 编辑器项目根）。</summary>
     public static string HudAssetsPath => Path.Combine(DataRoot, "HudAssets");
 
+    /// <summary>运行日志根目录（设置里开启日志时才会创建）。</summary>
+    public static string LogRoot => Path.Combine(DataRoot, "Log");
+
     /// <summary>HUD 图片资源目录：文本/图片 HUD 组件用的图片、动图放这里。</summary>
     public static string PicturePath => Path.Combine(HudAssetsPath, "picture");
 

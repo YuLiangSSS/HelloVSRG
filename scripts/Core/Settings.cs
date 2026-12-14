@@ -76,6 +76,9 @@ public static class Settings
     /// <summary>界面控件（CheckBox、ComboBox、按钮反馈等）是否播放微动画。</summary>
     private static bool _uiControlAnimationsEnabled = true;
 
+    /// <summary>是否把本次运行的日志写到游戏目录 Log/ 下。默认关闭。</summary>
+    private static bool _logEnabled;
+
     /// <summary>界面切换时是否播放转场。</summary>
     private static bool _screenTransitionsEnabled = true;
 
@@ -85,6 +88,7 @@ public static class Settings
     public static bool LowPerformanceMode => _lowPerformanceMode;
     public static bool PerformanceMode => _performanceMode;
     public static bool UiControlAnimationsEnabled => _uiControlAnimationsEnabled;
+    public static bool LogEnabled => _logEnabled;
     public static bool ScreenTransitionsEnabled => _screenTransitionsEnabled;
     public static string ScreenTransitionStyle => _screenTransitionStyle;
 
@@ -109,6 +113,15 @@ public static class Settings
     {
         if (_uiControlAnimationsEnabled == enabled) return;
         _uiControlAnimationsEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    public static void SetLogEnabled(bool enabled)
+    {
+        if (_logEnabled == enabled) return;
+        _logEnabled = enabled;
+        GameLog.SetEnabled(enabled);
         MarkModified();
         Save();
     }
@@ -1090,6 +1103,7 @@ public static class Settings
         _lowPerformanceMode = (bool)config.GetValue(Section, "low_performance_mode", false);
         _performanceMode = (bool)config.GetValue(Section, "performance_mode", true);
         _uiControlAnimationsEnabled = (bool)config.GetValue(Section, "ui_control_animations", true);
+        _logEnabled = (bool)config.GetValue(Section, "log_enabled", false);
         _screenTransitionsEnabled = (bool)config.GetValue(Section, "screen_transitions_enabled", true);
         string transitionStyle = (string)config.GetValue(Section, "screen_transition_style", "fade");
         _screenTransitionStyle = transitionStyle is "fade" or "wipe" or "scanline" ? transitionStyle : "fade";
@@ -1281,6 +1295,7 @@ public static class Settings
         _lowPerformanceMode = false;
         _performanceMode = true;
         _uiControlAnimationsEnabled = true;
+        _logEnabled = false;
         _screenTransitionsEnabled = true;
         _screenTransitionStyle = "fade";
         _overlayOpenAnimation = OverlayAnimationStyle.Signal;
@@ -1378,6 +1393,7 @@ public static class Settings
         config.SetValue(Section, "low_performance_mode", _lowPerformanceMode);
         config.SetValue(Section, "performance_mode", _performanceMode);
         config.SetValue(Section, "ui_control_animations", _uiControlAnimationsEnabled);
+        config.SetValue(Section, "log_enabled", _logEnabled);
         config.SetValue(Section, "screen_transitions_enabled", _screenTransitionsEnabled);
         config.SetValue(Section, "screen_transition_style", _screenTransitionStyle);
         config.SetValue(Section, "overlay_open_animation", (int)_overlayOpenAnimation);
@@ -2020,6 +2036,7 @@ public static class Settings
     public static void ApplyOnStartup()
     {
         Load();
+        GameLog.SetEnabled(_logEnabled);
         KeyBindings.Load();
         Loc.SetLanguage(_language);
         UI.Ui.SetAccent(new Color(_themeAccent));

@@ -225,6 +225,7 @@ public sealed partial class Game : Control
         ChartDifficulty.SavePersistentCache();
         ChartLibrary.ClearResourceCaches();
         SkinLibrary.ClearCaches();
+        GameLog.Shutdown();
 
         GetWindow().FilesDropped -= OnFilesDropped;
         GetWindow().CloseRequested -= OnWindowCloseRequested;

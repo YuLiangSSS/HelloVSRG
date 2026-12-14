@@ -36,6 +36,8 @@ Skin/                osu 皮肤（同上）
 
 **所有用户状态（设置、快捷键、成绩、回放、统计、收藏、曲库注册表等）走 `AppPaths.UserDataPath(...)`，落在 `AppPaths.DataRoot/UserData/` 下**，不要写 `user://`（那会落到 AppData，换盘解压也会串档）。新增持久化文件必须用这个入口。
 
+**日志**走 `GameLog`：设置里的「启用日志输出」默认关闭，开启后每次运行写 `AppPaths.DataRoot/Log/时间.runtime.log`；不要用 Godot 的 `user://logs`。
+
 ## 硬性约定
 
 - **所有界面代码构建**，`Ui` 里统一配色与内边距（`PadPanel` / `ScreenMarginX` 等），别硬编码边距。

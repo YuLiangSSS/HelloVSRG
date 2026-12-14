@@ -27,7 +27,7 @@ window/vsync/vsync_mode=0
 
 [debug]
 
-; 不往系统用户目录（user://logs）写日志文件
+; Godot 内置文件日志默认写 user://logs（AppData）：关闭，改由 GameLog 按设置写入游戏目录 Log/
 file_logging/enable_file_logging=false
 file_logging/enable_file_logging.pc=false
 

@@ -392,6 +392,8 @@ public sealed partial class SettingsScreen : Screen
         ["settings.performanceMode"] = new[] { "performance", "priority", "gpu", "stutter", "frame", "性能", "优先", "优先级", "卡顿", "帧", "显卡" },
         ["settings.lowPerformanceMode"] = new[] { "performance", "low performance", "low end", "effects", "slow", "低性能", "低配", "性能", "特效", "卡顿" },
         ["settings.uiControlAnimations"] = new[] { "ui", "control", "animation", "checkbox", "combobox", "button", "控件", "动画", "开关", "下拉", "按钮" },
+        ["settings.loggingSection"] = new[] { "log", "logging", "日志", "排错" },
+        ["settings.logEnabled"] = new[] { "log", "logging", "log file", "日志", "日志输出", "排错" },
         ["settings.screenTransitions"] = new[] { "transition", "transitions", "screen", "animation", "切换", "转场", "动画" },
         ["settings.screenTransitionStyle"] = new[] { "transition", "style", "fade", "wipe", "scanline", "转场", "样式", "淡入", "扫描线" },
         ["settings.overlayAnimationSection"] = new[] { "overlay", "popup", "dialog", "animation", "fade", "shatter", "shard", "弹层", "弹窗", "覆盖层", "动画", "淡入淡出", "碎片", "碎裂" },
@@ -1565,6 +1567,20 @@ public sealed partial class SettingsScreen : Screen
             Settings.DanLnThresholdPercent, 30.0,
             v => $"{v:0}%",
             v => Settings.SetDanLnThresholdPercent(v)));
+
+        // ---- 日志（排错）----
+        box.AddChild(Ui.MakeDivider());
+        box.AddChild(Ui.MakeSectionTitle(Ui.T("settings.loggingSection"), 17));
+        box.AddChild(Ui.Spacer(4));
+
+        var logToggle = new SignalSwitch
+        {
+            Text = Ui.T("settings.logEnabled"),
+            ButtonPressed = Settings.LogEnabled,
+        };
+        logToggle.Toggled += Settings.SetLogEnabled;
+        box.AddChild(logToggle);
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.logEnabledNote"), 13, TextDim, true));
 
         return panel;
     }
