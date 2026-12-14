@@ -415,7 +415,7 @@ public static class JudgeDefaults
 
     /// <summary>
     /// osu!mania ScoreV2 模板：6 档（305 / 300 / 200 / 100 / 50 / 0），
-    /// 面尾独立分判、尾窗口 ×1.5、普通 note 晚于 100 档直接 Miss。
+    /// 面尾独立分判、尾窗口 ×1.5、普通 note 晚于 100 档直接 Miss，默认开启面身松开断连。
     /// </summary>
     public static JudgeSet ScoreV2(double od)
     {
@@ -471,6 +471,7 @@ public static class JudgeDefaults
         set.HoldMechanics.TailPriority = HoldTailPriority.NoteFirst;
         set.HoldMechanics.ReboundMaxTier = 4; // 50 档
         set.HoldMechanics.ReboundCapsTail = true;
+        set.HoldMechanics.BodyBreakBreaksCombo = true; // 断面身立即断连
         set.HoldMechanics.OverholdThresholdTier = 3; // 100 档 × 1.5
         set.HoldMechanics.OverholdJudge = -1; // Miss
         set.HoldMechanics.OverholdMissMs = Math.Max(0, w100 * 1.5);
