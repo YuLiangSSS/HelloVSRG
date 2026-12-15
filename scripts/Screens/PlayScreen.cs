@@ -27,6 +27,21 @@ public sealed partial class PlayScreen : Screen
     private readonly List<RuntimeNote> _visual = new();
     private int _nextIndex;
 
+    /// <summary>LightingN 打击光效的存活实例（谱面时间起点 + 列）。</summary>
+    private readonly List<HitLightFx> _hitLights = new();
+
+    private readonly struct HitLightFx
+    {
+        public readonly int Column;
+        public readonly double StartTime;
+
+        public HitLightFx(int column, double startTime)
+        {
+            Column = column;
+            StartTime = startTime;
+        }
+    }
+
     private AudioStreamPlayer _audio = null!;
     private HitSfx _sfx = null!;
 
@@ -1733,6 +1748,7 @@ public sealed partial class PlayScreen : Screen
             _curveSampleTimer = 0;
             _curveTotalMs = 0;
             _visual.Clear();
+            _hitLights.Clear();
             _nextIndex = 0;
             Array.Clear(_keyHeld, 0, _keyHeld.Length);
             _downKeys.Clear();
@@ -1827,6 +1843,7 @@ public sealed partial class PlayScreen : Screen
 
         // 重置可视音符列表：清空后按新时间重新填充窗口
         _visual.Clear();
+        _hitLights.Clear();
         _nextIndex = 0;
         UpdateAutoplayVisual();
 
@@ -1884,6 +1901,12 @@ public sealed partial class PlayScreen : Screen
         {
             ShowGameplayCursor();
             return;
+        }
+
+        for (int i = _hitLights.Count - 1; i >= 0; i--)
+        {
+            double age = _songTime - _hitLights[i].StartTime;
+            if (age < 0 || age > 200) _hitLights.RemoveAt(i);
         }
 
         UpdateGameplayCursor(delta);
@@ -2388,6 +2411,7 @@ public sealed partial class PlayScreen : Screen
         // 把 _nextIndex 推进到第一个 Time >= targetMs 的音符，
         // 并清空当前可视列表（其中大多落在空白段里）。
         _visual.Clear();
+        _hitLights.Clear();
         int idx = 0;
         while (idx < _notes.Length && _notes[idx].Time < targetMs) idx++;
         _nextIndex = idx;
@@ -3258,6 +3282,10 @@ public sealed partial class PlayScreen : Screen
         if (_judgeCounts.Length == 0) return;
 
         judge = Mathf.Clamp(judge, 0, _judgeCounts.Length - 1);
+
+        // 命中（非 Miss 档）就播 LightingN 打击光（osu 的 LegacyHitExplosion）。
+        if (source != null && judge < _judgeSet.WorstIndex && !_replaySeeking)
+            _hitLights.Add(new HitLightFx(source.Data.Column, _songTime));
 
         _judgeCounts[judge]++;
 
@@ -4592,6 +4620,7 @@ public sealed partial class PlayScreen : Screen
         _accuracySum = 0;
         _accuracyCount = 0;
         _visual.Clear();
+        _hitLights.Clear();
         _nextIndex = 0;
         Array.Clear(_keyHeld, 0, _keyHeld.Length);
         _downKeys.Clear();
@@ -5225,12 +5254,8 @@ public sealed partial class PlayScreen : Screen
                 _drawHideBottom[c] = HideBottomPx(svMultiplier);
             }
 
-            // 有 osu 皮肤时的极简布局：左右两条 mania-stage 夹住纯色轨道，不放额外背板
-            if (skin is { HasKeyModeConfig: true })
-            {
-                DrawSkinStages(skin);
-            }
-            else
+            // 有 osu 皮肤时的极简布局：不放额外背板（stage 条在轨道之后画，避免被列底色盖住）
+            if (skin is not { HasKeyModeConfig: true })
             {
                 // 背板跟随实际轨道区（轨宽 Mod 缩放后同步变宽/变窄）
                 float playLeft = _tracksLeft;
@@ -5251,6 +5276,9 @@ public sealed partial class PlayScreen : Screen
                 DrawKeyArea(c, x, w, laneJudge, up, held);
             }
 
+            if (skin is { HasKeyModeConfig: true })
+                DrawSkinStages(skin);
+
             // 判定线：逐轨绘制，向上滚动的轨道判定线在上方。
             bool drawJudgeLine = skin is not { HasKeyModeConfig: true } || skin.Config.JudgementLine;
             if (drawJudgeLine)
@@ -5262,6 +5290,10 @@ public sealed partial class PlayScreen : Screen
                     DrawRect(new Rect2(_colLeft[c], laneJudge - 8, _colWidth[c], 16), new Color(1, 1, 1, 0.06f));
                 }
             }
+
+            // mania-stage-light：按下键时该列亮起的光（画在判定线之上、音符之下）
+            if (skin is { HasKeyModeConfig: true })
+                DrawColumnLights(skin);
 
             // 闪电白闪：先盖住轨道区，再把音符画成纯黑，形成高对比便于读谱
             float flash = _game._lightningFlash;
@@ -5426,6 +5458,13 @@ public sealed partial class PlayScreen : Screen
                 }
             }
 
+            // 皮肤打击光：LightingL（长条按住光）与 LightingN（命中光）
+            if (skin is { HasKeyModeConfig: true })
+            {
+                DrawHoldNoteLights(skin);
+                DrawHitLights(skin);
+            }
+
             // 上隐 / 下隐遮挡：画在音符之后，保证偶发穿帮的音符也被盖住
             // （闪电白闪时跳过，否则暗色遮挡会破坏整屏白与黑音符的对比）
             if (_game._lightningFlash <= 0.001f)
@@ -5574,9 +5613,141 @@ public sealed partial class PlayScreen : Screen
             // stage-hint：判定线上那条横条，宽度铺满轨道
             if (skin.StageHint != null)
             {
-                float h = skin.StageHint.DisplayHeight;
+                // 横向铺满轨道（键数不同只横向拉伸）；高度要乘皮肤缩放，否则会被压成细线
+                float h = skin.StageHint.DisplayHeight * SkinScale();
                 DrawTextureRect(skin.StageHint.Texture,
                     new Rect2(_tracksLeft, judgeY - h * 0.5f, _tracksWidth, h), false);
+            }
+        }
+
+        // ---------- 皮肤光效 ----------
+
+        // mania-stage-light 按列的淡入/淡出状态（osu: 按下即亮，松手 250ms 淡出并纵向压到 0）。
+        private float[] _columnLightAlpha = Array.Empty<float>();
+        private float[] _columnLightScale = Array.Empty<float>();
+        private double[] _columnLightReleaseAt = Array.Empty<double>();
+        private bool[] _columnLightWasHeld = Array.Empty<bool>();
+
+        /// <summary>mania-stage-light：按下键时该列亮起的光（底边在 LightPosition，宽度铺满列）。</summary>
+        private void DrawColumnLights(ManiaSkinAssets skin)
+        {
+            var animation = skin.StageLight;
+            if (animation == null) return;
+
+            int keys = _game._keyCount;
+            if (_columnLightAlpha.Length != keys)
+            {
+                _columnLightAlpha = new float[keys];
+                _columnLightScale = new float[keys];
+                _columnLightReleaseAt = new double[keys];
+                _columnLightWasHeld = new bool[keys];
+                for (int i = 0; i < keys; i++) _columnLightReleaseAt[i] = -1;
+            }
+
+            double now = _game._songTime;
+            float scale = SkinScale();
+            float bottom = skin.Config.LightPosition * Size.Y / ManiaSkinAssets.LogicalHeight;
+
+            for (int c = 0; c < keys; c++)
+            {
+                bool held = _game.IsColumnHeld(c);
+                if (held)
+                {
+                    _columnLightAlpha[c] = 1f;
+                    _columnLightScale[c] = 1f;
+                    _columnLightReleaseAt[c] = -1;
+                }
+                else if (_columnLightWasHeld[c])
+                {
+                    _columnLightReleaseAt[c] = now;
+                }
+                _columnLightWasHeld[c] = held;
+
+                if (!held && _columnLightReleaseAt[c] >= 0)
+                {
+                    double t = (now - _columnLightReleaseAt[c]) / 250.0;
+                    if (t >= 1)
+                    {
+                        _columnLightAlpha[c] = 0;
+                        _columnLightScale[c] = 0;
+                        _columnLightReleaseAt[c] = -1;
+                    }
+                    else
+                    {
+                        _columnLightAlpha[c] = (float)(1 - t);
+                        _columnLightScale[c] = (float)(1 - t);
+                    }
+                }
+
+                if (_columnLightAlpha[c] <= 0.001f) continue;
+
+                var frame = animation.FrameAt(now);
+                float w = _colWidth[c];
+                float h = frame.DisplayHeight * scale * _columnLightScale[c];
+                var color = skin.ColumnLight(c);
+                if (color.A <= 0.001f) color = color with { A = 1f };
+                color = color with { A = color.A * _columnLightAlpha[c] };
+                DrawTextureRect(frame.Texture, new Rect2(_colLeft[c], bottom - h, w, h), false, color);
+            }
+        }
+
+        /// <summary>LightingL：长条按住时出现在判定线中心的长条光（osu LegacyBodyPiece）。</summary>
+        private void DrawHoldNoteLights(ManiaSkinAssets skin)
+        {
+            var animation = skin.HoldNoteLightImage;
+            if (animation == null) return;
+
+            float scale = SkinScale();
+            foreach (var note in _game._visual)
+            {
+                if (!note.Holding || note.JudgeDone) continue;
+                int c = note.Data.Column;
+                if (c < 0 || c >= _game._keyCount) continue;
+
+                double age = _game._songTime - note.HeadHitTime;
+                if (age < 0) age = 0;
+                float alpha = Mathf.Clamp((float)(age / 80.0), 0f, 1f);
+                if (alpha <= 0.001f) continue;
+
+                var frame = animation.FrameAt(age);
+                float s = scale * skin.HoldNoteLightScale(c);
+                float dw = frame.DisplayWidth * s;
+                float dh = frame.DisplayHeight * s;
+                float cx = _colLeft[c] + _colWidth[c] * 0.5f;
+                float cy = _drawJudgeY[c];
+                DrawTextureRect(frame.Texture,
+                    new Rect2(cx - dw * 0.5f, cy - dh * 0.5f, dw, dh), false, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
+        /// <summary>LightingN：命中时在判定线中心爆开的打击光（osu LegacyHitExplosion，80ms 淡入 + 120ms 淡出）。</summary>
+        private void DrawHitLights(ManiaSkinAssets skin)
+        {
+            var animation = skin.ExplosionImage;
+            if (animation == null || _game._hitLights.Count == 0) return;
+
+            float scale = SkinScale();
+            foreach (var fx in _game._hitLights)
+            {
+                double age = _game._songTime - fx.StartTime;
+                if (age < 0 || age >= 200) continue;
+
+                float alpha = age < 80
+                    ? (float)(age / 80.0)
+                    : (float)(1.0 - (age - 80.0) / 120.0);
+                if (alpha <= 0.001f) continue;
+
+                int c = fx.Column;
+                if (c < 0 || c >= _game._keyCount) continue;
+
+                var frame = animation.FrameAt(age);
+                float s = scale * skin.ExplosionScale(c);
+                float dw = frame.DisplayWidth * s;
+                float dh = frame.DisplayHeight * s;
+                float cx = _colLeft[c] + _colWidth[c] * 0.5f;
+                float cy = _drawJudgeY[c];
+                DrawTextureRect(frame.Texture,
+                    new Rect2(cx - dw * 0.5f, cy - dh * 0.5f, dw, dh), false, new Color(1f, 1f, 1f, alpha));
             }
         }
 
@@ -5620,7 +5791,9 @@ public sealed partial class PlayScreen : Screen
             if (texture != null)
             {
                 float height = texture.DisplayHeight * SkinScale();
-                float y = up ? Mathf.Max(2, judgeY - 52 - height) : judgeY + 52;
+                // mania-key 紧贴判定线（mania-stage-hint 的中心在判定线上，所以从它的下沿起）
+                float hintHalf = (_game._skin?.StageHint?.DisplayHeight ?? 0f) * SkinScale() * 0.5f;
+                float y = up ? Mathf.Max(2, judgeY - hintHalf - height) : judgeY + hintHalf;
                 DrawTextureRect(texture.Texture, new Rect2(x, y, w, height), false);
                 return;
             }

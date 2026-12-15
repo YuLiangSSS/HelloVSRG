@@ -1,6 +1,7 @@
 using Godot;
 
 using System;
+using System.Collections.Generic;
 
 namespace HelloVSRG.Core;
 
@@ -138,6 +139,36 @@ public sealed class SkinTexture
     }
 }
 
+/// <summary>一条 osu 皮肤动画：由 name-0、name-1 ... 多个帧组成（单帧也用它包一层）。</summary>
+public sealed class SkinAnimation
+{
+    public readonly SkinTexture[] Frames;
+    public readonly double FrameLengthMs;
+    public readonly bool Loop;
+
+    public SkinAnimation(SkinTexture[] frames, double frameLengthMs, bool loop)
+    {
+        Frames = frames;
+        FrameLengthMs = Math.Max(1.0, frameLengthMs);
+        Loop = loop;
+    }
+
+    public SkinTexture First => Frames[0];
+    public Texture2D Texture => Frames[0].Texture;
+    public float DisplayWidth => Frames[0].DisplayWidth;
+    public float DisplayHeight => Frames[0].DisplayHeight;
+
+    public SkinTexture FrameAt(double elapsedMs)
+    {
+        if (Frames.Length == 1) return Frames[0];
+
+        long index = (long)Math.Floor(Math.Max(0.0, elapsedMs) / FrameLengthMs);
+        if (Loop) index %= Frames.Length;
+        else if (index >= Frames.Length) index = Frames.Length - 1;
+        return Frames[(int)index];
+    }
+}
+
 /// <summary>
 /// 把某个键数的皮肤配置解析成可直接绘制的资产。
 /// 命名规则与回退链都对齐 osu!lazer：
@@ -167,7 +198,13 @@ public sealed class ManiaSkinAssets
     public SkinTexture?[] Judgement = Array.Empty<SkinTexture?>();
 
     /// <summary>mania-stage-light（按下时的那束光）。</summary>
-    public SkinTexture? StageLight;
+    public SkinAnimation? StageLight;
+
+    /// <summary>LightingN：普通音符/面尾的打击光（LegacyHitExplosion 用的 ExplosionImage）。</summary>
+    public SkinAnimation? ExplosionImage;
+
+    /// <summary>LightingL：长条按住时的光（LegacyBodyPiece 的 HoldNoteLightImage）。</summary>
+    public SkinAnimation? HoldNoteLightImage;
 
     /// <summary>mania-stage-left / mania-stage-right / mania-stage-hint。</summary>
     public SkinTexture? StageLeft;
@@ -231,11 +268,15 @@ public sealed class ManiaSkinAssets
             assets.AnyKeyImage |= assets.KeyUp[i] != null;
         }
 
-        assets.StageLight = Sprite(skin, null, "mania-stage-light");
-        assets.StageLeft = Sprite(skin, null, "mania-stage-left");
-        assets.StageRight = Sprite(skin, null, "mania-stage-right");
-        assets.StageHint = Sprite(skin, null, "mania-stage-hint");
+        assets.StageLight = Animation(skin, assets.Config.StageLight, "mania-stage-light", true,
+            1000.0 / Math.Max(1, assets.Config.LightFramePerSecond));
+        assets.StageLeft = Sprite(skin, assets.Config.StageLeft, "mania-stage-left");
+        assets.StageRight = Sprite(skin, assets.Config.StageRight, "mania-stage-right");
+        assets.StageHint = Sprite(skin, assets.Config.StageHint, "mania-stage-hint");
         assets.AnyStage = assets.StageLeft != null || assets.StageRight != null;
+
+        assets.ExplosionImage = Animation(skin, assets.Config.LightingN, "lightingN", false);
+        assets.HoldNoteLightImage = Animation(skin, assets.Config.LightingL, "lightingL", true);
 
         // 判定图：skin.ini 可改名，缺省用 mania-hit*；并没有退到普通模式的 hit*
         assets.Judgement = new SkinTexture?[5];
@@ -280,6 +321,46 @@ public sealed class ManiaSkinAssets
         return null;
     }
 
+    /// <summary>
+    /// 读一条 osu 皮肤动画：name-0、name-1 ... 依次找，找不到再退回单张 name。
+    /// 帧时长按 osu 的规则（LegacyHitExplosion / LegacyBodyPiece）计算。
+    /// </summary>
+    private static SkinAnimation? Animation(SkinInfo skin, string? configured, string conventional,
+        bool loop, double? frameLengthMs = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var animation = AnimationByName(skin, configured!, loop, frameLengthMs);
+            if (animation != null) return animation;
+        }
+
+        return AnimationByName(skin, conventional, loop, frameLengthMs);
+    }
+
+    private static SkinAnimation? AnimationByName(SkinInfo skin, string name, bool loop, double? frameLengthMs)
+    {
+        var frames = new List<SkinTexture>();
+        for (int i = 0; i < 1024; i++)
+        {
+            var frame = LoadWithScale(skin, $"{name}-{i}");
+            if (frame == null) break;
+            frames.Add(frame);
+        }
+
+        if (frames.Count == 0)
+        {
+            var single = LoadWithScale(skin, name);
+            if (single == null) return null;
+            frames.Add(single);
+        }
+
+        double frameLength = frameLengthMs
+                             ?? (frames.Count > 1
+                                 ? Math.Max(1000.0 / 60.0, 170.0 / frames.Count)
+                                 : 1000.0 / 60.0);
+        return new SkinAnimation(frames.ToArray(), frameLength, loop);
+    }
+
     // ---------- 尺寸计算（对齐 osu 的规则） ----------
 
     /// <summary>某列的目标宽度：ColumnWidth 缺项时用 30（osu 默认）。</summary>
@@ -296,6 +377,26 @@ public sealed class ManiaSkinAssets
         var spacing = Config.ColumnSpacing;
         if (column < 0 || column >= spacing.Length) return 0f;
         return spacing[column];
+    }
+
+    /// <summary>LightingN 打击光的缩放：LightingNWidth 有值按它，否则按列宽/30（2.5+ 版本）。</summary>
+    public float ExplosionScale(int column)
+    {
+        if (Skin.Ini.Version < 2.5f) return 1f;
+        var widths = Config.LightingNWidth;
+        if (column >= 0 && column < widths.Length && widths[column] != 0)
+            return widths[column] / 30f;
+        return ColumnWidth(column) / 30f;
+    }
+
+    /// <summary>LightingL 长条光的缩放：LightingLWidth 有值按它，否则按列宽/30（2.5+ 版本）。</summary>
+    public float HoldNoteLightScale(int column)
+    {
+        if (Skin.Ini.Version < 2.5f) return 1f;
+        var widths = Config.LightingLWidth;
+        if (column >= 0 && column < widths.Length && widths[column] != 0)
+            return widths[column] / 30f;
+        return ColumnWidth(column) / 30f;
     }
 
     public Color ColumnBackground(int column)

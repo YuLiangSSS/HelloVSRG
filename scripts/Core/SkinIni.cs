@@ -188,9 +188,22 @@ public sealed class ManiaSkinConfig
     public float WidthForNoteHeightScale;
     public float HitPosition = 402;
     public float LightPosition = 413;
+    public int LightFramePerSecond = 60;
     public float ComboPosition = 111;
     public float BarlineHeight = 1.2f;
     public bool JudgementLine = true;
+
+    /// <summary>mania-stage-light：按下按键时该列发出的光。</summary>
+    public string StageLight = "";
+    public string StageHint = "";
+    public string StageLeft = "";
+    public string StageRight = "";
+
+    /// <summary>LightingN（普通音符/面尾打击光）与 LightingL（长条按住光）。</summary>
+    public string LightingN = "";
+    public string LightingL = "";
+    public float[] LightingNWidth = Array.Empty<float>();
+    public float[] LightingLWidth = Array.Empty<float>();
 
     public void Apply(string key, string value)
     {
@@ -214,6 +227,17 @@ public sealed class ManiaSkinConfig
             case "WidthForNoteHeightScale": WidthForNoteHeightScale = Num(value); return;
             case "HitPosition": HitPosition = Num(value); return;
             case "LightPosition": LightPosition = Num(value); return;
+            case "LightFramePerSecond":
+                if (int.TryParse(value, out int lightFps)) LightFramePerSecond = lightFps > 0 ? lightFps : 24;
+                return;
+            case "LightingNWidth": LightingNWidth = ParseArray(value); return;
+            case "LightingLWidth": LightingLWidth = ParseArray(value); return;
+            case "LightingN": LightingN = value; return;
+            case "LightingL": LightingL = value; return;
+            case "StageLight": StageLight = value; return;
+            case "StageHint": StageHint = value; return;
+            case "StageLeft": StageLeft = value; return;
+            case "StageRight": StageRight = value; return;
             case "ComboPosition": ComboPosition = Num(value); return;
             case "BarlineHeight": BarlineHeight = Num(value); return;
             case "JudgementLine": JudgementLine = value.Trim() == "1"; return;
