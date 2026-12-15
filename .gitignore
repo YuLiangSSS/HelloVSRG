@@ -25,10 +25,6 @@ obj/
 /export/
 *.tmp
 
-# 本地一键启动脚本（本机路径，不入库）
-/run.bat
-/run_*.bat
-
 # 截图与文档产物（不入库）
 /docs/
 
