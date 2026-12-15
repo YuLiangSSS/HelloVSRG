@@ -1171,6 +1171,16 @@ public sealed partial class PlayScreen : Screen
         _area?.QueueRedraw();
     }
 
+    /// <summary>元素控制页改了某个元素的显示方式后，重建皮肤资产让预览立即生效。</summary>
+    public void RefreshSkinFromElementSettings()
+    {
+        var skinInfo = Settings.ResolveSkin();
+        _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
+        _area?.RefreshSkinMetrics();
+        _area?.RefreshKeyLabels();
+        _area?.QueueRedraw();
+    }
+
     /// <summary>
     /// 应用 HUD 配置：显隐、位置、字号、透明度。
     /// 游玩时用存档值，HUD 编辑器里拖动滑条时实时调用。
@@ -5280,7 +5290,9 @@ public sealed partial class PlayScreen : Screen
                 DrawSkinStages(skin);
 
             // 判定线：逐轨绘制，向上滚动的轨道判定线在上方。
-            bool drawJudgeLine = skin is not { HasKeyModeConfig: true } || skin.Config.JudgementLine;
+            bool drawJudgeLine = skin is not { HasKeyModeConfig: true } || skin.Config.JudgementLine
+                                 || (skin is { HasKeyModeConfig: true }
+                                     && skin.GetElementUse("mania-stage-hint") == SkinElementUse.GameDefault);
             if (drawJudgeLine)
             {
                 for (int c = 0; c < keys; c++)
@@ -5308,6 +5320,9 @@ public sealed partial class PlayScreen : Screen
             {
                 var note = visual[i];
                 int c = Mathf.Clamp(note.Data.Column, 0, keys - 1);
+                if (skin is { HasKeyModeConfig: true }
+                    && skin.IsElementOff($"mania-note{ManiaSkinConfig.DefaultColumnIndex(keys, c)}"))
+                    continue;
                 float x = _colLeft[c];
                 float w = _colWidth[c];
                 bool up = _drawUp[c];
@@ -5547,6 +5562,8 @@ public sealed partial class PlayScreen : Screen
         private void DrawLaneGlow(int column, float x, float w, float judgeY, bool up, bool held)
         {
             if (!held) return;
+            if (_game._skin is { HasKeyModeConfig: true } glowSkin && glowSkin.IsElementOff("mania-stage-light"))
+                return;
 
             var tuning = _game._tuning;
             float distance = up ? Mathf.Max(1, Size.Y - judgeY) : judgeY;
@@ -5596,14 +5613,14 @@ public sealed partial class PlayScreen : Screen
             float judgeY = JudgeY;
             float height = Size.Y;
 
-            if (skin.StageLeft != null)
+            if (skin.StageLeft != null && skin.UsesSkinElement("mania-stage-left"))
             {
                 float w = skin.StageLeft.DisplayWidth;
                 DrawTextureRect(skin.StageLeft.Texture,
                     new Rect2(_tracksLeft - w, 0, w, height), false);
             }
 
-            if (skin.StageRight != null)
+            if (skin.StageRight != null && skin.UsesSkinElement("mania-stage-right"))
             {
                 float w = skin.StageRight.DisplayWidth;
                 DrawTextureRect(skin.StageRight.Texture,
@@ -5611,7 +5628,7 @@ public sealed partial class PlayScreen : Screen
             }
 
             // stage-hint：判定线上那条横条，宽度铺满轨道
-            if (skin.StageHint != null)
+            if (skin.StageHint != null && skin.UsesSkinElement("mania-stage-hint"))
             {
                 // 横向铺满轨道（键数不同只横向拉伸）；高度要乘皮肤缩放，否则会被压成细线
                 float h = skin.StageHint.DisplayHeight * SkinScale();
@@ -5631,6 +5648,7 @@ public sealed partial class PlayScreen : Screen
         /// <summary>mania-stage-light：按下键时该列亮起的光（底边在 LightPosition，宽度铺满列）。</summary>
         private void DrawColumnLights(ManiaSkinAssets skin)
         {
+            if (!skin.UsesSkinElement("mania-stage-light")) return;
             var animation = skin.StageLight;
             if (animation == null) return;
 
@@ -5694,6 +5712,7 @@ public sealed partial class PlayScreen : Screen
         /// <summary>LightingL：长条按住时出现在判定线中心的长条光（osu LegacyBodyPiece）。</summary>
         private void DrawHoldNoteLights(ManiaSkinAssets skin)
         {
+            if (!skin.UsesSkinElement("lightingL")) return;
             var animation = skin.HoldNoteLightImage;
             if (animation == null) return;
 
@@ -5723,6 +5742,7 @@ public sealed partial class PlayScreen : Screen
         /// <summary>LightingN：命中时在判定线中心爆开的打击光（osu LegacyHitExplosion，80ms 淡入 + 120ms 淡出）。</summary>
         private void DrawHitLights(ManiaSkinAssets skin)
         {
+            if (!skin.UsesSkinElement("lightingN")) return;
             var animation = skin.ExplosionImage;
             if (animation == null || _game._hitLights.Count == 0) return;
 
@@ -5787,6 +5807,11 @@ public sealed partial class PlayScreen : Screen
         /// <summary>按键区：有皮肤贴图就画贴图（只横向拉伸，高度保持皮肤比例），否则画内置方块。</summary>
         private void DrawKeyArea(int column, float x, float w, float judgeY, bool up, bool held)
         {
+            var skin = _game._skin;
+            if (skin is { HasKeyModeConfig: true }
+                && skin.IsElementOff($"mania-key{ManiaSkinConfig.DefaultColumnIndex(_game._keyCount, column)}"))
+                return;
+
             var texture = held ? _game._skin?.KeyDown[column] : _game._skin?.KeyUp[column];
             if (texture != null)
             {

@@ -323,6 +323,11 @@ public static class SkinLibrary
                 Directory.Move(stagingFolder, folder);
             }
 
+            // 导入后自动识别皮肤格式，并初始化元素控制页的默认选择：
+            // 有对应元素的选「皮肤内元素」，没有的选「不使用」。
+            var importedSkin = LoadSkin(folder);
+            if (importedSkin != null) SkinElementConfig.InitializeAfterImport(importedSkin);
+
             ExistsCache.Clear();
             TextureCache.Clear();
             SourceSizeCache.Clear();
@@ -511,6 +516,7 @@ public static class SkinLibrary
     {
         "VSRGConfig.json",
         "hellovsrgtuning.json",
+        "hellovsrelements.json",
         "hud.json",
         "colors.json",
     };

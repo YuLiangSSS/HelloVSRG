@@ -181,6 +181,7 @@ public sealed class ManiaSkinAssets
 {
     public SkinInfo Skin = null!;
     public ManiaSkinConfig Config = null!;
+    public SkinElementConfig ElementConfig = null!;
 
     public int KeyCount;
 
@@ -223,6 +224,7 @@ public sealed class ManiaSkinAssets
             Skin = skin,
             KeyCount = keyCount,
             Config = skin.Ini.ForKeys(keyCount),
+            ElementConfig = SkinElementConfig.Load(skin),
         };
 
         assets.HasKeyModeConfig = !skin.IsDefault && skin.Ini.Mania.ContainsKey(keyCount);
@@ -243,26 +245,32 @@ public sealed class ManiaSkinAssets
         for (int i = 0; i < keyCount; i++)
         {
             string fallback = ManiaSkinConfig.DefaultColumnIndex(keyCount, i);
+            bool noteUseSkin = assets.GetElementUse($"mania-note{fallback}") == SkinElementUse.Skin;
+            bool keyUseSkin = assets.GetElementUse($"mania-key{fallback}") == SkinElementUse.Skin;
 
-            assets.Note[i] = Sprite(skin, TryGet(assets.Config.NoteImage, i), $"mania-note{fallback}");
+            assets.Note[i] = noteUseSkin ? Sprite(skin, TryGet(assets.Config.NoteImage, i), $"mania-note{fallback}") : null;
 
             // 长条头/体/尾的回退链与 osu 一致：
             // 都没配置时全部退回普通音符贴图，保证一条长条的颜色是统一的。
             // （只配了 NoteImageN、没单独配 NH/NL/NT 的皮肤非常常见）
-            assets.NoteHead[i] = Sprite(skin, TryGet(assets.Config.NoteImageH, i), $"mania-note{fallback}H")
-                                 ?? assets.Note[i];
+            assets.NoteHead[i] = noteUseSkin
+                ? Sprite(skin, TryGet(assets.Config.NoteImageH, i), $"mania-note{fallback}H") ?? assets.Note[i]
+                : null;
 
             // 长条体：如果皮肤里带拆分好的「面身」图（LNBodyMid / 面身纯色段），
             // 优先用它，配合下面单独取样的面尾，得到清晰的面尾缩短效果。
-            assets.NoteBody[i] = Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L")
-                                 ?? assets.Note[i];
+            assets.NoteBody[i] = noteUseSkin
+                ? Sprite(skin, TryGet(assets.Config.NoteImageL, i), $"mania-note{fallback}L") ?? assets.Note[i]
+                : null;
 
-            assets.NoteTail[i] = Sprite(skin, TryGet(assets.Config.NoteImageT, i), $"mania-note{fallback}T")
-                                 ?? assets.Note[i];
+            assets.NoteTail[i] = noteUseSkin
+                ? Sprite(skin, TryGet(assets.Config.NoteImageT, i), $"mania-note{fallback}T") ?? assets.Note[i]
+                : null;
 
-            assets.KeyUp[i] = Sprite(skin, TryGet(assets.Config.KeyImage, i), $"mania-key{fallback}");
-            assets.KeyDown[i] = Sprite(skin, TryGet(assets.Config.KeyImageD, i), $"mania-key{fallback}D")
-                                ?? assets.KeyUp[i];
+            assets.KeyUp[i] = keyUseSkin ? Sprite(skin, TryGet(assets.Config.KeyImage, i), $"mania-key{fallback}") : null;
+            assets.KeyDown[i] = keyUseSkin
+                ? Sprite(skin, TryGet(assets.Config.KeyImageD, i), $"mania-key{fallback}D") ?? assets.KeyUp[i]
+                : null;
 
             assets.AnyNoteImage |= assets.Note[i] != null;
             assets.AnyKeyImage |= assets.KeyUp[i] != null;
@@ -378,6 +386,13 @@ public sealed class ManiaSkinAssets
         if (column < 0 || column >= spacing.Length) return 0f;
         return spacing[column];
     }
+
+    /// <summary>该皮肤元素的显示方式（没配置过时保持旧行为：使用皮肤内元素）。</summary>
+    public SkinElementUse GetElementUse(string id) => ElementConfig.GetUse(Skin, id);
+
+    public bool IsElementOff(string id) => GetElementUse(id) == SkinElementUse.Off;
+
+    public bool UsesSkinElement(string id) => GetElementUse(id) == SkinElementUse.Skin;
 
     /// <summary>LightingN 打击光的缩放：LightingNWidth 有值按它，否则按列宽/30（2.5+ 版本）。</summary>
     public float ExplosionScale(int column)
