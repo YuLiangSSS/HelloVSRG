@@ -84,6 +84,9 @@ public sealed partial class HudEditorScreen : Screen
     private bool _isFullscreen;
     private Rect2 _fullscreenSmallRect;
 
+    private const float FullscreenDuration = 0.34f;
+    private const float ChromeFadeDuration = 0.18f;
+
     /// <summary>从选歌界面的「皮肤编辑」进入时，直接打开皮肤页。</summary>
     public bool StartOnSkinPage { get; set; }
 
@@ -279,7 +282,6 @@ public sealed partial class HudEditorScreen : Screen
         RefreshPreviewAspect();
         _isFullscreen = true;
         _fullscreenButton.Text = Ui.T("hud.exitFullscreen");
-        _exitFullscreenButton.Visible = true;
 
         var full = Size;
         if (full.X < 2 || full.Y < 2) full = GetViewportRect().Size;
@@ -301,14 +303,25 @@ public sealed partial class HudEditorScreen : Screen
 
         _fullscreenOverlay.Visible = true;
         _fullscreenAnim.Visible = true;
-        _header.Visible = false;
-        _leftPanel.Visible = false;
+        SetChromeAlpha(1f);
+        _exitFullscreenButton.Modulate = new Color(1, 1, 1, 0);
+        _exitFullscreenButton.Visible = true;
 
         _fullscreenTween = CreateTween();
         _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
         _fullscreenTween.SetParallel(true);
-        _fullscreenTween.TweenProperty(_fullscreenAnim, "position", Vector2.Zero, 0.34);
-        _fullscreenTween.TweenProperty(_fullscreenAnim, "size", full, 0.34);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "position", Vector2.Zero, FullscreenDuration);
+        _fullscreenTween.TweenProperty(_fullscreenAnim, "size", full, FullscreenDuration);
+        FadeChrome(_fullscreenTween, 0f, ChromeFadeDuration);
+        _fullscreenTween.TweenProperty(_exitFullscreenButton, "modulate:a", 1f, ChromeFadeDuration).SetDelay(0.12);
+        _fullscreenTween.Finished += FinishEnterFullscreen;
+    }
+
+    private void FinishEnterFullscreen()
+    {
+        if (!_isFullscreen) return;
+        _header.Visible = false;
+        _leftPanel.Visible = false;
     }
 
     private void ExitFullscreen()
@@ -316,14 +329,41 @@ public sealed partial class HudEditorScreen : Screen
         if (!_isFullscreen || _fullscreenOverlay == null) return;
         _isFullscreen = false;
         _fullscreenButton.Text = Ui.T("hud.fullscreen");
-        _exitFullscreenButton.Visible = false;
+
+        // 先以透明状态显示编辑界面，再让它随预览收回一起淡入。
+        _header.Visible = true;
+        _leftPanel.Visible = true;
+        SetChromeAlpha(0f);
 
         _fullscreenTween = CreateTween();
         _fullscreenTween.SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
         _fullscreenTween.SetParallel(true);
         _fullscreenTween.TweenProperty(_fullscreenAnim, "position", _fullscreenSmallRect.Position, 0.32);
         _fullscreenTween.TweenProperty(_fullscreenAnim, "size", _fullscreenSmallRect.Size, 0.32);
+        FadeChrome(_fullscreenTween, 1f, 0.22f, 0.08f);
+        _fullscreenTween.TweenProperty(_exitFullscreenButton, "modulate:a", 0f, ChromeFadeDuration);
         _fullscreenTween.Finished += FinishExitFullscreen;
+    }
+
+    /// <summary>编辑界面的非预览部分（顶栏、左侧面板）一起做透明度过渡。</summary>
+    private void FadeChrome(Tween tween, float alpha, float duration, float delay = 0f)
+    {
+        var headerTween = tween.TweenProperty(_header, "modulate:a", alpha, duration)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        var panelTween = tween.TweenProperty(_leftPanel, "modulate:a", alpha, duration)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        if (delay > 0f)
+        {
+            headerTween.SetDelay(delay);
+            panelTween.SetDelay(delay);
+        }
+    }
+
+    private void SetChromeAlpha(float alpha)
+    {
+        var color = new Color(1, 1, 1, alpha);
+        _header.Modulate = color;
+        _leftPanel.Modulate = color;
     }
 
     private void FinishExitFullscreen()
@@ -338,6 +378,9 @@ public sealed partial class HudEditorScreen : Screen
         _fullscreenOverlay.Visible = false;
         _header.Visible = true;
         _leftPanel.Visible = true;
+        SetChromeAlpha(1f);
+        _exitFullscreenButton.Visible = false;
+        _exitFullscreenButton.Modulate = new Color(1, 1, 1, 1);
     }
 
     private Tween? _fullscreenTween;
