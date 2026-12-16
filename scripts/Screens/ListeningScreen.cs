@@ -28,7 +28,7 @@ public sealed partial class ListeningScreen : Screen
     private Button _styleBtn = null!;
     private Button _modeBtn = null!;
     private bool _dragging;
-    private string _lastFolder = "";
+    private string _lastTrackKey = "";
 
     protected override void Build()
     {
@@ -264,7 +264,7 @@ public sealed partial class ListeningScreen : Screen
         }
         else if (!music.IsPlaying && !music.IsPaused)
         {
-            music.PlayFromStart(music.CurrentSong);
+            music.PlayFromStart(music.CurrentSong, music.CurrentChart ?? music.CurrentSong.Charts[0]);
         }
 
         music.PreviewMode = false;
@@ -324,17 +324,24 @@ public sealed partial class ListeningScreen : Screen
             _artist.Text = "";
             _art.Artwork = null;
             _art.Label = "HELLO VSRG";
-            _lastFolder = "";
+            _lastTrackKey = "";
             return;
         }
 
-        _title.Text = song.DisplayTitle;
+        var chart = music?.CurrentChart;
+        if (chart == null && song.Charts.Count > 0) chart = song.Charts[0];
+        _title.Text = chart != null
+            ? SongTracks.DisplayTitle(new SongTrack(song, chart))
+            : song.DisplayTitle;
         _artist.Text = song.DisplayArtist;
         _art.Label = "";
-        if (!string.Equals(_lastFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
+        string trackKey = song.FolderPath + "\n" + (chart?.AudioPath ?? "");
+        if (!string.Equals(_lastTrackKey, trackKey, StringComparison.Ordinal))
         {
-            _lastFolder = song.FolderPath;
-            _art.Artwork = ChartLibrary.LoadTexture(song.BackgroundPath);
+            _lastTrackKey = trackKey;
+            _art.Artwork = ChartLibrary.LoadTexture(chart != null && chart.BackgroundPath.Length > 0
+                ? chart.BackgroundPath
+                : song.BackgroundPath);
         }
     }
 
@@ -345,8 +352,12 @@ public sealed partial class ListeningScreen : Screen
         if (music == null) return;
 
         var song = music.CurrentSong;
-        if (song != null && !string.Equals(_lastFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
-            UpdateSongInfo();
+        if (song != null)
+        {
+            string trackKey = song.FolderPath + "\n" + (music.CurrentChart?.AudioPath ?? "");
+            if (!string.Equals(_lastTrackKey, trackKey, StringComparison.Ordinal))
+                UpdateSongInfo();
+        }
 
         double dur = music.Duration;
         double pos = music.PositionMs;

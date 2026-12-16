@@ -416,24 +416,27 @@ public sealed partial class MusicManager : Node
     /// <summary>下一首（顺序，循环）。<paramref name="fromStart"/> 为 true 时从头播放。</summary>
     public void PlayNext(bool fromStart = false)
     {
-        if (_library.Count == 0) return;
-        int i = CurrentSong == null ? -1 : IndexOf(CurrentSong);
-        PlayQueued(_library[(i + 1 + _library.Count) % _library.Count], fromStart);
+        var tracks = SongTracks.Flatten(_library);
+        if (tracks.Count == 0) return;
+        int i = CurrentSong == null ? -1 : SongTracks.IndexOf(tracks, CurrentSong, CurrentChart);
+        PlayQueued(tracks[(i + 1 + tracks.Count) % tracks.Count], fromStart);
     }
 
     /// <summary>上一首（顺序，循环）。<paramref name="fromStart"/> 为 true 时从头播放。</summary>
     public void PlayPrev(bool fromStart = false)
     {
-        if (_library.Count == 0) return;
-        int i = CurrentSong == null ? 0 : IndexOf(CurrentSong);
-        PlayQueued(_library[(i - 1 + _library.Count) % _library.Count], fromStart);
+        var tracks = SongTracks.Flatten(_library);
+        if (tracks.Count == 0) return;
+        int i = CurrentSong == null ? 0 : SongTracks.IndexOf(tracks, CurrentSong, CurrentChart);
+        if (i < 0) i = 0;
+        PlayQueued(tracks[(i - 1 + tracks.Count) % tracks.Count], fromStart);
     }
 
     /// <summary>切到一首指定歌：fromStart 从头，否则按谱面预览点。</summary>
-    private void PlayQueued(SongSet song, bool fromStart)
+    private void PlayQueued(SongTrack track, bool fromStart)
     {
-        if (fromStart) PlayFromStart(song);
-        else Play(song, -1);
+        if (fromStart) PlayFromStart(track.Song, track.Chart);
+        else Play(track.Song, track.Chart, -1);
     }
 
     /// <summary>
@@ -454,9 +457,9 @@ public sealed partial class MusicManager : Node
     /// <summary>随机播放一首（用于启动时「随机播放」或听歌随机切歌）。</summary>
     public bool PlayRandom(bool fromStart = false)
     {
-        if (_library.Count == 0) return false;
-        var song = _library[Random.Shared.Next(_library.Count)];
-        PlayQueued(song, fromStart);
+        var tracks = SongTracks.Flatten(_library);
+        if (tracks.Count == 0) return false;
+        PlayQueued(tracks[Random.Shared.Next(tracks.Count)], fromStart);
         return true;
     }
 
@@ -602,20 +605,12 @@ public sealed partial class MusicManager : Node
 
     private void PlayNextSequential()
     {
-        if (_library.Count == 0) { StopAfterEnd(); return; }
+        var tracks = SongTracks.Flatten(_library);
+        if (tracks.Count == 0) { StopAfterEnd(); return; }
 
-        int index = CurrentSong == null ? -1 : IndexOf(CurrentSong);
-        int next = index < 0 ? 0 : (index + 1) % _library.Count;
-        PlayFromStart(_library[next]);
-    }
-
-    private int IndexOf(SongSet song)
-    {
-        for (int i = 0; i < _library.Count; i++)
-            if (ReferenceEquals(_library[i], song) ||
-                string.Equals(_library[i].FolderPath, song.FolderPath, StringComparison.OrdinalIgnoreCase))
-                return i;
-        return -1;
+        int index = CurrentSong == null ? -1 : SongTracks.IndexOf(tracks, CurrentSong, CurrentChart);
+        int next = index < 0 ? 0 : (index + 1) % tracks.Count;
+        PlayFromStart(tracks[next].Song, tracks[next].Chart);
     }
 
     private void StopAfterEnd()

@@ -24,6 +24,7 @@ public sealed partial class MainMenuScreen : Screen
     private HBoxContainer? _npChips;
     private VBoxContainer? _npQueue;
     private string _npFolder = "";
+    private ChartInfo? _npChart;
     private double _npDurationMs;
     private bool _npScrubbing;
 
@@ -274,6 +275,7 @@ public sealed partial class MainMenuScreen : Screen
         box.AddChild(header);
 
         var song = Game.Instance?.Music?.CurrentSong ?? LatestSong();
+        var currentChart = Game.Instance?.Music?.CurrentChart;
         if (song == null)
         {
             bool loading = SongLibraryCache.TryGetSnapshot() == null;
@@ -324,7 +326,10 @@ public sealed partial class MainMenuScreen : Screen
         var meta = new VBoxContainer();
         meta.AddThemeConstantOverride("separation", Ui.Px(2));
         box.AddChild(meta);
-        var titleLabel = Ui.MakeDisplayLabel(song.DisplayTitle, Ui.Fs(24), Colors.White);
+        string trackTitle = song.Charts.Count > 0
+            ? SongTracks.DisplayTitle(new SongTrack(song, currentChart ?? song.Charts[0]))
+            : song.DisplayTitle;
+        var titleLabel = Ui.MakeDisplayLabel(trackTitle, Ui.Fs(24), Colors.White);
         titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _npTitle = titleLabel;
         meta.AddChild(titleLabel);
@@ -335,7 +340,7 @@ public sealed partial class MainMenuScreen : Screen
         var chips = new HBoxContainer();
         chips.AddThemeConstantOverride("separation", Ui.Px(6));
         _npChips = chips;
-        FillNowPlayingChips(song, chips);
+        FillNowPlayingChips(song, currentChart, chips);
         meta.AddChild(chips);
 
         box.AddChild(Ui.MakeDivider());
@@ -360,9 +365,10 @@ public sealed partial class MainMenuScreen : Screen
         var queue = new VBoxContainer();
         queue.AddThemeConstantOverride("separation", Ui.Px(10));
         _npQueue = queue;
-        FillNowPlayingQueue(song, queue);
+        FillNowPlayingQueue(song, currentChart, queue);
         box.AddChild(queue);
         _npFolder = song.FolderPath;
+        _npChart = currentChart;
 
         // 播放控制靠近进度条，封面与操作之间留出空白。
         box.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
@@ -419,33 +425,38 @@ public sealed partial class MainMenuScreen : Screen
     /// 主菜单切歌只换 MusicManager 的曲目，不会重建页面；这里同步刷新 NOW PLAYING
     /// 的封面、标题、歌手、标签与队列，避免要绕一圈选歌界面才更新。
     /// </summary>
-    private void RefreshNowPlayingSong(SongSet song)
+    private void RefreshNowPlayingSong(SongSet song, ChartInfo? chart)
     {
         if (_npCover == null || _npTitle == null || _npArtist == null
             || _npChips == null || _npQueue == null)
             return;
 
         _npFolder = song.FolderPath;
-        _npTitle.Text = song.DisplayTitle;
+        _npChart = chart;
+        _npTitle.Text = song.Charts.Count > 0
+            ? SongTracks.DisplayTitle(new SongTrack(song, chart ?? song.Charts[0]))
+            : song.DisplayTitle;
         _npArtist.Text = song.DisplayArtist;
-        _npCover.Artwork = ChartLibrary.LoadTexture(song.BackgroundPath);
+        _npCover.Artwork = ChartLibrary.LoadTexture(chart?.BackgroundPath.Length > 0
+            ? chart.BackgroundPath
+            : song.BackgroundPath);
         _npCover.QueueRedraw();
-        FillNowPlayingChips(song, _npChips);
-        FillNowPlayingQueue(song, _npQueue);
+        FillNowPlayingChips(song, chart, _npChips);
+        FillNowPlayingQueue(song, chart, _npQueue);
     }
 
-    private static void FillNowPlayingChips(SongSet song, HBoxContainer chips)
+    private static void FillNowPlayingChips(SongSet song, ChartInfo? chart, HBoxContainer chips)
     {
         ClearChildren(chips);
         if (song.Charts.Count > 0)
-            chips.AddChild(Ui.MakeChip(song.Charts[0].DiffTag, Ui.Accent, 10));
+            chips.AddChild(Ui.MakeChip((chart ?? song.Charts[0]).DiffTag, Ui.Accent, 10));
         chips.AddChild(Ui.MakeChip(Ui.T("menu.chartCount", song.Charts.Count), Ui.TextDim, 10));
     }
 
-    private void FillNowPlayingQueue(SongSet song, VBoxContainer queue)
+    private void FillNowPlayingQueue(SongSet song, ChartInfo? chart, VBoxContainer queue)
     {
         ClearChildren(queue);
-        foreach (var row in UpNext(song, _compact ? 2 : 4))
+        foreach (var row in UpNext(song, chart, _compact ? 2 : 4))
             queue.AddChild(row);
     }
 
@@ -458,24 +469,29 @@ public sealed partial class MainMenuScreen : Screen
         }
     }
 
-    private static IEnumerable<Control> UpNext(SongSet current, int count)
+    private static IEnumerable<Control> UpNext(SongSet current, ChartInfo? currentChart, int count)
     {
-        var library = SongLibraryCache.TryGetSnapshot();
-        if (library == null) yield break;
+        var library = Game.Instance?.Music?.Library;
+        if (library == null || library.Count == 0) library = SongLibraryCache.TryGetSnapshot();
+        if (library == null || library.Count == 0) yield break;
 
-        var songs = library
-            .Where(song => !string.Equals(song.FolderPath, current.FolderPath, StringComparison.OrdinalIgnoreCase))
-            .Take(count)
-            .ToList();
+        var tracks = SongTracks.Flatten(library);
+        int start = SongTracks.IndexOf(tracks, current, currentChart);
+        var upcoming = new List<SongTrack>();
+        if (start >= 0)
+        {
+            for (int step = 1; step < tracks.Count && upcoming.Count < count; step++)
+                upcoming.Add(tracks[(start + step) % tracks.Count]);
+        }
 
-        if (songs.Count == 0)
+        if (upcoming.Count == 0)
         {
             yield return Ui.MakeMonoLabel(Ui.T("menu.queueEmpty"), Ui.Fs(9), Ui.TextDim);
             yield break;
         }
 
         int index = 1;
-        foreach (var song in songs)
+        foreach (var track in upcoming)
         {
             var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(26)) };
             row.AddThemeConstantOverride("separation", Ui.Px(8));
@@ -484,13 +500,13 @@ public sealed partial class MainMenuScreen : Screen
             number.CustomMinimumSize = new Vector2(Ui.Px(18), 0);
             row.AddChild(number);
 
-            var title = Ui.MakeLabel(song.DisplayName, Ui.Fs(11), Ui.Text);
+            var title = Ui.MakeLabel(SongTracks.DisplayName(track), Ui.Fs(11), Ui.Text);
             title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             title.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(title);
 
-            var charts = Ui.MakeMonoLabel(Ui.T("menu.chartCount", song.Charts.Count), Ui.Fs(8), Ui.TextDim);
+            var charts = Ui.MakeMonoLabel(Ui.T("menu.chartCount", SongTracks.CountCharts(track)), Ui.Fs(8), Ui.TextDim);
             charts.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(charts);
 
@@ -628,8 +644,9 @@ public sealed partial class MainMenuScreen : Screen
         if (music == null) return;
 
         var song = music.CurrentSong;
-        if (song != null && !string.Equals(_npFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase))
-            RefreshNowPlayingSong(song);
+        if (song != null && (!string.Equals(_npFolder, song.FolderPath, StringComparison.OrdinalIgnoreCase)
+                             || !SongTracks.IsSameChart(_npChart, music.CurrentChart)))
+            RefreshNowPlayingSong(song, music.CurrentChart);
 
         if (_npPlay != null && _npPlay.Playing != music.IsPlaying)
         {
