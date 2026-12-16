@@ -1907,6 +1907,8 @@ public sealed partial class PlayScreen : Screen
 
     public override void _Process(double delta)
     {
+        if (UpdateRetryHold(delta)) return;
+
         if (_paused || _finished)
         {
             ShowGameplayCursor();
@@ -4227,6 +4229,55 @@ public sealed partial class PlayScreen : Screen
     private bool _comboAccent;
     private int _shownAccuracy = -1;
 
+    // ---------- 重试键按住延迟 ----------
+
+    /// <summary>重试键已按下、正在计时中（仅「重试延迟」开启时使用）。</summary>
+    private bool _retryHoldActive;
+    private double _retryHoldElapsed;
+    private Key _retryHoldKey = Key.None;
+    private KeyModifierMask _retryHoldModifiers;
+
+    private void BeginRetryHold(InputEventKey evt)
+    {
+        _retryHoldActive = true;
+        _retryHoldElapsed = 0;
+        _retryHoldKey = evt.Keycode;
+        _retryHoldModifiers = evt.GetModifiersMask();
+    }
+
+    private void CancelRetryHold()
+    {
+        _retryHoldActive = false;
+        _retryHoldElapsed = 0;
+    }
+
+    /// <summary>重试延迟计时：按住重试键达到设定时长才真正重试，松手则取消。</summary>
+    private bool UpdateRetryHold(double delta)
+    {
+        if (!_retryHoldActive) return false;
+        if (!Settings.RetryDelayEnabled)
+        {
+            CancelRetryHold();
+            return false;
+        }
+
+        _retryHoldElapsed += delta;
+        if (_retryHoldElapsed < Settings.RetryDelayMs / 1000.0) return false;
+
+        CancelRetryHold();
+        RetryCurrentPlay();
+        return true;
+    }
+
+    /// <summary>这次松键是否结束了当前按住的重试组合键。</summary>
+    private bool IsRetryHoldRelease(InputEventKey evt)
+    {
+        if (!_retryHoldActive) return false;
+        if (evt.Keycode == _retryHoldKey) return true;
+        KeyModifierMask mod = KeyCombo.ModifiersOf(evt.Keycode);
+        return mod != 0 && (_retryHoldModifiers & mod) != 0;
+    }
+
     // ---------- 输入 ----------
 
     /// <summary>鼠标移动/点击时恢复光标并重新开始静止计时。</summary>
@@ -4293,6 +4344,13 @@ public sealed partial class PlayScreen : Screen
         }
         else
         {
+            if (IsRetryHoldRelease(key))
+            {
+                CancelRetryHold();
+                AcceptEvent();
+                return;
+            }
+
             ulong columns = ColumnsOfKeyMask(_laneKeys, key.Keycode);
             if (columns != 0)
             {
@@ -4371,7 +4429,15 @@ public sealed partial class PlayScreen : Screen
 
         if (MatchesCombo(evt, BindAction.Retry))
         {
-            RetryCurrentPlay();
+            if (Settings.RetryDelayEnabled)
+            {
+                if (!_retryHoldActive) BeginRetryHold(evt);
+            }
+            else
+            {
+                CancelRetryHold();
+                RetryCurrentPlay();
+            }
             return true;
         }
 

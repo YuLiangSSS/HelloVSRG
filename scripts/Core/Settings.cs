@@ -59,10 +59,21 @@ public static class Settings
     /// <summary>快捷键单次调整量：1ms。</summary>
     public const double OffsetStep = 1;
 
+    /// <summary>重试延迟范围（毫秒）：开启后需要按住重试键达到该时长才触发重试。</summary>
+    public const double MinRetryDelayMs = 100;
+    public const double MaxRetryDelayMs = 1000;
+    public const double RetryDelayStepMs = 10;
+
     private static Vector2I _resolution = DefaultResolution;
     private static bool _fullscreen;
     private static string _language = Loc.ZhCn;
     private static double _scrollMs = 700;
+
+    /// <summary>重试延迟开关：开启后按住重试键达到设定时长才触发重试，防止误触。</summary>
+    private static bool _retryDelayEnabled = true;
+
+    /// <summary>重试延迟时长（毫秒），默认 600。</summary>
+    private static double _retryDelayMs = 600;
 
     /// <summary>关闭非必要的界面动效，减少低配置设备的渲染开销。</summary>
     private static bool _lowPerformanceMode;
@@ -904,6 +915,12 @@ public static class Settings
 
     public static double ScrollMs => _scrollMs;
 
+    /// <summary>是否启用重试延迟（按住重试键达到时长才触发）。</summary>
+    public static bool RetryDelayEnabled => _retryDelayEnabled;
+
+    /// <summary>重试延迟时长（毫秒）。</summary>
+    public static double RetryDelayMs => _retryDelayMs;
+
     /// <summary>变速时音调是否跟随速率变化（关闭 = 保持原音高）。</summary>
     public static bool PitchFollowsRate => _pitchFollowsRate;
 
@@ -1100,6 +1117,9 @@ public static class Settings
 
         _fullscreen = (bool)config.GetValue(Section, "fullscreen", false);
         _scrollMs = Math.Clamp((double)config.GetValue(Section, "scroll_ms", 700.0), MinScrollMs, MaxScrollMs);
+        _retryDelayEnabled = (bool)config.GetValue(Section, "retry_delay_enabled", true);
+        _retryDelayMs = Math.Clamp((double)config.GetValue(Section, "retry_delay_ms", 600.0),
+            MinRetryDelayMs, MaxRetryDelayMs);
         _lowPerformanceMode = (bool)config.GetValue(Section, "low_performance_mode", false);
         _performanceMode = (bool)config.GetValue(Section, "performance_mode", true);
         _uiControlAnimationsEnabled = (bool)config.GetValue(Section, "ui_control_animations", true);
@@ -1292,6 +1312,8 @@ public static class Settings
         _fullscreen = false;
         _language = Loc.ZhCn;
         _scrollMs = 700;
+        _retryDelayEnabled = true;
+        _retryDelayMs = 600;
         _lowPerformanceMode = false;
         _performanceMode = true;
         _uiControlAnimationsEnabled = true;
@@ -1390,6 +1412,8 @@ public static class Settings
         config.SetValue(Section, "fullscreen", _fullscreen);
         config.SetValue(Section, "language", _language);
         config.SetValue(Section, "scroll_ms", _scrollMs);
+        config.SetValue(Section, "retry_delay_enabled", _retryDelayEnabled);
+        config.SetValue(Section, "retry_delay_ms", _retryDelayMs);
         config.SetValue(Section, "low_performance_mode", _lowPerformanceMode);
         config.SetValue(Section, "performance_mode", _performanceMode);
         config.SetValue(Section, "ui_control_animations", _uiControlAnimationsEnabled);
@@ -1602,6 +1626,24 @@ public static class Settings
     public static void SetScrollMs(double scrollMs)
     {
         _scrollMs = Math.Clamp(scrollMs, MinScrollMs, MaxScrollMs);
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置是否启用重试延迟。</summary>
+    public static void SetRetryDelayEnabled(bool enabled)
+    {
+        _retryDelayEnabled = enabled;
+        MarkModified();
+        Save();
+    }
+
+    /// <summary>设置重试延迟（毫秒），按 10ms 步长取整，范围 100~1000ms。</summary>
+    public static void SetRetryDelayMs(double ms)
+    {
+        if (!double.IsFinite(ms)) ms = 600;
+        ms = Math.Round(ms / RetryDelayStepMs) * RetryDelayStepMs;
+        _retryDelayMs = Math.Clamp(ms, MinRetryDelayMs, MaxRetryDelayMs);
         MarkModified();
         Save();
     }

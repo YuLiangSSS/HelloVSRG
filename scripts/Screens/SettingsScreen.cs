@@ -374,6 +374,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.lanesMode"] = new[] { "keybinding", "keybind", "keycount", "keys", "按键", "键数", "键位" },
         ["settings.keys"] = new[] { "keybinding", "keybind", "key", "hotkey", "按键", "绑定", "快捷键" },
         ["settings.scroll"] = new[] { "scroll", "speed", "scrollspeed", "note", "落速", "滚动", "速度", "音符" },
+        ["settings.retryDelay"] = new[] { "retry", "delay", "hold", "重试", "延迟", "按住" },
         ["settings.preRoll"] = new[] { "preroll", "leadin", "lead", "intro", "empty", "前摇", "空段", "空段落", "准备" },
         ["settings.globalOffset"] = new[] { "offset", "latency", "delay", "偏移", "延迟", "校准" },
         ["settings.offsetTarget"] = new[] { "offset", "latency", "偏移", "延迟" },
@@ -763,6 +764,53 @@ public sealed partial class SettingsScreen : Screen
 
         scrollNote.Text = Ui.T("settings.scrollNote", $"{Settings.ScrollMs:0}");
         box.AddChild(scrollNote);
+
+        // 重试延迟：开启后需按住重试键达到设定时长才触发，防止误触。
+        var retryDelayBar = new ValueSlider
+        {
+            MinValue = Settings.MinRetryDelayMs,
+            MaxValue = Settings.MaxRetryDelayMs,
+            Step = Settings.RetryDelayStepMs,
+            CustomMinimumSize = new Vector2(300, 32),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        retryDelayBar.SetValueSilent(Settings.RetryDelayMs);
+        retryDelayBar.WithDefault(600);
+
+        var retryDelayValue = Ui.MakeLabel($"{Settings.RetryDelayMs:0} ms", 19, Accent);
+        retryDelayValue.CustomMinimumSize = new Vector2(110, 0);
+        retryDelayValue.VerticalAlignment = VerticalAlignment.Center;
+        retryDelayValue.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var retryDelaySwitch = new SignalSwitch
+        {
+            Text = Ui.T("settings.retryDelayEnabled"),
+            ButtonPressed = Settings.RetryDelayEnabled,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        retryDelayBar.Enabled = Settings.RetryDelayEnabled;
+
+        var retryDelayNote = Ui.MakeLabel(Ui.T("settings.retryDelayNote", $"{Settings.RetryDelayMs:0}"), 15, TextDim);
+
+        void ApplyRetryDelay(double value)
+        {
+            Settings.SetRetryDelayMs(value);
+            retryDelayBar.SetValueSilent(Settings.RetryDelayMs);
+            retryDelayValue.Text = $"{Settings.RetryDelayMs:0} ms";
+            retryDelayNote.Text = Ui.T("settings.retryDelayNote", $"{Settings.RetryDelayMs:0}");
+        }
+
+        retryDelayBar.ValueChanged += ApplyRetryDelay;
+        retryDelaySwitch.Toggled += on =>
+        {
+            Settings.SetRetryDelayEnabled(on);
+            if (GodotObject.IsInstanceValid(retryDelayBar)) retryDelayBar.Enabled = on;
+        };
+
+        box.AddChild(MakeSliderRow(Ui.T("settings.retryDelay"), retryDelayBar, retryDelayValue, retryDelaySwitch));
+
+        retryDelayNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(retryDelayNote);
 
         // 前摇 / 空段落：歌曲开始前额外插入的空白准备时间（0~3s，步长 0.1s）
         var preRollBar = new ValueSlider
@@ -1586,7 +1634,7 @@ public sealed partial class SettingsScreen : Screen
     }
 
     /// <summary>「标题 + 滑条 + 数值」一行。微调用选中后滚轮/方向键（见 ValueSlider），不再配 −1/+1 按钮。</summary>
-    private static HBoxContainer MakeSliderRow(string title, ValueSlider slider, Label valueLabel)
+    private static HBoxContainer MakeSliderRow(string title, ValueSlider slider, Label valueLabel, Control? trailing = null)
     {
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, 52) };
         row.AddThemeConstantOverride("separation", 12);
@@ -1599,6 +1647,7 @@ public sealed partial class SettingsScreen : Screen
         row.AddChild(slider);
 
         row.AddChild(valueLabel);
+        if (trailing != null) row.AddChild(trailing);
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         return row;
     }
