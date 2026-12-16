@@ -1301,7 +1301,7 @@ public static class Loc
         ["play.pause"] = ("暂停", "Paused"),
         ["play.resume"] = ("继续游戏   ({0})", "Resume   ({0})"),
         ["play.resumeAutoplay"] = ("继续游戏   ({0})", "Resume   ({0})"),
-        ["play.autoplayHint"] = ("自动演示 · {0} 暂停", "Autoplay · {0} to pause"),
+        ["play.autoplayHint"] = ("自动演示 · {0} 暂停 / 继续 · {1} 返回", "Autoplay · {0} pause / resume · {1} back"),
         ["play.skipIntroName"] = ("前奏", "intro"),
         ["play.skipRestName"] = ("休息段", "rest"),
         ["play.spaceKey"] = ("空格", "Space"),

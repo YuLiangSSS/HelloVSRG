@@ -449,6 +449,11 @@ public sealed partial class PlayScreen : Screen
     /// <summary>判定覆盖层（逐档计数 + 误差散点）。</summary>
     private JudgeOverlay _hud = null!;
     private Control _pauseRoot = null!;
+    private Control _pauseCard = null!;
+
+    /// <summary>暂停弹层已淡出，正在查看静止谱面（再点任意位置恢复暂停弹层）。</summary>
+    private bool _pausePeek;
+    private Tween? _pauseFadeTween;
 
     /// <summary>回放进度条（仅自动回放时创建）。</summary>
     private GameProgressBar? _seekBar;
@@ -468,6 +473,9 @@ public sealed partial class PlayScreen : Screen
     private double _goTimer;
 
     private bool _paused;
+
+    /// <summary>自动演示的定格状态：只停止音频与谱面，不显示暂停弹层。</summary>
+    private bool _autoplayFrozen;
 
     /// <summary>游玩中鼠标静止多久后隐藏（秒）。</summary>
     private const double MouseHideDelaySec = 2.0;
@@ -1446,7 +1454,7 @@ public sealed partial class PlayScreen : Screen
         // 自动演示：把可暂停的键位直接写在 HUD 上，避免玩家以为不能暂停。
         if (_autoplay != null)
         {
-            var autoHint = Ui.MakeLabel(Ui.T("play.autoplayHint", AutoplayPauseKeys()), 14, Ui.Accent);
+            var autoHint = Ui.MakeLabel(Ui.T("play.autoplayHint", AutoplayPauseKeys(), PauseKeyName()), 14, Ui.Accent);
             autoHint.HorizontalAlignment = HorizontalAlignment.Right;
             topRight.AddChild(autoHint);
         }
@@ -1477,6 +1485,7 @@ public sealed partial class PlayScreen : Screen
         var card = Ui.MakeCard(Ui.Panel, Ui.Accent with { A = 0.5f }, 32, 0);
         card.CustomMinimumSize = new Vector2(440, 0);
         center.AddChild(card);
+        _pauseCard = card;
 
         var inner = new VBoxContainer();
         inner.AddThemeConstantOverride("separation", 12);
@@ -1909,6 +1918,12 @@ public sealed partial class PlayScreen : Screen
     {
         if (UpdateRetryHold(delta)) return;
 
+        if (_autoplayFrozen)
+        {
+            ShowGameplayCursor();
+            return;
+        }
+
         if (_paused || _finished)
         {
             ShowGameplayCursor();
@@ -2262,14 +2277,9 @@ public sealed partial class PlayScreen : Screen
 
     /// <summary>自动演示的暂停键提示（支持自定义 / 禁用）。</summary>
     private static string AutoplayPauseKeys()
-    {
-        var keys = new List<string>(2);
-        if (KeyBindings.IsEnabled(BindAction.AutoplayPause))
-            keys.Add(KeyBindings.GetCombo(BindAction.AutoplayPause).DisplayName());
-        if (KeyBindings.IsEnabled(BindAction.Pause))
-            keys.Add(KeyBindings.GetCombo(BindAction.Pause).DisplayName());
-        return keys.Count > 0 ? string.Join(" / ", keys) : "—";
-    }
+        => KeyBindings.IsEnabled(BindAction.AutoplayPause)
+            ? KeyBindings.DisplayName(BindAction.AutoplayPause)
+            : "—";
 
     private static string PauseKeyName()
         => KeyBindings.IsEnabled(BindAction.Pause) ? KeyBindings.DisplayName(BindAction.Pause) : "—";
@@ -4286,8 +4296,26 @@ public sealed partial class PlayScreen : Screen
         if (@event is InputEventMouseMotion or InputEventMouseButton)
             ShowGameplayCursor();
 
+        // 暂停时左键点暂停弹层外的区域：淡出暂停层，露出静止的谱面；淡出后再点任意位置恢复。
+        if (_paused && @event is InputEventMouseButton mb
+            && mb.ButtonIndex == MouseButton.Left && mb.Pressed)
+        {
+            if (_pausePeek)
+            {
+                SetPausePeek(false);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_pauseCard == null || !_pauseCard.GetGlobalRect().HasPoint(mb.Position))
+            {
+                SetPausePeek(true);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+        }
+
         // 暂停菜单的固定界面按键：↑/↓ 选按钮，Enter 确认；不占用快捷键绑定。
-        if (_paused && Settings.UiKeyboardNavigation
+        if (_paused && !_pausePeek && Settings.UiKeyboardNavigation
             && @event is InputEventKey key && key.Pressed && !key.Echo)
         {
             if (key.Keycode == Key.Up)
@@ -4408,8 +4436,7 @@ public sealed partial class PlayScreen : Screen
         // 自动演示：暂停 / 继续（默认空格，可在设置里改或单独禁用）。
         if (_autoplay != null && KeyBindings.Matches(evt, BindAction.AutoplayPause))
         {
-            if (_finished) Game.Instance?.ShowSongSelect();
-            else TogglePause();
+            ToggleAutoplayFreeze();
             return true;
         }
 
@@ -4443,6 +4470,11 @@ public sealed partial class PlayScreen : Screen
 
         if (MatchesCombo(evt, BindAction.Pause))
         {
+            if (_autoplay != null)
+            {
+                Game.Instance?.ShowSongSelect();
+                return true;
+            }
             if (_finished) Game.Instance?.ShowSongSelect();
             else TogglePause();
             return true;
@@ -4600,9 +4632,75 @@ public sealed partial class PlayScreen : Screen
         else Pause();
     }
 
+    /// <summary>自动演示的定格开关：只停止音乐与谱面，不显示任何暂停弹层。</summary>
+    private void ToggleAutoplayFreeze()
+    {
+        if (_autoplay == null) return;
+        _autoplayFrozen = !_autoplayFrozen;
+        _autoplay.Playing = !_autoplayFrozen;
+        if (_autoplayFrozen)
+        {
+            ShowGameplayCursor();
+            HideSkipHint();
+            _audio.StreamPaused = true;
+            _heatWave?.Freeze();
+            ResetShake();
+            _weatherAudio?.SetPaused(true);
+            if (_cfxOverlay != null) _cfxOverlay.Visible = false;
+        }
+        else
+        {
+            _audio.StreamPaused = false;
+            _weatherAudio?.SetPaused(false);
+            if (_cfxOverlay != null) _cfxOverlay.Visible = true;
+        }
+    }
+
+    /// <summary>取消暂停弹层淡出查看状态，恢复暂停层的正常透明度。</summary>
+    private void ResetPausePeek()
+    {
+        _pausePeek = false;
+        if (_pauseFadeTween != null && GodotObject.IsInstanceValid(_pauseFadeTween)) _pauseFadeTween.Kill();
+        _pauseFadeTween = null;
+        _pauseRoot.Modulate = Colors.White;
+    }
+
+    /// <summary>暂停时把整层暂停 UI 淡出，露出后面的静止谱面；再点一下任意位置淡回来。</summary>
+    private void SetPausePeek(bool peek)
+    {
+        if (_pausePeek == peek) return;
+        _pausePeek = peek;
+        if (_pauseFadeTween != null && GodotObject.IsInstanceValid(_pauseFadeTween)) _pauseFadeTween.Kill();
+        _pauseFadeTween = null;
+
+        if (peek)
+        {
+            var tween = CreateTween();
+            _pauseFadeTween = tween;
+            tween.TweenProperty(_pauseRoot, "modulate:a", 0.0f, 0.16f)
+                .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            tween.TweenCallback(Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(this) && _pausePeek) _pauseLayer.Visible = false;
+            }));
+            if (_cfxOverlay != null) _cfxOverlay.Visible = true;
+        }
+        else
+        {
+            _pauseLayer.Visible = true;
+            _pauseRoot.Modulate = new Color(1f, 1f, 1f, 0f);
+            var tween = CreateTween();
+            _pauseFadeTween = tween;
+            tween.TweenProperty(_pauseRoot, "modulate:a", 1.0f, 0.16f)
+                .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            if (_cfxOverlay != null) _cfxOverlay.Visible = false;
+        }
+    }
+
     private void Pause()
     {
         _paused = true;
+        ResetPausePeek();
         ShowGameplayCursor();
         HideSkipHint();
         _pauseLayer.Visible = true;
@@ -4617,6 +4715,7 @@ public sealed partial class PlayScreen : Screen
 
     private void Resume()
     {
+        ResetPausePeek();
         _paused = false;
         ShowGameplayCursor();
         _pauseLayer.Visible = false;
@@ -4714,8 +4813,28 @@ public sealed partial class PlayScreen : Screen
         _toast?.Show(Ui.T("practice.looped"));
     }
 
+    /// <summary>自动演示播完后从头继续，不进入结算页。</summary>
+    private void RestartAutoplayFromStart()
+    {
+        _autoplayFrozen = false;
+        SeekAutoplay(0);
+        if (_autoplay != null) _autoplay.Playing = true;
+        _judgeTimer = 0;
+        _lastJudge = 0;
+        _lastJudgeIndex = -1;
+        _maxCombo = 0;
+        ShowGameplayCursor();
+    }
+
     private void Finish()
     {
+        // 自动演示播完不结算，直接从头循环播放。
+        if (_autoplay != null)
+        {
+            RestartAutoplayFromStart();
+            return;
+        }
+
         _finished = true;
         ShowGameplayCursor();
         HideSkipHint();
