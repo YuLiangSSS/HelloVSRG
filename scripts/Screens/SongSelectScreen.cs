@@ -2940,10 +2940,6 @@ public sealed partial class SongSelectScreen : Screen
             ? Ui.T("select.chartCountOne", _song.Charts.Count)
             : Ui.T("select.chartCount", _song.Charts.Count);
 
-        var texture = ChartLibrary.LoadTexture(_song.BackgroundPath);
-        _jacketHolder.Visible = texture != null;
-        _jacket.Texture = texture;
-
         _updatingChartList = true;
         try
         {
@@ -2973,6 +2969,7 @@ public sealed partial class SongSelectScreen : Screen
             _updatingChartList = false;
         }
 
+        RefreshJacket();
         RefreshBestScore();
         RefreshRatingLabel();
         RefreshMapperLabel();
@@ -3813,6 +3810,7 @@ public sealed partial class SongSelectScreen : Screen
     /// </summary>
     private void OnChartSelectionChanged(bool syncPreview = true)
     {
+        RefreshJacket();
         RefreshStartButton();
         RefreshChartPanel();
         RefreshBestScore();
@@ -3822,6 +3820,24 @@ public sealed partial class SongSelectScreen : Screen
         RebuildHistoryRows();
         // 同一谱包的不同倍速版本可能是不同音频，切难度时同步试听
         if (syncPreview && !_updatingChartList) StartPreview();
+    }
+
+    /// <summary>当前选中难度的背景图：优先用该难度自己的，没配时退回歌曲级背景。</summary>
+    private string CurrentBackgroundPath()
+    {
+        if (_song == null) return "";
+        if (_song.Charts.Count == 0) return _song.BackgroundPath;
+        int index = Math.Clamp(SelectedChartIndex(), 0, _song.Charts.Count - 1);
+        string path = _song.Charts[index].BackgroundPath;
+        return path.Length > 0 ? path : _song.BackgroundPath;
+    }
+
+    /// <summary>刷新左侧封面：切换难度时跟着当前难度的背景图换。</summary>
+    private void RefreshJacket()
+    {
+        var texture = ChartLibrary.LoadTexture(CurrentBackgroundPath());
+        _jacketHolder.Visible = texture != null;
+        _jacket.Texture = texture;
     }
 
     /// <summary>刷新当前难度对应的谱师；不同难度可以有不同的 Creator。</summary>
