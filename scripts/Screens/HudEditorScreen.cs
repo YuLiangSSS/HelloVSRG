@@ -1005,6 +1005,7 @@ public sealed partial class HudEditorScreen : Screen
         _play.SuppressAudio = useExternalMusic;
         _play.Setup(chart, _autoplay, previewMods);
         _parameterPanel?.SetPreviewKeyCount(_play.KeyCount);
+        _skinEditor?.SetPreviewKeyCount(_play.KeyCount);
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);
         _play.ApplyHudConfig(_config);

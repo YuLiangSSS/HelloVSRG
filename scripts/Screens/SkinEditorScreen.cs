@@ -34,6 +34,7 @@ public sealed partial class SkinEditorScreen : Screen
     private VBoxContainer _laneDirBox = null!;
     private Label? _tailModeNote;
     private int _laneEditKeys = 4;
+    private OptionButton? _laneEditKeysOption;
     private HoldPreview? _preview;
     private CoverPreview? _coverPreview;
     private Label? _statusLabel;
@@ -130,6 +131,15 @@ public sealed partial class SkinEditorScreen : Screen
         _vsrgConfig = VsrgConfig.Load(_skin);
         _paramBox = host;
         BuildParams();
+    }
+
+    /// <summary>进入编辑器时，轨道滚动方向的「编辑键数」默认跟随自动回放实际使用的键数。</summary>
+    public void SetPreviewKeyCount(int keyCount)
+    {
+        if (keyCount < 1 || keyCount > 18) return;
+        _laneEditKeys = keyCount;
+        if (_laneEditKeysOption != null) _laneEditKeysOption.Selected = keyCount - 1;
+        RebuildLaneDirectionRows();
     }
 
     private void BuildNoSkinNotice()
@@ -505,6 +515,7 @@ public sealed partial class SkinEditorScreen : Screen
         Ui.FillOption(option, items);
         _laneEditKeys = Math.Clamp(_laneEditKeys, 1, 18);
         option.Selected = _laneEditKeys - 1;
+        _laneEditKeysOption = option;
         option.ItemSelected += index =>
         {
             _laneEditKeys = Math.Clamp((int)index + 1, 1, 18);
