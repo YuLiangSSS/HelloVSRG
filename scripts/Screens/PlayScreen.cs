@@ -477,6 +477,9 @@ public sealed partial class PlayScreen : Screen
     /// <summary>自动演示的定格状态：只停止音频与谱面，不显示暂停弹层。</summary>
     private bool _autoplayFrozen;
 
+    /// <summary>自动演示定格时暂停了外部 MusicManager 的音乐（皮肤编辑器实时预览用）。</summary>
+    private bool _autoplayFrozenExternalMusic;
+
     /// <summary>游玩中鼠标静止多久后隐藏（秒）。</summary>
     private const double MouseHideDelaySec = 2.0;
     private double _mouseIdleTimer;
@@ -1907,6 +1910,11 @@ public sealed partial class PlayScreen : Screen
         // 结算页接管后，MusicManager 还要继续用当前总线的变速补偿；不能在这里提前复位。
         if (Game.Instance?.Music?.IsContinuationActive != true)
             AudioBuses.SetMusicPitchCompensation(1f);
+        if (_autoplayFrozenExternalMusic)
+        {
+            _autoplayFrozenExternalMusic = false;
+            (Game.Instance?.Music ?? MusicManager.Instance)?.ResumeKeep();
+        }
         ShowGameplayCursor();
         _audio?.Stop();
         _weatherAudio?.StopAll();
@@ -4643,6 +4651,15 @@ public sealed partial class PlayScreen : Screen
             ShowGameplayCursor();
             HideSkipHint();
             _audio.StreamPaused = true;
+            if (SuppressAudio)
+            {
+                var music = Game.Instance?.Music ?? MusicManager.Instance;
+                if (music != null && music.IsPlaying)
+                {
+                    music.PauseKeep();
+                    _autoplayFrozenExternalMusic = true;
+                }
+            }
             _heatWave?.Freeze();
             ResetShake();
             _weatherAudio?.SetPaused(true);
@@ -4651,6 +4668,11 @@ public sealed partial class PlayScreen : Screen
         else
         {
             _audio.StreamPaused = false;
+            if (_autoplayFrozenExternalMusic)
+            {
+                (Game.Instance?.Music ?? MusicManager.Instance)?.ResumeKeep();
+                _autoplayFrozenExternalMusic = false;
+            }
             _weatherAudio?.SetPaused(false);
             if (_cfxOverlay != null) _cfxOverlay.Visible = true;
         }
