@@ -29,6 +29,8 @@ public sealed partial class JudgeEditorScreen : Screen
     private ItemList _setList = null!;
     private VBoxContainer _detail = null!;
     private HBoxContainer _pageTabs = null!;
+    private Button _judgeTab = null!;
+    private Button _ratingTab = null!;
     private bool _ratingPage;
     private readonly List<JudgeSet> _sets = new();
 
@@ -251,6 +253,12 @@ public sealed partial class JudgeEditorScreen : Screen
         _pageTabs.AddThemeConstantOverride("separation", 8);
         rightColumn.AddChild(_pageTabs);
 
+        _judgeTab = MakePageTab(Ui.T("judge.pageJudge"), false);
+        _ratingTab = MakePageTab(Ui.T("judge.pageRating"), true);
+        _pageTabs.AddChild(_judgeTab);
+        _pageTabs.AddChild(_ratingTab);
+        _pageTabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
@@ -329,25 +337,51 @@ public sealed partial class JudgeEditorScreen : Screen
     private void RefreshPageTabs()
     {
         if (_pageTabs == null) return;
-        foreach (var child in _pageTabs.GetChildren()) { _pageTabs.RemoveChild(child); child.QueueFree(); }
+        StylePageTab(_judgeTab, !_ratingPage);
+        StylePageTab(_ratingTab, _ratingPage);
+    }
 
-        var judge = _ratingPage
-            ? Ui.MakeGhostButton(Ui.T("judge.pageJudge"), () => SwitchPage(false), 15)
-            : Ui.MakeButton(Ui.T("judge.pageJudge"), () => SwitchPage(false), 15);
-        judge.CustomMinimumSize = new Vector2(150, 36);
-        _pageTabs.AddChild(judge);
+    private Button MakePageTab(string text, bool rating)
+    {
+        var button = new Button
+        {
+            Text = text,
+            ToggleMode = true,
+            CustomMinimumSize = new Vector2(Ui.Px(150), Ui.Px(36)),
+            FocusMode = FocusModeEnum.All,
+        };
+        button.AddThemeFontSizeOverride("font_size", Ui.Fs(15));
+        button.Pressed += () => SwitchPage(rating);
+        return button;
+    }
 
-        var rating = _ratingPage
-            ? Ui.MakeButton(Ui.T("judge.pageRating"), () => SwitchPage(true), 15)
-            : Ui.MakeGhostButton(Ui.T("judge.pageRating"), () => SwitchPage(true), 15);
-        rating.CustomMinimumSize = new Vector2(150, 36);
-        _pageTabs.AddChild(rating);
-        _pageTabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+    /// <summary>与 HUD / 皮肤编辑器的页签一致：选中只换配色（主色描边 + 强调底），不改变按钮尺寸。</summary>
+    private static void StylePageTab(Button button, bool selected)
+    {
+        var normal = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : new Color("17110f"),
+            selected ? Ui.Accent : new Color("3a3329"),
+            1, 0, Ui.Px(10), Ui.Px(5));
+        var hover = Ui.Style(0,
+            selected ? Ui.Presets.AccentCardBg : Ui.Presets.CardBgHi,
+            selected ? Ui.Accent : Ui.Accent with { A = 0.55f },
+            1, 0, Ui.Px(10), Ui.Px(5));
+        foreach (string state in new[] { "normal", "hover", "pressed" })
+            button.AddThemeStyleboxOverride(state, state == "hover" ? hover : normal);
+        button.AddThemeColorOverride("font_color", selected ? Ui.Accent : Ui.Text);
+        button.AddThemeColorOverride("font_hover_color", selected ? Ui.Accent : Colors.White);
+        button.AddThemeColorOverride("font_pressed_color", selected ? Ui.Accent : Colors.White);
+        button.SetPressedNoSignal(selected);
     }
 
     private void SwitchPage(bool rating)
     {
-        if (_ratingPage == rating) return;
+        if (_ratingPage == rating)
+        {
+            // ToggleMode 会把当前页签的按下态翻掉，重新刷回选中样式。
+            RefreshPageTabs();
+            return;
+        }
         _ratingPage = rating;
         RefreshPageTabs();
         RebuildDetail();
