@@ -92,6 +92,7 @@ public static class OsuParser
                     if (TryValue(line, "AudioFilename", out var a)) audio = a;
                     else if (TryValue(line, "Mode", out var m) && int.TryParse(m, out var mv)) mode = mv;
                     else if (TryValue(line, "PreviewTime", out var p)) info.PreviewTime = Num(p);
+                    else if (TryValue(line, "SampleSet", out var sampleSet)) info.DefaultSampleSet = ParseSampleSet(sampleSet);
                     break;
 
                 case "Metadata":
@@ -138,17 +139,39 @@ public static class OsuParser
 
         try
         {
-            bool inObjects = false;
+            string section = "";
+            int defaultSampleSet = 1;
+            var timingPoints = new List<HitSoundTimingPoint>();
+
             foreach (var raw in File.ReadLines(chartPath))
             {
                 var line = raw.Trim();
                 if (line.Length == 0) continue;
                 if (line[0] == '[')
                 {
-                    inObjects = line.StartsWith("[HitObjects]");
+                    section = line.Trim('[', ']');
                     continue;
                 }
-                if (!inObjects || line.StartsWith("//")) continue;
+                if (line.StartsWith("//")) continue;
+
+                if (section == "General")
+                {
+                    if (TryValue(line, "SampleSet", out var sampleSet)) defaultSampleSet = ParseSampleSet(sampleSet);
+                    continue;
+                }
+                if (section == "TimingPoints")
+                {
+                    var tp = line.Split(',');
+                    if (tp.Length < 5) continue;
+                    if (!double.TryParse(tp[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double tpTime)) continue;
+                    int.TryParse(tp[3], out int tpSet);
+                    int.TryParse(tp[4], out int tpIndex);
+                    int tpVolume = 0;
+                    if (tp.Length > 5) int.TryParse(tp[5], out tpVolume);
+                    timingPoints.Add(new HitSoundTimingPoint(tpTime, tpSet, tpIndex, tpVolume));
+                    continue;
+                }
+                if (section != "HitObjects") continue;
 
                 var parts = line.Split(',');
                 if (parts.Length < 5) continue;
@@ -161,6 +184,7 @@ public static class OsuParser
 
                 bool isHold = (type & 128) != 0;
                 double endTime = time;
+                string sampleField = "";
 
                 if (isHold)
                 {
@@ -168,7 +192,26 @@ public static class OsuParser
                     var head = parts[5].Split(':');
                     if (!double.TryParse(head[0], NumberStyles.Float, CultureInfo.InvariantCulture, out endTime)) continue;
                     if (endTime <= time + 1) isHold = false; // 长度异常的长条按普通点击处理
+                    if (head.Length > 1) sampleField = string.Join(':', head.Skip(1));
                 }
+                else if (parts.Length > 5)
+                {
+                    sampleField = parts[5];
+                }
+
+                int hitSoundValue = 0;
+                if (parts.Length > 4) int.TryParse(parts[4], out hitSoundValue);
+
+                var sample = ParseHitSample(sampleField);
+                var timing = FindTimingPoint(timingPoints, time);
+                int bank = sample.NormalSet > 0 ? sample.NormalSet
+                    : timing.SampleSet > 0 ? timing.SampleSet : defaultSampleSet;
+                if (bank < 1 || bank > 3) bank = 1;
+                int additionBank = sample.AdditionSet > 0 ? sample.AdditionSet : bank;
+                if (additionBank < 1 || additionBank > 3) additionBank = bank;
+                int sampleIndex = sample.SampleIndex > 0 ? sample.SampleIndex : timing.SampleIndex;
+                int volume = sample.Volume > 0 ? sample.Volume
+                    : timing.Volume > 0 ? timing.Volume : 100;
 
                 notes.Add(new ChartNote
                 {
@@ -176,6 +219,15 @@ public static class OsuParser
                     EndTime = isHold ? endTime : time,
                     Column = column,
                     Kind = isHold ? NoteKind.Hold : NoteKind.Tap,
+                    HitSound = new NoteHitSound
+                    {
+                        Flags = (HitSoundFlags)hitSoundValue,
+                        Bank = bank,
+                        AdditionBank = additionBank,
+                        SampleIndex = sampleIndex,
+                        Volume = Math.Clamp(volume, 0, 100),
+                        Filename = sample.Filename,
+                    },
                 });
             }
         }
@@ -186,6 +238,42 @@ public static class OsuParser
 
         notes.Sort((a, b) => a.Time.CompareTo(b.Time));
         return notes.ToArray();
+    }
+
+    private readonly record struct HitSoundTimingPoint(double Time, int SampleSet, int SampleIndex, int Volume);
+
+    private readonly record struct HitSampleField(int NormalSet, int AdditionSet, int SampleIndex, int Volume, string Filename);
+
+    private static HitSampleField ParseHitSample(string field)
+    {
+        if (string.IsNullOrWhiteSpace(field)) return default;
+        var parts = field.Split(':');
+        int IntAt(int i) => i < parts.Length && int.TryParse(parts[i], out int v) ? v : 0;
+        return new HitSampleField(IntAt(0), IntAt(1), IntAt(2), IntAt(3),
+            parts.Length > 4 ? parts[4].Trim() : "");
+    }
+
+    private static HitSoundTimingPoint FindTimingPoint(List<HitSoundTimingPoint> points, double time)
+    {
+        HitSoundTimingPoint best = default;
+        bool found = false;
+        foreach (var point in points)
+        {
+            if (point.Time > time) continue;
+            if (found && point.Time < best.Time) continue;
+            best = point;
+            found = true;
+        }
+        return best;
+    }
+
+    private static int ParseSampleSet(string value)
+    {
+        string text = value.Trim().ToLowerInvariant();
+        if (text == "normal") return 1;
+        if (text == "soft") return 2;
+        if (text == "drum") return 3;
+        return int.TryParse(text, out int number) && number is >= 0 and <= 3 ? number : 0;
     }
 
     /// <summary>

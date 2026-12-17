@@ -416,9 +416,9 @@ public static class SkinLibrary
             return true;
         }
 
-        // 2) 打击音：osu 约定是 *-hitnormal 这类
-        if (ext is ".wav" or ".ogg" or ".mp3")
-            return name.Contains("hitnormal", StringComparison.OrdinalIgnoreCase);
+        // 2) 打击音：osu 约定是 *-hitnormal / *-hitclap / *-hitfinish / *-hitwhistle 等
+        if (ext is ".wav" or ".ogg" or ".mp3" && HitSoundLibrary.IsHitSoundFileName(name))
+            return true;
 
         // 3) 约定命名的 mania 素材
         foreach (var prefix in GameplaySpritePrefixes)
@@ -612,35 +612,7 @@ public static class SkinLibrary
     public static AudioStream? LoadHitSound(SkinInfo skin)
     {
         if (skin.IsDefault) return null;
-
-        foreach (var name in new[] { "normal-hitnormal", "soft-hitnormal", "drum-hitnormal", "hitnormal" })
-        {
-            if (!skin.Ini.Files.TryGetValue(name, out string? relative)) continue;
-
-            string path = Path.Combine(skin.FolderPath, relative.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(path)) continue;
-
-            // 占位文件一般只有几十字节，直接跳过
-            if (new FileInfo(path).Length < 256) continue;
-
-            try
-            {
-                string ext = Path.GetExtension(path).ToLowerInvariant();
-                return ext switch
-                {
-                    ".wav" => AudioStreamWav.LoadFromFile(path),
-                    ".ogg" => AudioStreamOggVorbis.LoadFromFile(path),
-                    ".mp3" => AudioStreamMP3.LoadFromFile(path),
-                    _ => null,
-                };
-            }
-            catch (Exception e)
-            {
-                GD.PushWarning($"皮肤打击音加载失败 {path}: {e.Message}");
-            }
-        }
-
-        return null;
+        return HitSoundLibrary.GetSkinFallbackStream(skin);
     }
 
     /// <summary>清空纹理缓存，让下次加载读到磁盘上的最新文件（重载皮肤用）。</summary>
@@ -649,6 +621,7 @@ public static class SkinLibrary
         TextureCache.Clear();
         SourceSizeCache.Clear();
         ExistsCache.Clear();
+        HitSoundLibrary.ClearCaches();
         InvalidateScanCache();
     }
 

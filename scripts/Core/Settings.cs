@@ -907,6 +907,11 @@ public static class Settings
     /// <summary>每个谱面的偏移，key = 谱面绝对路径。</summary>
     private static readonly Dictionary<string, double> ChartOffsets = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>每个谱面的打击音来源覆盖，key = 谱面绝对路径。没存 = 用「设置打击音」。</summary>
+    private static readonly Dictionary<string, ChartHitSoundMode> ChartHitSoundModes = new(StringComparer.OrdinalIgnoreCase);
+
+    private const string ChartHitSoundSection = "chart_hitsound";
+
     public static Vector2I Resolution => _resolution;
 
     public static bool Fullscreen => _fullscreen;
@@ -1028,6 +1033,9 @@ public static class Settings
     private static float _volumeSfx = 0.85f;
     private static float _volumeHitSound = 0f;
 
+    /// <summary>全局「打击音效」音源（内置声音之一 / 皮肤 / osu 默认 / 无）。</summary>
+    private static HitSoundSource _hitSoundSource = HitSoundSource.BuiltinClassic;
+
     /// <summary>窗口失焦时音乐降低的比例（0 = 不降低，1 = 完全静音）。</summary>
     private static float _musicFocusDuck = 1f;
 
@@ -1082,6 +1090,9 @@ public static class Settings
     /// <summary>打击音音量。</summary>
     public static float VolumeHitSound => _volumeHitSound;
 
+    /// <summary>全局「打击音效」音源。</summary>
+    public static HitSoundSource HitSoundSource => _hitSoundSource;
+
     public static FrameMode FrameRateMode => _frameMode;
 
     public static int FrameLimit => _frameLimit;
@@ -1092,6 +1103,7 @@ public static class Settings
     public static void Load()
     {
         ChartOffsets.Clear();
+        ChartHitSoundModes.Clear();
 
         // 先把内存重置成默认值：读档失败时不能残留上一次的旧值，
         // 否则退出时的兜底保存会把旧值写回磁盘，把用户的设置冲掉。
@@ -1262,6 +1274,10 @@ public static class Settings
         _volumeMusic = ReadVolume(config, "volume_music", 0.35f);
         _volumeSfx = ReadVolume(config, "volume_sfx", 0.85f);
         _volumeHitSound = ReadVolume(config, "volume_hit", 0f);
+        int hitSoundSource = (int)config.GetValue(Section, "hit_sound_source", (int)HitSoundSource.BuiltinClassic);
+        _hitSoundSource = Enum.IsDefined(typeof(HitSoundSource), hitSoundSource)
+            ? (HitSoundSource)hitSoundSource
+            : HitSoundSource.BuiltinClassic;
         _musicFocusDuck = ReadVolume(config, "music_focus_duck", 1f);
         _musicFadeEnabled = (bool)config.GetValue(Section, "music_fade_enabled", true);
         double fadeMs = (double)config.GetValue(Section, "music_fade_ms", 800.0);
@@ -1280,6 +1296,18 @@ public static class Settings
                 var value = config.GetValue(PerChartSection, key, 0.0);
                 if (value.VariantType is Variant.Type.Float or Variant.Type.Int)
                     ChartOffsets[key] = Math.Clamp((double)value, MinOffsetMs, MaxOffsetMs);
+            }
+        }
+
+        if (config.HasSection(ChartHitSoundSection))
+        {
+            foreach (var key in config.GetSectionKeys(ChartHitSoundSection))
+            {
+                var value = config.GetValue(ChartHitSoundSection, key, -1);
+                if (value.VariantType != Variant.Type.Int) continue;
+                int raw = (int)value;
+                if (Enum.IsDefined(typeof(ChartHitSoundMode), raw))
+                    ChartHitSoundModes[key] = (ChartHitSoundMode)raw;
             }
         }
 
@@ -1395,10 +1423,12 @@ public static class Settings
         _volumeMusic = 0.35f;
         _volumeSfx = 0.85f;
         _volumeHitSound = 0f;
+        _hitSoundSource = HitSoundSource.BuiltinClassic;
         _musicFocusDuck = 1f;
         _musicFadeEnabled = true;
         _musicFadeMs = 800;
         ChartOffsets.Clear();
+        ChartHitSoundModes.Clear();
     }
 
     public static void Save()
@@ -1406,6 +1436,7 @@ public static class Settings
         // 落盘前先合并磁盘上已有的谱面偏移：
         // 多个实例（或旧版本写过的值）不会因为一方不认识的 key 被整体覆盖。
         MergeChartOffsetsFromDisk();
+        MergeChartHitSoundModesFromDisk();
 
         var config = new ConfigFile();
         config.SetValue(Section, "resolution", _resolution);
@@ -1499,12 +1530,16 @@ public static class Settings
         config.SetValue(Section, "volume_music", _volumeMusic);
         config.SetValue(Section, "volume_sfx", _volumeSfx);
         config.SetValue(Section, "volume_hit", _volumeHitSound);
+        config.SetValue(Section, "hit_sound_source", (int)_hitSoundSource);
         config.SetValue(Section, "music_focus_duck", _musicFocusDuck);
         config.SetValue(Section, "music_fade_enabled", _musicFadeEnabled);
         config.SetValue(Section, "music_fade_ms", _musicFadeMs);
 
         foreach (var pair in ChartOffsets)
             config.SetValue(PerChartSection, pair.Key, pair.Value);
+
+        foreach (var pair in ChartHitSoundModes)
+            config.SetValue(ChartHitSoundSection, pair.Key, (int)pair.Value);
 
         var err = config.Save(AppPaths.UserDataPath(Path));
         if (err != Error.Ok) GD.PushWarning($"设置保存失败：{err}");
@@ -1527,6 +1562,23 @@ public static class Settings
             var value = disk.GetValue(PerChartSection, key, 0.0);
             if (value.VariantType is Variant.Type.Float or Variant.Type.Int)
                 ChartOffsets[key] = Math.Clamp((double)value, MinOffsetMs, MaxOffsetMs);
+        }
+    }
+
+    private static void MergeChartHitSoundModesFromDisk()
+    {
+        var disk = new ConfigFile();
+        if (disk.Load(AppPaths.UserDataPath(Path)) != Error.Ok) return;
+        if (!disk.HasSection(ChartHitSoundSection)) return;
+
+        foreach (var key in disk.GetSectionKeys(ChartHitSoundSection))
+        {
+            if (ChartHitSoundModes.ContainsKey(key)) continue;
+            var value = disk.GetValue(ChartHitSoundSection, key, -1);
+            if (value.VariantType != Variant.Type.Int) continue;
+            int raw = (int)value;
+            if (Enum.IsDefined(typeof(ChartHitSoundMode), raw))
+                ChartHitSoundModes[key] = (ChartHitSoundMode)raw;
         }
     }
 
@@ -1832,6 +1884,15 @@ public static class Settings
 
     public static void SetVolumeHitSound(float value) => SetVolumeInternal(ref _volumeHitSound, value, AudioBuses.HitSound);
 
+    /// <summary>设置全局「打击音效」音源。</summary>
+    public static void SetHitSoundSource(HitSoundSource source)
+    {
+        if (!Enum.IsDefined(typeof(HitSoundSource), source) || _hitSoundSource == source) return;
+        _hitSoundSource = source;
+        MarkModified();
+        Save();
+    }
+
     /// <summary>设置失焦时音乐降低的比例（0~1）。渐变由 MusicManager 负责。</summary>
     public static void SetMusicFocusDuck(float value)
     {
@@ -2005,6 +2066,20 @@ public static class Settings
     /// <summary>谱面最终生效的偏移 = 全局 + 谱面。</summary>
     public static double EffectiveOffset(string chartPath)
         => Math.Clamp(_globalOffsetMs + GetChartOffset(chartPath), MinOffsetMs * 2, MaxOffsetMs * 2);
+
+    // ---------- 谱面打击音 ----------
+
+    public static ChartHitSoundMode GetChartHitSoundMode(string chartPath)
+        => ChartHitSoundModes.TryGetValue(chartPath, out var mode) ? mode : ChartHitSoundMode.Settings;
+
+    public static void SetChartHitSoundMode(string chartPath, ChartHitSoundMode mode)
+    {
+        if (string.IsNullOrEmpty(chartPath)) return;
+        if (mode == ChartHitSoundMode.Settings) ChartHitSoundModes.Remove(chartPath);
+        else ChartHitSoundModes[chartPath] = mode;
+        MarkModified();
+        Save();
+    }
 
     // ---------- 窗口 ----------
 

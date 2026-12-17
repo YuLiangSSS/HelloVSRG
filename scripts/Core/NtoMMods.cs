@@ -177,7 +177,7 @@ public sealed class NtoMMod : ModDef
                     newColumnObjects[i] = new ChartNote
                     {
                         Time = n.Time, EndTime = n.EndTime, Kind = n.Kind,
-                        Column = rng.Next(Math.Max(1, target - 1)),
+                        Column = rng.Next(Math.Max(1, target - 1)), HitSound = n.HitSound,
                     };
                 }
             }
@@ -407,7 +407,7 @@ public sealed class NtoMAnotherMod : ModDef
 
         foreach (var group in hitObjects.GroupBy(n => n.Time).OrderBy(g => g.Key))
         {
-            var locations = group.OrderBy(n => n.Column).Select(n => new ChartNote { Time = n.Time, EndTime = n.EndTime, Kind = n.Kind, Column = n.Column }).ToList();
+            var locations = group.OrderBy(n => n.Column).Select(n => new ChartNote { Time = n.Time, EndTime = n.EndTime, Kind = n.Kind, Column = n.Column, HitSound = n.HitSound }).ToList();
             var temp = new List<ChartNote>();
             int length = copyColumn.Count;
 
@@ -453,7 +453,7 @@ public sealed class NtoMAnotherMod : ModDef
 
     private static ChartNote Shift(ChartNote n, int delta) => new()
     {
-        Time = n.Time, EndTime = n.EndTime, Kind = n.Kind, Column = n.Column + delta,
+        Time = n.Time, EndTime = n.EndTime, Kind = n.Kind, Column = n.Column + delta, HitSound = n.HitSound,
     };
 
     public override string Label(GameMods mods) => "NTMA";

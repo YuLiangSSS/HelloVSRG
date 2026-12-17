@@ -591,7 +591,7 @@ public sealed class GameMods
                 var n = notes[i];
                 int col = n.Column;
                 if (col >= 0 && col < map.Length) col = map[col];
-                result[i] = new ChartNote { Time = n.Time, EndTime = n.EndTime, Column = col, Kind = n.Kind };
+                result[i] = new ChartNote { Time = n.Time, EndTime = n.EndTime, Column = col, Kind = n.Kind, HitSound = n.HitSound };
             }
         }
 

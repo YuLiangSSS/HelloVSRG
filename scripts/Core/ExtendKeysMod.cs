@@ -79,7 +79,7 @@ public sealed class ExtendKeysMod : ModDef
         {
             int col = note.Column;
             if (col >= 0 && col < originalMap.Length) col = originalMap[col];
-            result.Add(new ChartNote { Time = note.Time, EndTime = note.EndTime, Column = col, Kind = note.Kind });
+            result.Add(new ChartNote { Time = note.Time, EndTime = note.EndTime, Column = col, Kind = note.Kind, HitSound = note.HitSound });
         }
         result.AddRange(extension);
         return ModNoteUtil.Sorted(result);

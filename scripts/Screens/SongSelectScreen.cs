@@ -113,6 +113,7 @@ public sealed partial class SongSelectScreen : Screen
     private OptionButton _judgePicker = null!;
     private VBoxContainer _judgePreview = null!;
     private ValueSlider _chartOffsetBar = null!;
+    private OptionButton _chartHitSoundOption = null!;
     private ValueSlider _previewBar = null!;
     private Label _previewTime = null!;
     private double _previewDuration;
@@ -954,6 +955,31 @@ public sealed partial class SongSelectScreen : Screen
         resetOffset.CustomMinimumSize = new Vector2(0, Ui.Px(28));
         offsetRow.AddChild(resetOffset);
 
+        var hitSoundRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(34)) };
+        hitSoundRow.AddThemeConstantOverride("separation", Ui.Px(9));
+        panelBox.AddChild(hitSoundRow);
+
+        var hitSoundLabel = Ui.MakeMonoLabel(Ui.T("select.chartHitSound"), Ui.Fs(10), Ui.Text);
+        hitSoundLabel.CustomMinimumSize = new Vector2(Ui.Px(76), 0);
+        hitSoundLabel.VerticalAlignment = VerticalAlignment.Center;
+        hitSoundRow.AddChild(hitSoundLabel);
+
+        _chartHitSoundOption = Ui.MakeOption(11);
+        _chartHitSoundOption.CustomMinimumSize = new Vector2(0, Ui.Px(28));
+        _chartHitSoundOption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var hitSoundLabels = new List<string>();
+        foreach (var mode in HitSoundLibrary.AllChartModes)
+            hitSoundLabels.Add(Ui.T(HitSoundLibrary.ChartModeDisplayKey(mode)));
+        Ui.FillOption(_chartHitSoundOption, hitSoundLabels.ToArray());
+        _chartHitSoundOption.ItemSelected += index =>
+        {
+            string path = CurrentChartPath();
+            if (path.Length == 0) return;
+            int i = Math.Clamp((int)index, 0, HitSoundLibrary.AllChartModes.Length - 1);
+            Settings.SetChartHitSoundMode(path, HitSoundLibrary.AllChartModes[i]);
+        };
+        hitSoundRow.AddChild(_chartHitSoundOption);
+
         panelBox.AddChild(BuildModsPanel());
 
         // 判定集：放在底部工具区，不抢占曲目主信息。
@@ -1535,6 +1561,9 @@ public sealed partial class SongSelectScreen : Screen
         double offset = Settings.GetChartOffset(path);
         _chartOffsetBar.SetValueSilent(offset);
         _chartOffsetValue.Text = $"{offset:+0;-0;0} ms";
+
+        var hitSoundMode = Settings.GetChartHitSoundMode(path);
+        _chartHitSoundOption.Selected = Math.Max(0, Array.IndexOf(HitSoundLibrary.AllChartModes, hitSoundMode));
     }
 
     private static string SongLine(SongSet song) => song.DisplayName;

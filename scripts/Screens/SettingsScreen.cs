@@ -383,6 +383,7 @@ public sealed partial class SettingsScreen : Screen
         ["settings.volumeMusic"] = new[] { "volume", "music", "audio", "sound", "音量", "音乐" },
         ["settings.volumeSfx"] = new[] { "volume", "sfx", "effect", "audio", "音量", "音效" },
         ["settings.volumeHit"] = new[] { "volume", "hitsound", "hit", "audio", "打击音", "音量" },
+        ["settings.hitSoundSource"] = new[] { "hitsound", "hit sound", "sound", "audio", "打击音", "音效" },
         ["settings.musicFocusDuck"] = new[] { "volume", "music", "focus", "unfocused", "background", "duck", "audio", "音量", "音乐", "失焦", "后台", "切出", "衰减" },
         ["settings.musicFade"] = new[] { "music", "fade", "crossfade", "audio", "transition", "音乐", "淡入", "淡出", "淡入淡出", "交叉淡化", "切歌" },
         ["settings.musicFadeDuration"] = new[] { "music", "fade", "duration", "time", "ms", "音乐", "淡入", "淡出", "时长", "毫秒" },
@@ -612,6 +613,20 @@ public sealed partial class SettingsScreen : Screen
         box.AddChild(MakeVolumeRow("settings.volumeHit",
             Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.0, PlayHitSoundPreview));
 
+        var hitSoundSourceOption = Ui.MakeOption(18);
+        var hitSoundSourceLabels = new List<string>();
+        foreach (var source in HitSoundLibrary.AllSources)
+            hitSoundSourceLabels.Add(Ui.T(HitSoundLibrary.DisplayKey(source)));
+        Ui.FillOption(hitSoundSourceOption, hitSoundSourceLabels.ToArray());
+        hitSoundSourceOption.Selected = Math.Max(0, Array.IndexOf(HitSoundLibrary.AllSources, Settings.HitSoundSource));
+        hitSoundSourceOption.ItemSelected += index =>
+        {
+            if (index >= 0 && index < HitSoundLibrary.AllSources.Length)
+                Settings.SetHitSoundSource(HitSoundLibrary.AllSources[index]);
+        };
+        box.AddChild(Ui.MakeSettingRow(Ui.T("settings.hitSoundSource"), hitSoundSourceOption));
+        box.AddChild(Ui.MakeLabel(Ui.T("settings.hitSoundSourceNote"), 15, TextDim, true));
+
         box.AddChild(MakeVolumeRow("settings.musicFocusDuck",
             Settings.MusicFocusDuck, Settings.SetMusicFocusDuck, 1.0, null));
 
@@ -732,7 +747,7 @@ public sealed partial class SettingsScreen : Screen
     private void PlayHitSoundPreview()
     {
         _hitSoundPreview ??= new HitSfx(this, 3);
-        _hitSoundPreview.LoadFromSkin(Settings.ResolveSkin());
+        _hitSoundPreview.LoadPreview(Settings.HitSoundSource, Settings.ResolveSkin());
         _hitSoundPreview.Play(1f);
     }
 

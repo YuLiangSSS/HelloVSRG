@@ -57,7 +57,7 @@ public static class ChartSkillset
 
         var arr = new ChartNote[notes.Length];
         for (int i = 0; i < notes.Length; i++)
-            arr[i] = new ChartNote { Time = notes[i].Time / rate, EndTime = notes[i].EndTime / rate, Column = notes[i].Column, Kind = notes[i].Kind };
+            arr[i] = new ChartNote { Time = notes[i].Time / rate, EndTime = notes[i].EndTime / rate, Column = notes[i].Column, Kind = notes[i].Kind, HitSound = notes[i].HitSound };
         Array.Sort(arr, (a, b) => a.Time.CompareTo(b.Time));
 
         double first = arr[0].Time;

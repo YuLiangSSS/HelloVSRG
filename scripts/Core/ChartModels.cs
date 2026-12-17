@@ -20,6 +20,9 @@ public struct ChartNote
 
     public NoteKind Kind;
 
+    /// <summary>这个音符的 osu 打击音设置（HitObjects 的 hitSound/hitSample）。</summary>
+    public NoteHitSound HitSound;
+
     public readonly bool IsHold => Kind == NoteKind.Hold;
 }
 
@@ -44,6 +47,9 @@ public sealed class ChartInfo
 
     /// <summary>谱面来源格式（目前只有 osu）。</summary>
     public bool IsOsu = true;
+
+    /// <summary>[General] SampleSet 的默认样本组：1 normal / 2 soft / 3 drum。</summary>
+    public int DefaultSampleSet = 1;
 
     /// <summary>osu 谱面的 MD5（lazer 收藏夹 BeatmapMD5Hashes 用）。</summary>
     public string MD5Hash = "";

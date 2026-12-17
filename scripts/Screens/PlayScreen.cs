@@ -759,9 +759,9 @@ public sealed partial class PlayScreen : Screen
         // 鼠标自动隐藏需要持续接收鼠标移动事件；游玩按键则走 _UnhandledKeyInput。
         SetProcessInput(true);
 
-        // 打击音走 HitSound 总线，优先用皮肤里的样本
-        _sfx = new HitSfx(this, 12);
-        _sfx.LoadFromSkin(_skin?.Skin);
+        // 打击音走 HitSound 总线，按全局设置 + 单谱面打击音设置逐音符解析
+        _sfx = new HitSfx(this, 24);
+        _sfx.LoadForChart(_chart, _skin?.Skin);
 
         // 音乐走 Music 总线
         _audio = new AudioStreamPlayer { Bus = AudioBuses.Music };
@@ -3183,7 +3183,7 @@ public sealed partial class PlayScreen : Screen
                 note.Missed = false;
                 note.OwnerKey = sourceKey != Key.None ? sourceKey : ChooseOwnerKey(column);
                 note.HeadHitTime = pressTime;
-                if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
+                if (!_replaySeeking) _sfx.PlayNote(note.Data, 1f + column * 0.03f);
                 return;
             }
         }
@@ -3247,13 +3247,13 @@ public sealed partial class PlayScreen : Screen
                 ShowJudgeText(judge);
             }
 
-            if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
+            if (!_replaySeeking) _sfx.PlayNote(target.Data, 1f + column * 0.03f);
             return;
         }
 
         AddJudgement(judge, target);
         target.JudgeDone = true;   // 米判定完毕：按「米消失方式」决定何时移除
-        if (!_replaySeeking) _sfx.Play(1f + column * 0.03f);
+        if (!_replaySeeking) _sfx.PlayNote(target.Data, 1f + column * 0.03f);
     }
 
     /// <summary>只更新判定文字显示，不改变统计（长条头命中预览用）。</summary>
@@ -4524,7 +4524,7 @@ public sealed partial class PlayScreen : Screen
         var skinInfo = Settings.ResolveSkin();
         _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
 
-        _sfx.LoadFromSkin(_skin?.Skin);
+        _sfx.LoadForChart(_chart, _skin?.Skin);
         _area.RefreshSkinMetrics();
         _area.RefreshKeyLabels();
         RepositionHud();
