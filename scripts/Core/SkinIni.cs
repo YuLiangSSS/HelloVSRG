@@ -190,14 +190,28 @@ public sealed class ManiaSkinConfig
     public float LightPosition = 413;
     public int LightFramePerSecond = 60;
     public float ComboPosition = 111;
+    public float ScorePosition = 300;
     public float BarlineHeight = 1.2f;
     public bool JudgementLine = true;
+    public int SpecialStyle;
+    public int ComboBurstStyle = 1;
+    public bool SplitStages;
+    public float StageSeparation = 40f;
+    public bool SeparateScore = true;
+    public bool KeysUnderNotes;
+    public bool UpsideDown;
+    public bool KeyFlipWhenUpsideDown = true;
+    public bool NoteFlipWhenUpsideDown = true;
+    public readonly Dictionary<string, bool> FlipSettings = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, Color> NamedColour = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>mania-stage-light：按下按键时该列发出的光。</summary>
     public string StageLight = "";
     public string StageHint = "";
     public string StageLeft = "";
     public string StageRight = "";
+    public string StageBottom = "";
+    public string WarningArrow = "";
 
     /// <summary>LightingN（普通音符/面尾打击光）与 LightingL（长条按住光）。</summary>
     public string LightingN = "";
@@ -238,9 +252,25 @@ public sealed class ManiaSkinConfig
             case "StageHint": StageHint = value; return;
             case "StageLeft": StageLeft = value; return;
             case "StageRight": StageRight = value; return;
+            case "StageBottom": StageBottom = value; return;
+            case "WarningArrow": WarningArrow = value; return;
             case "ComboPosition": ComboPosition = Num(value); return;
+            case "ScorePosition": ScorePosition = Num(value); return;
             case "BarlineHeight": BarlineHeight = Num(value); return;
             case "JudgementLine": JudgementLine = value.Trim() == "1"; return;
+            case "KeysUnderNotes": KeysUnderNotes = value.Trim() == "1"; return;
+            case "UpsideDown": UpsideDown = value.Trim() == "1"; return;
+            case "SeparateScore": SeparateScore = value.Trim() == "1"; return;
+            case "SplitStages": SplitStages = value.Trim() == "1"; return;
+            case "StageSeparation": StageSeparation = Num(value); return;
+            case "KeyFlipWhenUpsideDown": KeyFlipWhenUpsideDown = value.Trim() == "1"; return;
+            case "NoteFlipWhenUpsideDown": NoteFlipWhenUpsideDown = value.Trim() == "1"; return;
+            case "SpecialStyle":
+                if (int.TryParse(value, out int specialStyle)) SpecialStyle = Math.Clamp(specialStyle, 0, 2);
+                return;
+            case "ComboBurstStyle":
+                if (int.TryParse(value, out int comboBurstStyle)) ComboBurstStyle = Math.Clamp(comboBurstStyle, 0, 2);
+                return;
         }
 
         if (key.StartsWith("NoteImage", StringComparison.Ordinal))
@@ -290,6 +320,17 @@ public sealed class ManiaSkinConfig
             {
                 Colour[index] = c;
             }
+            else if (TryColor(value, out var named))
+            {
+                NamedColour[key] = named;
+            }
+            return;
+        }
+
+        if (key.StartsWith("KeyFlipWhenUpsideDown", StringComparison.Ordinal)
+            || key.StartsWith("NoteFlipWhenUpsideDown", StringComparison.Ordinal))
+        {
+            FlipSettings[key] = value.Trim() == "1";
             return;
         }
 

@@ -71,6 +71,8 @@ Mapset/
 
 「元素控制」页可按皮肤文件夹格式（先支持 osu!）逐项控制皮肤元素：皮肤内元素 / 游戏默认 / 不使用。导入 `.osk` 时会自动识别格式；皮肤里有的元素默认选皮肤内元素，没有的选不使用。设置保存在皮肤目录的 `hellovsrelements.json`。
 
+「参数控制」页可按皮肤文件夹格式和 Key 数直接查看、修改 skin.ini 的 `[Mania]` 参数（版面、颜色、图片名、翻转等），改动立即写回 skin.ini 并刷新预览。
+
 > 轨道滚动方向等本游戏专用设置保存在皮肤目录的 `VSRGConfig.json`（与 `skin.ini` 分开）；默认皮肤存到游戏目录 `UserData/vsrgconfig_default.json`。
 
 行为对齐 osu!lazer 的 `LegacyManiaSkinDecoder`：

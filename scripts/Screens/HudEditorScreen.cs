@@ -60,17 +60,21 @@ public sealed partial class HudEditorScreen : Screen
         Hud,
         Skin,
         Elements,
+        Parameters,
     }
 
     private EditorPage _editorPage = EditorPage.Hud;
     private VBoxContainer _hudPage = null!;
     private VBoxContainer _skinPage = null!;
     private VBoxContainer _elementsPage = null!;
+    private VBoxContainer _parametersPage = null!;
     private SkinEditorScreen _skinEditor = null!;
     private SkinElementControlPanel _elementPanel = null!;
+    private SkinParameterControlPanel _parameterPanel = null!;
     private Button _hudTab = null!;
     private Button _skinTab = null!;
     private Button _elementsTab = null!;
+    private Button _parametersTab = null!;
 
     private Control _header = null!;
     private Control _leftPanel = null!;
@@ -150,9 +154,11 @@ public sealed partial class HudEditorScreen : Screen
         _hudTab = MakeEditorTab(Ui.T("editor.tabHud"), EditorPage.Hud);
         _skinTab = MakeEditorTab(Ui.T("editor.tabSkin"), EditorPage.Skin);
         _elementsTab = MakeEditorTab(Ui.T("editor.tabElements"), EditorPage.Elements);
+        _parametersTab = MakeEditorTab(Ui.T("editor.tabParameters"), EditorPage.Parameters);
         tabs.AddChild(_hudTab);
         tabs.AddChild(_skinTab);
         tabs.AddChild(_elementsTab);
+        tabs.AddChild(_parametersTab);
         tabs.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         leftRoot.AddChild(tabs);
 
@@ -180,6 +186,10 @@ public sealed partial class HudEditorScreen : Screen
         _elementsPage.AddThemeConstantOverride("separation", 8);
         leftBox.AddChild(_elementsPage);
 
+        _parametersPage = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _parametersPage.AddThemeConstantOverride("separation", 8);
+        leftBox.AddChild(_parametersPage);
+
         BuildLeftPanel(_hudPage);
 
         _skinEditor = new SkinEditorScreen();
@@ -194,6 +204,11 @@ public sealed partial class HudEditorScreen : Screen
         _elementsPage.AddChild(_elementPanel);
         _elementPanel.Build(_skin!, () => _play?.RefreshSkinFromElementSettings());
         _elementsPage.Visible = false;
+
+        _parameterPanel = new SkinParameterControlPanel();
+        _parametersPage.AddChild(_parameterPanel);
+        _parameterPanel.Build(_skin!, () => _play?.RefreshSkinFromElementSettings());
+        _parametersPage.Visible = false;
         SwitchEditorPage(StartOnSkinPage ? EditorPage.Skin : EditorPage.Hud);
 
         // 右：回放画面（PlayScreen 带 Autoplay）。
@@ -405,6 +420,8 @@ public sealed partial class HudEditorScreen : Screen
         if (_hudPage != null) _hudPage.Visible = page == EditorPage.Hud;
         if (_skinPage != null) _skinPage.Visible = page == EditorPage.Skin;
         if (_elementsPage != null) _elementsPage.Visible = page == EditorPage.Elements;
+        if (_parametersPage != null) _parametersPage.Visible = page == EditorPage.Parameters;
+        if (page == EditorPage.Parameters) _parameterPanel?.RefreshFormatFromConfig();
         ApplyEditorPageState();
         RefreshEditorTabStyles();
     }
@@ -427,6 +444,7 @@ public sealed partial class HudEditorScreen : Screen
         StyleEditorTab(_hudTab, _editorPage == EditorPage.Hud);
         StyleEditorTab(_skinTab, _editorPage == EditorPage.Skin);
         StyleEditorTab(_elementsTab, _editorPage == EditorPage.Elements);
+        StyleEditorTab(_parametersTab, _editorPage == EditorPage.Parameters);
     }
 
     private static void StyleEditorTab(Button button, bool selected)
