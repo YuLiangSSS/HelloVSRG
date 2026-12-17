@@ -26,7 +26,12 @@ public sealed class Autoplay
     private readonly List<NoteState> _states = new();
     private readonly List<TimelineEvent> _timeline = new();
     private readonly int[] _heldCounts;
+    private readonly double[] _tapPressedUntil;
+    private readonly bool[] _tapPressedNow;
     private int _eventCursor;
+
+    /// <summary>普通米 note 的模拟按压时长（毫秒）：让按下光效看得到，下一次 Advance 后自动松开。</summary>
+    private const double TapPressMs = 80;
 
     /// <summary>回放歌曲时间（毫秒）。</summary>
     public double Time { get; private set; }
@@ -61,10 +66,18 @@ public sealed class Autoplay
     public bool IsHeld(int column)
         => column >= 0 && column < _heldCounts.Length && _heldCounts[column] > 0;
 
+    /// <summary>模拟按键是否处于按下状态：长条从面头到面尾，米 note 短按一下。</summary>
+    public bool IsPressed(int column)
+        => column >= 0 && column < _heldCounts.Length
+           && (_heldCounts[column] > 0 || _tapPressedNow[column] || Time < _tapPressedUntil[column]);
+
     public Autoplay(ChartInfo chart, JudgeSet judgeSet, int keyCount, ChartNote[]? notes = null)
     {
         _judgeSet = judgeSet;
         _heldCounts = new int[Math.Max(1, keyCount)];
+        _tapPressedUntil = new double[Math.Max(1, keyCount)];
+        _tapPressedNow = new bool[Math.Max(1, keyCount)];
+        Array.Fill(_tapPressedUntil, double.NegativeInfinity);
         JudgeCounts = new int[judgeSet.Windows.Count];
 
         foreach (var note in notes ?? chart.Notes)
@@ -114,7 +127,10 @@ public sealed class Autoplay
         }
 
         _eventCursor = 0;
+        Array.Fill(_tapPressedUntil, double.NegativeInfinity);
+        Array.Clear(_tapPressedNow, 0, _tapPressedNow.Length);
         ProcessEventsThrough(Time);
+        Array.Clear(_tapPressedNow, 0, _tapPressedNow.Length);
     }
 
     /// <summary>推进回放，delta 为真实秒数。</summary>
@@ -122,6 +138,7 @@ public sealed class Autoplay
     {
         if (!Playing) return;
 
+        Array.Clear(_tapPressedNow, 0, _tapPressedNow.Length);
         double target = Time + delta * 1000.0 * Rate;
         ProcessEventsThrough(target);
         Time = target;
@@ -154,6 +171,11 @@ public sealed class Autoplay
 
         if (!state.Data.IsHold)
         {
+            if (state.Data.Column >= 0 && state.Data.Column < _tapPressedUntil.Length)
+            {
+                _tapPressedUntil[state.Data.Column] = state.Data.Time + TapPressMs;
+                _tapPressedNow[state.Data.Column] = true;
+            }
             RegisterJudge(0, 0, new NoteVerdict { Judge = 0, Hit = true });
             return;
         }

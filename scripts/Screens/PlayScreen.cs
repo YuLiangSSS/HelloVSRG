@@ -1867,6 +1867,7 @@ public sealed partial class PlayScreen : Screen
         // 重置可视音符列表：清空后按新时间重新填充窗口
         _visual.Clear();
         _hitLights.Clear();
+        Array.Clear(_keyHeld, 0, _keyHeld.Length);
         _nextIndex = 0;
         UpdateAutoplayVisual();
 
@@ -2187,12 +2188,36 @@ public sealed partial class PlayScreen : Screen
     /// </summary>
     private void UpdateAutoplayVisual()
     {
+        // 按键模拟：让轨道光效等按键反馈跟着自动回放亮起。
+        // 长条由 Autoplay 的按住计数维持在面头到面尾，米 note 由 TapPressMs 短按一下。
+        for (int c = 0; c < _keyHeld.Length; c++)
+        {
+            bool pressed = c < _keyCount && _autoplay != null && _autoplay.IsPressed(c);
+            if (pressed && !_keyHeld[c]) _hitLights.Add(new HitLightFx(c, _songTime));
+            _keyHeld[c] = pressed;
+        }
+
         // 进入可视区：时间差小于滚动时长的音符都放进来（可能跨帧一次进多个）
         while (_nextIndex < _notes.Length
                && VisualScrollDistance(_songTime, _notes[_nextIndex].Time) <= EffectiveScrollMs * 1.15)
         {
             _visual.Add(new RuntimeNote { Data = _notes[_nextIndex] });
             _nextIndex++;
+        }
+
+        foreach (var note in _visual)
+        {
+            if (!note.Data.IsHold) continue;
+            if (_songTime >= note.Data.Time && _songTime < note.Data.EndTime)
+            {
+                note.Hit = true;
+                note.Holding = true;
+                note.HeadHitTime = note.Data.Time;
+            }
+            else if (_songTime >= note.Data.EndTime)
+            {
+                note.Holding = false;
+            }
         }
 
         // 已越过判定线（长条则尾部也越过）的音符移出可视区
