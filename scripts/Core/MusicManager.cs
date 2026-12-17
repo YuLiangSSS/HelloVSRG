@@ -85,6 +85,11 @@ public sealed partial class MusicManager : Node
     /// <summary>当前是否处于「结算页接续播放」状态。</summary>
     public bool IsContinuationActive => _stopAfterCurrent;
 
+    /// <summary>皮肤编辑器实时预览的自动回放：歌曲播完不切歌，由 PlayScreen 统一从头重播。</summary>
+    private bool _autoplayPreviewLoop;
+
+    public void SetAutoplayPreviewLoop(bool enabled) => _autoplayPreviewLoop = enabled;
+
     /// <summary>当前歌曲是否已经自然播放结束（用于回到选歌时重新起预览）。</summary>
     public bool HasEnded { get; private set; }
 
@@ -585,6 +590,9 @@ public sealed partial class MusicManager : Node
         }
 
         if (_paused) return;
+
+        // 皮肤编辑器实时预览：自然播完不按全局切歌方式切歌，等 PlayScreen 把谱面和音频一起从头重播。
+        if (_autoplayPreviewLoop) return;
 
         // 选歌界面：始终循环当前选曲的预览（从预览点重新开始），不跟随全局切歌方式
         if (PreviewMode && CurrentSong != null)

@@ -595,6 +595,7 @@ public sealed partial class PlayScreen : Screen
         // 判定集：按设置解析（跟随谱面 OD 或用户选定的规则集）
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
         _autoplay = autoplay;
+        if (SuppressAudio) (Game.Instance?.Music ?? MusicManager.Instance)?.SetAutoplayPreviewLoop(true);
         _hudConfig = HudConfig.ForCurrentSkin();
         _mechanics = _judgeSet.HoldMechanics.Clone();
         _judgeCounts = new int[_judgeSet.Windows.Count];
@@ -1916,6 +1917,7 @@ public sealed partial class PlayScreen : Screen
             var music = Game.Instance?.Music ?? MusicManager.Instance;
             if (music != null) music.ResumeAt(_autoplay?.Time ?? 0);
         }
+        if (SuppressAudio) (Game.Instance?.Music ?? MusicManager.Instance)?.SetAutoplayPreviewLoop(false);
         ShowGameplayCursor();
         _audio?.Stop();
         _weatherAudio?.StopAll();
@@ -4843,6 +4845,15 @@ public sealed partial class PlayScreen : Screen
         _autoplayFrozen = false;
         SeekAutoplay(0);
         if (_autoplay != null) _autoplay.Playing = true;
+        if (SuppressAudio)
+        {
+            var music = Game.Instance?.Music ?? MusicManager.Instance;
+            if (music?.CurrentSong != null)
+            {
+                music.Stop();
+                music.PlayFromStart(music.CurrentSong, _chart);
+            }
+        }
         _judgeTimer = 0;
         _lastJudge = 0;
         _lastJudgeIndex = -1;
