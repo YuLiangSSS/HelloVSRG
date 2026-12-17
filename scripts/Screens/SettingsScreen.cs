@@ -47,6 +47,7 @@ public sealed partial class SettingsScreen : Screen
     private Label _statusLabel = null!;
 
     private double _statusTimer;
+    private HitSfx? _hitSoundPreview;
 
     // 设置搜索
     private LineEdit _searchEdit = null!;
@@ -609,7 +610,7 @@ public sealed partial class SettingsScreen : Screen
             Settings.VolumeSfx, Settings.SetVolumeSfx, 0.85, UiSounds.Click));
 
         box.AddChild(MakeVolumeRow("settings.volumeHit",
-            Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.0, UiSounds.Switch));
+            Settings.VolumeHitSound, Settings.SetVolumeHitSound, 0.0, PlayHitSoundPreview));
 
         box.AddChild(MakeVolumeRow("settings.musicFocusDuck",
             Settings.MusicFocusDuck, Settings.SetMusicFocusDuck, 1.0, null));
@@ -718,11 +719,21 @@ public sealed partial class SettingsScreen : Screen
             var button = Ui.MakeButton(Ui.T("settings.preview"), preview, 15);
             button.CustomMinimumSize = new Vector2(0, 40);
             button.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            // 试听按钮自己发声（例如打击音试听），不让 AttachToButtons 再叠一层通用点击音。
+            UiSounds.MarkCustomSound(button);
             row.AddChild(button);
         }
 
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         return row;
+    }
+
+    /// <summary>「打击音」试听：与游玩同款打击音，走 HitSound 总线，随「打击音」音量变化。</summary>
+    private void PlayHitSoundPreview()
+    {
+        _hitSoundPreview ??= new HitSfx(this, 3);
+        _hitSoundPreview.LoadFromSkin(Settings.ResolveSkin());
+        _hitSoundPreview.Play(1f);
     }
 
     // ---------- 游玩 ----------

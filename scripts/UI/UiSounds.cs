@@ -14,6 +14,7 @@ namespace HelloVSRG.UI;
 public sealed class UiSounds
 {
     private static UiSounds? _instance;
+    private const string CustomSoundMeta = "ui_sound_custom";
 
     private readonly List<AudioStreamPlayer> _players = new();
     private int _next;
@@ -194,7 +195,7 @@ public sealed class UiSounds
         if (root is BaseButton button && button is not KeyBindButton && button is not SignalSwitch)
         {
             // 避免重复挂
-            if (!button.HasMeta("ui_sound"))
+            if (!button.HasMeta("ui_sound") && !button.HasMeta(CustomSoundMeta))
             {
                 button.SetMeta("ui_sound", true);
                 button.Pressed += Click;
@@ -211,6 +212,12 @@ public sealed class UiSounds
 
         foreach (var child in root.GetChildren()) AttachToButtons(child);
     }
+
+    /// <summary>
+    /// 标记按钮自己负责发声：AttachToButtons 不给它挂通用点击音。
+    /// 用于「试听」这类要播指定音效的按钮，免得和默认按钮音叠在一起。
+    /// </summary>
+    public static void MarkCustomSound(BaseButton button) => button.SetMeta(CustomSoundMeta, true);
 
     private static void AttachChildButtons(Node child) => AttachToButtons(child);
 
