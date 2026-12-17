@@ -22,6 +22,7 @@ public sealed partial class SkinParameterControlPanel : VBoxContainer
     private OptionButton _formatOption = null!;
     private OptionButton _keyOption = null!;
     private VBoxContainer _fieldsBox = null!;
+    private List<int> _keyCounts = new();
     private int _keyCount = 4;
     private Action? _onChanged;
 
@@ -64,17 +65,17 @@ public sealed partial class SkinParameterControlPanel : VBoxContainer
         keyRow.AddChild(keyLabel);
 
         _keyOption = Ui.MakeOption(15);
-        var keyCounts = AvailableKeyCounts();
-        var keyLabels = new string[keyCounts.Count];
-        for (int i = 0; i < keyCounts.Count; i++) keyLabels[i] = $"{keyCounts[i]}K";
+        _keyCounts = AvailableKeyCounts();
+        var keyLabels = new string[_keyCounts.Count];
+        for (int i = 0; i < _keyCounts.Count; i++) keyLabels[i] = $"{_keyCounts[i]}K";
         Ui.FillOption(_keyOption, keyLabels);
-        int keyIndex = keyCounts.IndexOf(_keyCount);
-        if (keyIndex < 0 && keyCounts.Count > 0) { _keyCount = keyCounts[0]; keyIndex = 0; }
+        int keyIndex = _keyCounts.IndexOf(_keyCount);
+        if (keyIndex < 0 && _keyCounts.Count > 0) { _keyCount = _keyCounts[0]; keyIndex = 0; }
         _keyOption.Selected = Math.Max(0, keyIndex);
         _keyOption.ItemSelected += index =>
         {
-            if (index < 0 || index >= keyCounts.Count) return;
-            _keyCount = keyCounts[(int)index];
+            if (index < 0 || index >= _keyCounts.Count) return;
+            _keyCount = _keyCounts[(int)index];
             RebuildFields();
         };
         keyRow.AddChild(_keyOption);
@@ -99,6 +100,23 @@ public sealed partial class SkinParameterControlPanel : VBoxContainer
         _formatConfig.Format = cfg.Format;
         int idx = Array.IndexOf(SkinElementCatalog.FormatIds, cfg.Format);
         if (idx >= 0) _formatOption.Selected = idx;
+        RebuildFields();
+    }
+
+    /// <summary>进入编辑器时，Key 数默认显示自动回放实际使用的键数（含转谱 Mod 后的结果）。</summary>
+    public void SetPreviewKeyCount(int keyCount)
+    {
+        if (keyCount < 1 || keyCount > 18) return;
+        if (!_keyCounts.Contains(keyCount))
+        {
+            _keyCounts.Add(keyCount);
+            _keyCounts.Sort();
+            var labels = new string[_keyCounts.Count];
+            for (int i = 0; i < _keyCounts.Count; i++) labels[i] = $"{_keyCounts[i]}K";
+            Ui.FillOption(_keyOption, labels);
+        }
+        _keyCount = keyCount;
+        _keyOption.Selected = _keyCounts.IndexOf(keyCount);
         RebuildFields();
     }
 

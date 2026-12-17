@@ -987,7 +987,12 @@ public sealed partial class HudEditorScreen : Screen
         }
 
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
-        _autoplay = new Autoplay(chart, _judgeSet, chart.KeyCount);
+        // 预览按当前选歌的 Mod 转谱后的谱面来，Key 数也按转谱后的结果。
+        var previewMods = Settings.CurrentMods().Clone();
+        previewMods.FreezeRandomSeeds();
+        var previewNotes = previewMods.Apply(chart, chart.Notes, out int previewKeyCount);
+        previewKeyCount = Mathf.Clamp(previewKeyCount, 1, 18);
+        _autoplay = new Autoplay(chart, _judgeSet, previewKeyCount, previewNotes);
         _autoplay.Playing = true;
         double startMs = useExternalMusic ? music!.DisplayPositionMs : 0;
         if (startMs <= 0 && chart.Notes.Length > 0)
@@ -998,7 +1003,8 @@ public sealed partial class HudEditorScreen : Screen
         _play.EmbeddedPreview = true;
         // 有外部歌曲时不再加载自己的音频，直接用 MusicManager 正在播的时间节点做视觉预览。
         _play.SuppressAudio = useExternalMusic;
-        _play.Setup(chart, _autoplay);
+        _play.Setup(chart, _autoplay, previewMods);
+        _parameterPanel?.SetPreviewKeyCount(_play.KeyCount);
         _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         holder.AddChild(_play);
         _play.ApplyHudConfig(_config);
