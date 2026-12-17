@@ -1913,7 +1913,8 @@ public sealed partial class PlayScreen : Screen
         if (_autoplayFrozenExternalMusic)
         {
             _autoplayFrozenExternalMusic = false;
-            (Game.Instance?.Music ?? MusicManager.Instance)?.ResumeKeep();
+            var music = Game.Instance?.Music ?? MusicManager.Instance;
+            if (music != null) music.ResumeAt(_autoplay?.Time ?? 0);
         }
         ShowGameplayCursor();
         _audio?.Stop();
@@ -4656,7 +4657,7 @@ public sealed partial class PlayScreen : Screen
                 var music = Game.Instance?.Music ?? MusicManager.Instance;
                 if (music != null && music.IsPlaying)
                 {
-                    music.PauseKeep();
+                    music.PauseImmediate();
                     _autoplayFrozenExternalMusic = true;
                 }
             }
@@ -4670,7 +4671,8 @@ public sealed partial class PlayScreen : Screen
             _audio.StreamPaused = false;
             if (_autoplayFrozenExternalMusic)
             {
-                (Game.Instance?.Music ?? MusicManager.Instance)?.ResumeKeep();
+                var music = Game.Instance?.Music ?? MusicManager.Instance;
+                if (music != null) music.ResumeAt(_autoplay?.Time ?? 0);
                 _autoplayFrozenExternalMusic = false;
             }
             _weatherAudio?.SetPaused(false);

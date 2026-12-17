@@ -406,6 +406,35 @@ public sealed partial class MusicManager : Node
             SetVoiceGain(_active, 1f);
     }
 
+    /// <summary>自动回放实时预览用：立即暂停（无淡出），返回暂停时的播放位置（毫秒）。</summary>
+    public double PauseImmediate()
+    {
+        double pos = PositionMs;
+        _pauseMs = pos;
+        _paused = true;
+        _pauseFadingOut = false;
+        _stoppingIntentionally = true;
+        CancelVoiceFade(_active);
+        _active?.Player.Stop();
+        return pos;
+    }
+
+    /// <summary>自动回放实时预览用：从指定歌曲时间立即恢复（无淡入），用于暂停后的重新对齐。</summary>
+    public void ResumeAt(double positionMs)
+    {
+        if (!_paused) return;
+        _paused = false;
+        _pauseFadingOut = false;
+        _stoppingIntentionally = false;
+        CancelVoiceFade(_active);
+        if (_active?.Player.Stream == null) return;
+
+        double maxMs = Math.Max(0, Duration * 1000.0);
+        _pauseMs = Math.Clamp(positionMs, 0, maxMs);
+        SetVoiceGain(_active, 1f);
+        _active.Player.Play((float)(_pauseMs / 1000.0));
+    }
+
     /// <summary>听歌模式：播放/暂停切换。</summary>
     public void TogglePause()
     {
