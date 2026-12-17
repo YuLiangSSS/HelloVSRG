@@ -332,13 +332,28 @@ public sealed partial class SkinEditorScreen : Screen
             0.0, 1.0, 0.01, _tuning.LaneLightOpacity,
             v => { _tuning.LaneLightOpacity = (float)v; ApplyAndPreview(); }));
 
-        var useSkinColor = new SignalSwitch
+        var colorModeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(42)) };
+        colorModeRow.AddThemeConstantOverride("separation", 10);
+        var colorModeLabel = Ui.MakeLabel(Ui.T("skin.laneLightColorMode"), 15, Ui.Text);
+        colorModeLabel.CustomMinimumSize = new Vector2(Ui.Px(150), 0);
+        colorModeLabel.VerticalAlignment = VerticalAlignment.Center;
+        colorModeRow.AddChild(colorModeLabel);
+
+        var colorModeOption = Ui.MakeOption(15);
+        colorModeOption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Ui.FillOption(colorModeOption,
+            Ui.T("skin.laneLightColorModeSkin"),
+            Ui.T("skin.laneLightColorModeCustom"),
+            Ui.T("skin.laneLightColorModeOff"));
+        colorModeOption.Selected = (int)_tuning.EffectiveLaneLightColorSource;
+        colorModeOption.ItemSelected += index =>
         {
-            Text = Ui.T("skin.laneLightUseSkin"),
-            ButtonPressed = _tuning.LaneLightUseSkinColor,
+            var source = (LaneLightColorSource)Mathf.Clamp((int)index, 0, 2);
+            _tuning.SetLaneLightColorSource(source);
+            ApplyAndPreview();
         };
-        useSkinColor.Toggled += on => { _tuning.LaneLightUseSkinColor = on; ApplyAndPreview(); };
-        _paramBox.AddChild(useSkinColor);
+        colorModeRow.AddChild(colorModeOption);
+        _paramBox.AddChild(colorModeRow);
 
         var colorRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, Ui.Px(40)) };
         colorRow.AddThemeConstantOverride("separation", 12);
@@ -356,7 +371,8 @@ public sealed partial class SkinEditorScreen : Screen
         colorPicker.ColorChanged += c =>
         {
             _tuning.LaneLightColor = c.ToHtml(false);
-            _tuning.LaneLightUseSkinColor = false;
+            _tuning.SetLaneLightColorSource(LaneLightColorSource.Custom);
+            colorModeOption.Selected = (int)LaneLightColorSource.Custom;
             ApplyAndPreview();
         };
         colorRow.AddChild(colorPicker);
@@ -857,10 +873,12 @@ public sealed partial class SkinEditorScreen : Screen
             }
 
             // 轨道光效预览（从判定线向上渐隐）
+            var lightSource = _tuning.EffectiveLaneLightColorSource;
+            if (lightSource != LaneLightColorSource.Off)
             {
                 float glowH = (judgeY - top) * Math.Clamp(_tuning.LaneLightHeight, 0.02f, 0.8f);
                 float glowA = Math.Clamp(_tuning.LaneLightOpacity, 0f, 1f);
-                Color glowColor = _tuning.LaneLightUseSkinColor
+                Color glowColor = lightSource == LaneLightColorSource.Skin
                     ? new Color(0.45f, 0.72f, 0.95f)
                     : new Color(_tuning.LaneLightColor);
 

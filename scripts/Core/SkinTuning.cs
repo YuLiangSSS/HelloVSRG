@@ -17,6 +17,19 @@ public enum HoldTailRenderMode
     OsuNative = 1,
 }
 
+/// <summary>轨道光效（按下时的渐变光）的颜色来源。</summary>
+public enum LaneLightColorSource
+{
+    /// <summary>使用皮肤自带的 ColumnLight（ColourLightN）颜色。</summary>
+    Skin = 0,
+
+    /// <summary>使用游戏设置里的自定义轨道光颜色。</summary>
+    Custom = 1,
+
+    /// <summary>不使用轨道光效。</summary>
+    Off = 2,
+}
+
 /// <summary>
 /// 皮肤微调参数。参考 YAVSRG 的 noteskin 配置：
 /// 只存「相对布局量」（列宽比例等），这样换分辨率不用重调。
@@ -133,10 +146,33 @@ public sealed class SkinTuning
     /// <summary>光效最大不透明度（0~1）。</summary>
     public float LaneLightOpacity { get; set; } = 0.55f;
 
-    /// <summary>是否跟随皮肤自带的 ColumnLight 颜色。</summary>
+    /// <summary>旧版：是否跟随皮肤自带的 ColumnLight 颜色。保留用于兼容旧存档。</summary>
     public bool LaneLightUseSkinColor { get; set; } = true;
 
-    /// <summary>自定义光效颜色（hex，LaneLightUseSkinColor = false 时生效）。</summary>
+    /// <summary>
+    /// 轨道光效颜色来源（LaneLightColorSource）。-1 = 旧存档没有该字段，按 LaneLightUseSkinColor 迁移。
+    /// </summary>
+    public int LaneLightColorMode { get; set; } = -1;
+
+    /// <summary>实际生效的轨道光效颜色来源。</summary>
+    [JsonIgnore]
+    public LaneLightColorSource EffectiveLaneLightColorSource
+    {
+        get
+        {
+            if (Enum.IsDefined(typeof(LaneLightColorSource), LaneLightColorMode))
+                return (LaneLightColorSource)LaneLightColorMode;
+            return LaneLightUseSkinColor ? LaneLightColorSource.Skin : LaneLightColorSource.Custom;
+        }
+    }
+
+    public void SetLaneLightColorSource(LaneLightColorSource source)
+    {
+        LaneLightColorMode = (int)source;
+        LaneLightUseSkinColor = source == LaneLightColorSource.Skin;
+    }
+
+    /// <summary>自定义光效颜色（hex，LaneLightColorSource.Custom 时生效）。</summary>
     public string LaneLightColor { get; set; } = "ff5838";
 
     public static SkinTuning Default => new();

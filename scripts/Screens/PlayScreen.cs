@@ -5811,6 +5811,8 @@ public sealed partial class PlayScreen : Screen
                 return;
 
             var tuning = _game._tuning;
+            var lightSource = tuning.EffectiveLaneLightColorSource;
+            if (lightSource == LaneLightColorSource.Off) return;
             float distance = up ? Mathf.Max(1, Size.Y - judgeY) : judgeY;
             float height = distance * Mathf.Clamp(tuning.LaneLightHeight, 0.02f, 0.8f);
             if (height < 1) return;
@@ -5819,7 +5821,7 @@ public sealed partial class PlayScreen : Screen
             if (alpha <= 0.001f) return;
 
             Color color;
-            if (!tuning.LaneLightUseSkinColor && tuning.LaneLightColor.Length >= 6)
+            if (lightSource == LaneLightColorSource.Custom && tuning.LaneLightColor.Length >= 6)
             {
                 if (!string.Equals(_laneLightColorHex, tuning.LaneLightColor, StringComparison.Ordinal))
                 {
