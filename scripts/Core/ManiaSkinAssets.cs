@@ -504,11 +504,12 @@ public sealed class ManiaSkinAssets
     /// <summary>
     /// 判定线位置：osu 的 HitPosition 是从顶部算的 Y（480 高度内），
     /// 所以 480 表示最下方。这里换算成「从底部算的距离」再返回给绘制层。
+    /// 与 lazer 的 LegacyManiaSkinDecoder 一致：读取时先把 HitPosition 限制在 240..480。
     /// </summary>
     public float HitPositionFromBottom()
-        => LogicalHeight - Mathf.Clamp(Config.HitPosition, 240f, LogicalHeight);
+        => LogicalHeight - HitPositionFromTop();
 
-    /// <summary>判定线距顶部的高度（480 坐标系）。</summary>
+    /// <summary>判定线距顶部的高度（480 坐标系），范围与 lazer 的 HitPosition 同样限制在 240..480。</summary>
     public float HitPositionFromTop()
-        => Mathf.Clamp(Config.HitPosition, 0f, LogicalHeight);
+        => Mathf.Clamp(Config.HitPosition, 240f, LogicalHeight);
 }

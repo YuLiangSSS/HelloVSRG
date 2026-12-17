@@ -5117,10 +5117,10 @@ public sealed partial class PlayScreen : Screen
                 var skin = _game._skin;
                 if (skin is { HasKeyModeConfig: true })
                 {
-                    // HitPosition 是 480 坐标系里距顶部的 Y；等比缩放到画布高度
+                    // HitPosition 是 480 坐标系里距顶部的 Y；按整块画布高度换算（与 lazer 的
+                    // LegacyManiaSkinDecoder 一样先裁到 240..480）。它只移动判定线，不参与缩放。
                     float scale = Size.Y / ManiaSkinAssets.LogicalHeight;
-                    float y = skin.Config.HitPosition * scale;
-                    return Mathf.Clamp(y, Size.Y * 0.35f, Size.Y * 0.98f);
+                    return skin.HitPositionFromTop() * scale;
                 }
 
                 return Size.Y * Mathf.Clamp(_game._tuning.JudgeLineRatio, 0.5f, 0.98f);
@@ -5218,8 +5218,10 @@ public sealed partial class PlayScreen : Screen
                 return;
             }
 
-            // osu 布局：列宽来自皮肤，按 480 高度坐标系等比缩放到画布
-            float scale = JudgeY / ManiaSkinAssets.LogicalHeight;
+            // osu 布局：列宽来自皮肤，按 480 高度坐标系等比缩放到画布。
+            // 缩放必须用整块画布高度（固定），不能用 JudgeY——HitPosition 只决定判定线在哪，
+            // 不会改变轨道宽度/音符大小（lazer 的 HitPosition 是 HitPositionPaddedContainer 的 padding）。
+            float scale = SkinScale();
 
             // osu 的 playfield 是 640x480，ColumnStart 是 480 高坐标系里的 X，
             // 直接按 scale 放大即可；轨道总宽同样放大。
@@ -5299,9 +5301,9 @@ public sealed partial class PlayScreen : Screen
         }
 
         /// <summary>皮肤逻辑尺寸到实际像素的缩放。osu 的数值基于 480 高的 playfield，
-        /// 我们的画布更高，所以按判定线高度 / 480 整体等比缩放一次。
+        /// 按画布高度 / 480 整体等比缩放；与 HitPosition 无关（判定线位置不缩放任何皮肤元素）。
         /// </summary>
-        private float SkinScale() => JudgeY / ManiaSkinAssets.LogicalHeight;
+        private float SkinScale() => Size.Y / ManiaSkinAssets.LogicalHeight;
 
         public int ColumnAt(Vector2 position)
         {
