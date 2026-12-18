@@ -1,9 +1,12 @@
 using Godot;
 
+using Realms;
+
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -32,6 +35,7 @@ public static class LazerLibrary
     private sealed class CatalogEntry
     {
         public string Signature = "";
+        public string ContentStamp = "";
         public int GroupingVersion = CatalogGroupingVersion;
         public List<SongSet> Sets = new();
     }
@@ -135,8 +139,15 @@ public static class LazerLibrary
 
             MigrateLegacyCatalog(full);
             var fromDisk = LoadCatalog(full);
-            if (fromDisk != null && fromDisk.Signature == ComputeSignature(full))
+            if (fromDisk != null && IsCatalogStillValid(full, fromDisk, signature))
             {
+                // lazer 运行过之后只是文件元数据变了、曲库目录没变：刷新签名，下次直接命中。
+                if (fromDisk.Signature != signature)
+                {
+                    fromDisk.Signature = signature;
+                    SaveCatalog(full, fromDisk);
+                }
+
                 lock (Gate)
                 {
                     Memory[full] = fromDisk;
@@ -211,6 +222,7 @@ public static class LazerLibrary
         var entry = new CatalogEntry
         {
             Signature = ComputeSignature(full),
+            ContentStamp = sets.Count > 0 ? ComputeRealmContentStamp(full) : "",
             Sets = CloneSets(sets),
         };
 
@@ -282,6 +294,70 @@ public static class LazerLibrary
         }
     }
 
+    /// <summary>
+    /// 判断磁盘目录还能不能用。除了原始文件签名，还允许用「Realm 内容指纹」兜底：
+    /// lazer 每次启动都会写 realm（RealmFileStore 清理、在线数据更新、星数补算……），
+    /// 文件 LastWriteTime 每次都会变，但真正决定曲库的谱包/谱面集合没有变。
+    /// 只看 mtime 会让 64MB 的目录缓存作废，重新逐张解析 2.5 万个 set / 9 万个 beatmap（需要几分钟）。
+    /// </summary>
+    private static bool IsCatalogStillValid(string realmPath, CatalogEntry entry, string signature)
+    {
+        if (entry.Signature == signature) return true;
+        if (string.IsNullOrEmpty(entry.ContentStamp)) return false;
+
+        string current = ComputeRealmContentStamp(realmPath);
+        return current.Length > 0 && string.Equals(current, entry.ContentStamp, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 当前 Realm 的曲库内容指纹：只取 BeatmapSet.Hash 和 Beatmap.Hash 的集合（整份集合排序后 SHA-256）。
+    /// 不读 .osu 文件，只扫 Realm 的字符串列（约 1 秒，远小于整库解析的几分钟）；用来判断 lazer 的写入有没有改到曲库目录。
+    /// 新增/删除谱包或谱面都会变，纯内部写入（星数、在线状态、文件清理）不会变。
+    /// </summary>
+    private static string ComputeRealmContentStamp(string realmPath)
+    {
+        try
+        {
+            using var realm = Realm.GetInstance(new RealmConfiguration(realmPath)
+            {
+                IsReadOnly = true,
+                IsDynamic = true,
+            });
+
+            var tokens = new List<string>();
+            foreach (var set in realm.DynamicApi.All("BeatmapSet"))
+            {
+                string setHash = DynamicStr(set, "Hash");
+                if (setHash.Length > 0) tokens.Add("S|" + setHash);
+
+                foreach (var map in set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps"))
+                {
+                    string mapHash = DynamicStr(map, "Hash");
+                    if (mapHash.Length > 0) tokens.Add("B|" + mapHash);
+                }
+            }
+
+            tokens.Sort(StringComparer.Ordinal);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (string token in tokens)
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(token));
+                hash.AppendData(new byte[] { 10 });
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static string DynamicStr(IRealmObjectBase obj, string prop)
+    {
+        try { return obj.DynamicApi.Get<string>(prop) ?? ""; }
+        catch { return ""; }
+    }
+
     private static string CatalogFile(string realmPath)
     {
         string hash = LazerRealmWriter.Sha256(Encoding.UTF8.GetBytes(realmPath));
@@ -327,6 +403,7 @@ public static class LazerLibrary
             var model = new CatalogModel
             {
                 Signature = entry.Signature,
+                ContentStamp = entry.ContentStamp,
                 GroupingVersion = entry.GroupingVersion,
             };
             foreach (var s in entry.Sets)
@@ -392,6 +469,7 @@ public static class LazerLibrary
             var entry = new CatalogEntry
             {
                 Signature = model.Signature,
+                ContentStamp = model.ContentStamp ?? "",
                 GroupingVersion = model.GroupingVersion,
             };
             foreach (var s in model.Sets)
@@ -445,6 +523,7 @@ public static class LazerLibrary
     private sealed class CatalogModel
     {
         public string Signature { get; set; } = "";
+        public string ContentStamp { get; set; } = "";
         public int GroupingVersion { get; set; }
         public List<SetModel> Sets { get; set; } = new();
     }
