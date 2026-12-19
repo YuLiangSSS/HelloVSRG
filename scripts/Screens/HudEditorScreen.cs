@@ -94,6 +94,12 @@ public sealed partial class HudEditorScreen : Screen
     /// <summary>从选歌界面的「皮肤编辑」进入时，直接打开皮肤页。</summary>
     public bool StartOnSkinPage { get; set; }
 
+    /// <summary>
+    /// 从暂停菜单进入时传入的暂停中 PlayScreen：直接用它当预览（同一个实例，冻结原状），
+    /// 不新建自动回放、不播放任何音频。
+    /// </summary>
+    public PlayScreen? PausedPreview { get; set; }
+
     private static readonly HudLayout.Element[] ElementOrder =
     {
         HudLayout.Element.JudgeCounter,
@@ -229,7 +235,8 @@ public sealed partial class HudEditorScreen : Screen
         _playHolderParent = body;
 
         BuildFullscreenOverlay();
-        StartAutoplay(playHolder);
+        if (PausedPreview != null) AttachPausedPreview(playHolder);
+        else StartAutoplay(playHolder);
     }
 
     private HudDragLayer _dragLayer = null!;
@@ -1021,6 +1028,43 @@ public sealed partial class HudEditorScreen : Screen
         _dragLayer.EmptyAreaClicked += ToggleFullscreen;
         _dragLayer.ProgressBarClicked += pos => _play?.SeekFromProgressBarGlobalPosition(pos);
         ApplyEditorPageState();
+    }
+
+    /// <summary>
+    /// 暂停菜单进来的皮肤编辑：把原来那个暂停中的 PlayScreen 直接装进预览容器。
+    /// 它已被 Game 冻结（ProcessMode 禁用、暂停层隐藏），这里绝不能创建 Autoplay 或播放音频。
+    /// </summary>
+    private void AttachPausedPreview(Control holder)
+    {
+        var play = PausedPreview!;
+        PausedPreview = null;
+        _play = play;
+        _judgeSet = play.JudgeSetRef;
+
+        _parameterPanel?.SetPreviewKeyCount(_play.KeyCount);
+        _skinEditor?.SetPreviewKeyCount(_play.KeyCount);
+        holder.AddChild(_play);
+        _play.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _play.Visible = true;
+        _play.ApplyHudConfig(_config);
+
+        _dragLayer = new HudDragLayer();
+        Ui.Fill(_dragLayer);
+        holder.AddChild(_dragLayer);
+        _dragLayer.Setup(_play, _config, _selected);
+        _dragLayer.Select(_selected);
+        _dragLayer.DragCommitted += () => { HudConfig.Save(_skin!, _config); SetStatus(Ui.T("hud.applied")); };
+        _dragLayer.ElementClicked += SelectElement;
+        _dragLayer.EmptyAreaClicked += ToggleFullscreen;
+        _dragLayer.ProgressBarClicked += pos => _play?.SeekFromProgressBarGlobalPosition(pos);
+        ApplyEditorPageState();
+    }
+
+    /// <summary>返回暂停中的游玩界面前，把原 PlayScreen 从编辑器预览容器里摘出来（不释放）。</summary>
+    public void ReleasePausedPreview()
+    {
+        if (_play != null && _play.GetParent() != null) _play.GetParent().RemoveChild(_play);
+        _play = null;
     }
 
     private void SetStatus(string message)

@@ -19,6 +19,10 @@ public sealed partial class Game : Control
 
     private Screen? _current;
 
+    /// <summary>暂停菜单打开设置/皮肤编辑时被保留的游玩界面（同一个实例，返回后原样继续）。</summary>
+    private PlayScreen? _pausedPlayBack;
+    private int _pausedHistoryCount;
+
     private ScreenTransitionOverlay _transitionOverlay = null!;
 
     private bool _transitioning;
@@ -437,6 +441,12 @@ public sealed partial class Game : Control
     /// </summary>
     public void GoBack()
     {
+        if (_pausedPlayBack != null)
+        {
+            ReturnToPausedPlay();
+            return;
+        }
+
         if (_history.Count == 0)
         {
             ShowMainMenu();
@@ -554,6 +564,92 @@ public sealed partial class Game : Control
             ?? new SettingsScreen { OnBack = onBack ?? GoBack };
         if (onBack != null) screen.OnBack = onBack;
         Swap(screen, pushHistory: currentSettings == null);
+    }
+
+    // ---------- 暂停菜单 → 设置 / 皮肤编辑（保留暂停中的 PlayScreen） ----------
+
+    /// <summary>
+    /// 暂停菜单 → 设置：不销毁当前游玩界面（同一个 PlayScreen 实例原样保留），
+    /// 返回时回到原来的暂停画面，可以接着玩。
+    /// </summary>
+    public void ShowSettingsFromPause(PlayScreen play)
+    {
+        if (!ReferenceEquals(_current, play) || _pausedPlayBack != null) return;
+
+        _pausedPlayBack = play;
+        _pausedHistoryCount = _history.Count;
+        play.SuspendForOverlay();
+        play.Visible = false;
+
+        ChartDifficulty.BackgroundLowPriority = false;
+        Settings.RestorePlayFrameRate();
+        Settings.RestorePlayDisplayMode();
+
+        var screen = new SettingsScreen { OnBack = ReturnToPausedPlay };
+        _current = screen;
+        screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(screen);
+    }
+
+    /// <summary>
+    /// 暂停菜单 → 皮肤编辑：把当前暂停的 PlayScreen 原样交给 HUD/皮肤编辑器当预览。
+    /// 编辑期间 PlayScreen 处于冻结状态（不处理输入、不推进时间、不播音），返回后接回原暂停界面。
+    /// </summary>
+    public void ShowSkinEditorFromPause(PlayScreen play)
+    {
+        if (!ReferenceEquals(_current, play) || _pausedPlayBack != null) return;
+
+        _pausedPlayBack = play;
+        _pausedHistoryCount = _history.Count;
+        play.SuspendForOverlay();
+
+        ChartDifficulty.BackgroundLowPriority = false;
+        Settings.RestorePlayFrameRate();
+        Settings.RestorePlayDisplayMode();
+
+        // 移到编辑器之前先摘下来：编辑器 Build 时会把同一个实例装进右侧预览容器。
+        RemoveChild(play);
+        var screen = new HudEditorScreen
+        {
+            StartOnSkinPage = true,
+            PausedPreview = play,
+            OnBack = ReturnToPausedPlay,
+        };
+        _current = screen;
+        screen.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(screen);
+    }
+
+    /// <summary>从暂停菜单打开的设置 / 皮肤编辑返回：接回同一个 PlayScreen 实例（仍停在暂停界面）。</summary>
+    public void ReturnToPausedPlay()
+    {
+        var play = _pausedPlayBack;
+        if (play == null) return;
+        _pausedPlayBack = null;
+        // 《设置》里可能又进过别的子页（配色编辑等），那些导航栈记录不带到回到游玩之后。
+        if (_history.Count > _pausedHistoryCount)
+            _history.RemoveRange(_pausedHistoryCount, _history.Count - _pausedHistoryCount);
+
+        if (_current is HudEditorScreen editor) editor.ReleasePausedPreview();
+
+        if (_current != null)
+        {
+            RemoveChild(_current);
+            _current.QueueFree();
+        }
+
+        _current = play;
+        if (play.GetParent() != this) AddChild(play);
+        play.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        ChartDifficulty.BackgroundLowPriority = true;
+        Music?.Stop();
+        if (Music != null) Music.PreviewMode = false;
+        Settings.ApplyPlayDisplayMode();
+        Settings.ApplyPlayFrameRate();
+
+        play.ResumeFromOverlay();
+        play.RefreshSettingsAfterOverlay();
     }
 
     /// <summary>重建设置主题（字体/配色变化后应用到整棵树）。</summary>

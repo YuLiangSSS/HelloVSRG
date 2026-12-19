@@ -1528,8 +1528,9 @@ public sealed partial class PlayScreen : Screen
         tuneRow.Alignment = BoxContainer.AlignmentMode.Center;
         inner.AddChild(tuneRow);
 
-        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: -10), Ui.Fs(12))));
-        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: 10), Ui.Fs(12))));
+        // 落速是「音符从出现到判定线所用时间」：数值越大越慢。所以「慢」加时长、「快」减时长。
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollSlow"), () => NudgeInPause(scroll: 10), Ui.Fs(12))));
+        tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.scrollFast"), () => NudgeInPause(scroll: -10), Ui.Fs(12))));
         tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.offsetMinus"), () => NudgeInPause(offset: -1), Ui.Fs(12))));
         tuneRow.AddChild(RegisterPauseNavButton(Ui.MakeGhostButton(Ui.T("play.offsetPlus"), () => NudgeInPause(offset: 1), Ui.Fs(12))));
 
@@ -1539,10 +1540,15 @@ public sealed partial class PlayScreen : Screen
         minorRow.Alignment = BoxContainer.AlignmentMode.Center;
         inner.AddChild(minorRow);
 
-        var settingsBtn = Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettings(), Ui.Fs(13));
+        var settingsBtn = Ui.MakeGhostButton(Ui.T("common.settings"), () => Game.Instance?.ShowSettingsFromPause(this), Ui.Fs(13));
         settingsBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
         RegisterPauseNavButton(settingsBtn);
         minorRow.AddChild(settingsBtn);
+
+        var skinBtn = Ui.MakeGhostButton(Ui.T("skin.editSkin"), () => Game.Instance?.ShowSkinEditorFromPause(this), Ui.Fs(13));
+        skinBtn.CustomMinimumSize = new Vector2(0, Ui.Px(40));
+        RegisterPauseNavButton(skinBtn);
+        minorRow.AddChild(skinBtn);
 
         var folderBtn = Ui.MakeGhostButton(Ui.T("common.openFolder"), () =>
         {
@@ -1909,6 +1915,14 @@ public sealed partial class PlayScreen : Screen
 
     public override void _ExitTree()
     {
+        // 暂停→皮肤编辑会把本节点临时移进编辑器的预览容器（再移回 Game）。
+        // 这时不能走清理：音频、天气、光标等都要原样保留，返回后才能接着玩。
+        if (_overlaySuspended)
+        {
+            base._ExitTree();
+            return;
+        }
+
         // 结算页接管后，MusicManager 还要继续用当前总线的变速补偿；不能在这里提前复位。
         if (Game.Instance?.Music?.IsContinuationActive != true)
             AudioBuses.SetMusicPitchCompensation(1f);
@@ -4774,6 +4788,88 @@ public sealed partial class PlayScreen : Screen
         // 自动演示的时间由 Autoplay 驱动，_started 可能一直为 false，也要恢复音频流。
         if (_audio.Stream != null && (_started || _autoplay != null)) _audio.StreamPaused = false;
         if (_cfxOverlay != null) _cfxOverlay.Visible = true;
+    }
+
+    // ---------- 暂停 → 设置 / 皮肤编辑（保留暂停状态） ----------
+
+    /// <summary>挂起期间保留的音频位置（皮肤编辑把本界面移进预览容器会经过一次离树/入树）。</summary>
+    private bool _overlaySuspended;
+    private double _overlayAudioPosSec;
+    private bool _overlayAudioWasPlaying;
+
+    /// <summary>
+    /// 从暂停菜单进入设置或皮肤编辑器前调用：冻结本界面但保留同一个 PlayScreen 实例和全部状态。
+    /// 不释放节点、不重置任何计时/判定，返回后仍是原来的暂停画面。
+    /// </summary>
+    public void SuspendForOverlay()
+    {
+        if (_overlaySuspended) return;
+        _overlaySuspended = true;
+        _overlayAudioPosSec = _audio != null ? _audio.GetPlaybackPosition() : 0;
+        // Pause() 会把 StreamPaused 置 true（此时 Playing 读出来是 false），所以两者取或：
+        // 只要音频流处于「已开始/已暂停在播放中」的状态，回来时就要把它摆回同一个位置。
+        _overlayAudioWasPlaying = _audio != null && _audio.Stream != null && (_audio.Playing || _audio.StreamPaused);
+        if (_pauseLayer != null) _pauseLayer.Visible = false;
+        ProcessMode = ProcessModeEnum.Disabled;
+    }
+
+    /// <summary>
+    /// 从设置或皮肤编辑返回后调用：解除冻结，原样回到暂停界面（仍处于暂停，按继续才走时间）。
+    /// </summary>
+    public void ResumeFromOverlay()
+    {
+        if (!_overlaySuspended) return;
+        _overlaySuspended = false;
+        Visible = true;
+        ProcessMode = ProcessModeEnum.Inherit;
+        if (_paused && _pauseLayer != null) _pauseLayer.Visible = !_pausePeek;
+
+        // 皮肤编辑预览会把本节点移出场景树再放回来（AudioStreamPlayer 会停）。
+        // 用挂起前记下的位置重新摆好并仍然置成暂停，返回后可以无缝接着打。
+        if (_audio != null && _audio.Stream != null && _overlayAudioWasPlaying)
+        {
+            _audio.Play((float)_overlayAudioPosSec);
+            _audio.StreamPaused = true;
+        }
+        RefreshPauseInfo();
+    }
+
+    /// <summary>
+    /// 从设置/皮肤编辑返回后，重新读取期间改过的设置并立即作用到当前这一局（不重开）。
+    /// </summary>
+    public void RefreshSettingsAfterOverlay()
+    {
+        if (!IsReplayMode)
+        {
+            _scrollMs = Settings.ScrollMs;
+            _offsetMs = Settings.EffectiveOffset(_chart.ChartPath);
+        }
+        _leadInMs = Math.Max(250.0, Settings.PreRollMs);
+        ApplyAudioPitch(AudioPlaybackRate);
+
+        // 皮肤 / HUD 配置（皮肤编辑器里改过的内容也已写回磁盘）
+        var skinInfo = Settings.ResolveSkin();
+        _tuning = SkinTuning.Load(skinInfo);
+        _vsrgConfig = VsrgConfig.Load(skinInfo);
+        _laneUp = _vsrgConfig.GetLanes(_keyCount);
+        _skin = skinInfo.IsDefault ? null : ManiaSkinAssets.Build(skinInfo, _keyCount);
+        _sfx?.LoadForChart(_chart, _skin?.Skin);
+        _area?.RefreshSkinMetrics();
+        _area?.RefreshKeyLabels();
+        _hudConfig = HudConfig.ForCurrentSkin();
+        ApplyHudConfig(_hudConfig);
+        RepositionHud();
+        _area?.QueueRedraw();
+
+        // 快捷键绑定也可能在设置里改过
+        _laneKeys = KeyBindings.GetLaneSlots(_keyCount);
+        _keys = KeyBindings.GetLanes(_keyCount);
+        _skipKeyLabel = KeyBindings.GetCombo(BindAction.SkipRest).DisplayName();
+        if (ColumnOfKey(Key.Space) < 0
+            && !_skipKeyLabel.Contains("Space", StringComparison.OrdinalIgnoreCase))
+            _skipKeyLabel += " / " + Ui.T("play.spaceKey");
+
+        RefreshPauseInfo();
     }
 
     /// <summary>

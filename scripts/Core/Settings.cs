@@ -2050,17 +2050,17 @@ public static class Settings
     public static void SetChartOffset(string chartPath, double offsetMs)
     {
         offsetMs = Math.Clamp(offsetMs, MinOffsetMs, MaxOffsetMs);
-        if (Math.Abs(offsetMs) < 0.001) ChartOffsets.Remove(chartPath);
-        else ChartOffsets[chartPath] = offsetMs;
+        // 不能把 0 从表里删掉：Save() 会先 MergeChartOffsetsFromDisk()，
+        // 磁盘上的旧值看到内存里没有这个 key 又会补回来，导致「偏移 +」永远回不到 0。
+        // 保留一个 0 值占位，merge 看到 key 存在就不会把旧值救活。
+        ChartOffsets[chartPath] = offsetMs;
         MarkModified();
         Save();
     }
 
     public static void ClearChartOffset(string chartPath)
     {
-        if (!ChartOffsets.Remove(chartPath)) return;
-        MarkModified();
-        Save();
+        SetChartOffset(chartPath, 0);
     }
 
     /// <summary>谱面最终生效的偏移 = 全局 + 谱面。</summary>
