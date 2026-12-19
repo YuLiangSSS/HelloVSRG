@@ -468,7 +468,19 @@ public sealed partial class Game : Control
         Swap(new MainMenuScreen());
     }
 
-    public void ShowSongSelect() => Swap(new SongSelectScreen(), pushHistory: true);
+    public void ShowSongSelect(string? jumpFolderPath = null)
+    {
+        var screen = new SongSelectScreen();
+        if (!string.IsNullOrWhiteSpace(jumpFolderPath)) screen.InitialJumpFolder = jumpFolderPath;
+        Swap(screen, pushHistory: true);
+    }
+
+    /// <summary>从通知的「跳转」按钮跳到选歌界面并选中指定歌曲文件夹。</summary>
+    public void JumpToSongFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath)) return;
+        ShowSongSelect(folderPath);
+    }
 
     /// <summary>听歌模式（音乐播放器 + 可视化）。</summary>
     public void ShowListening() => Swap(new ListeningScreen(), pushHistory: true);
@@ -543,8 +555,37 @@ public sealed partial class Game : Control
     public void ApplyTheme() => Theme = Ui.BuildTheme();
 
     /// <summary>弹出右上角通知。</summary>
-    public void Notify(string message, string kind = "info", double life = 4.0)
-        => _notifications?.Notify(message, kind, life);
+    public int Notify(string message, string kind = "info", double life = 4.0)
+        => _notifications?.Notify(message, kind, life) ?? 0;
+
+    /// <summary>给通知挂一个动作按钮（例如「跳转」）。</summary>
+    public void AttachNotificationAction(int id, string label, Action action)
+        => _notifications?.AttachAction(id, label, action);
+
+    /// <summary>给通知挂子通知列表（通知历史里鼠标悬浮时展开）。</summary>
+    public void AttachNotificationChildren(int id, IReadOnlyList<NotificationChild> children)
+        => _notifications?.AttachChildren(id, children);
+
+    /// <summary>给一条导入类通知挂子通知列表与「跳转」按钮。</summary>
+    public void AttachImportNotification(int id, IReadOnlyList<ImportedSongInfo> imported)
+    {
+        if (id <= 0 || imported.Count == 0) return;
+
+        var children = new List<NotificationChild>(imported.Count);
+        foreach (var song in imported)
+        {
+            string path = song.FolderPath;
+            children.Add(new NotificationChild
+            {
+                Text = Ui.T("notify.importChild", song.DisplayName, song.Charts),
+                ActionLabel = Ui.T("notify.jump"),
+                Action = () => JumpToSongFolder(path),
+            });
+        }
+        _notifications?.AttachChildren(id, children);
+        _notifications?.AttachAction(id, Ui.T("notify.jump"),
+            () => JumpToSongFolder(imported[0].FolderPath));
+    }
 
     /// <summary>打开 F1 快捷键速查浮层。</summary>
     public void ShowHelp() => _helpOverlay?.Open();
@@ -673,6 +714,7 @@ public sealed partial class Game : Control
 
         int songs = 0, charts = 0, skins = 0;
         var failures = new List<string>();
+        var importedSongs = new List<ImportedSongInfo>();
 
         for (int i = 0; i < total; i++)
         {
@@ -711,6 +753,7 @@ public sealed partial class Game : Control
                     var summary = await OszImporter.ImportWithSettingsAsync(target, OnFileProgress);
                     songs += summary.Songs;
                     charts += summary.Charts;
+                    importedSongs.AddRange(summary.Imported);
                     if (summary.Songs == 0) failures.Add(name);
                 }
             }
@@ -743,6 +786,7 @@ public sealed partial class Game : Control
             FinishProgress(progressId,
                 Ui.T("notify.importDoneWithErrors", songs, charts, skins, failures.Count), "error", 6.0);
         }
+        AttachImportNotification(progressId, importedSongs);
     }
 
     public override void _UnhandledInput(InputEvent @event)

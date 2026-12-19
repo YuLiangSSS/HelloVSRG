@@ -18,6 +18,9 @@ public sealed class ImportSummary
     public int SkippedNotMania;
     public readonly List<string> Errors = new();
 
+    /// <summary>本次成功落盘的歌曲（供通知的「跳转」/子通知列表使用）。</summary>
+    public readonly List<ImportedSongInfo> Imported = new();
+
     public string ToMessage()
     {
         var sb = new StringBuilder();
@@ -30,6 +33,13 @@ public sealed class ImportSummary
         }
         return sb.ToString();
     }
+}
+
+public sealed class ImportedSongInfo
+{
+    public string FolderPath = "";
+    public string DisplayName = "";
+    public int Charts;
 }
 
 /// <summary>
@@ -174,6 +184,12 @@ public static class OszImporter
                     stagingFolder = null;
                     summary.Songs++;
                     summary.Charts += importedCharts;
+                    summary.Imported.Add(new ImportedSongInfo
+                    {
+                        FolderPath = Path.GetFullPath(folder),
+                        DisplayName = group[0].Info.DisplayLine,
+                        Charts = importedCharts,
+                    });
                 }
                 catch (Exception e)
                 {

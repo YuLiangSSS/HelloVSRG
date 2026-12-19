@@ -28,6 +28,7 @@ public static class LazerLibrary
     private const int CatalogGroupingVersion = 3;
     private static readonly Dictionary<string, CatalogEntry> Memory = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, object> PathLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Task> RescanTasks = new(StringComparer.OrdinalIgnoreCase);
     private static Task? _warmupTask;
     private static string _warmupKey = "";
     private static int _version;
@@ -62,6 +63,8 @@ public static class LazerLibrary
             if (Memory.TryGetValue(full, out var cached))
             {
                 if (cached.Signature == signature) return CloneSets(cached.Sets);
+                if (RescanTasks.TryGetValue(full, out var rescan) && !rescan.IsCompleted)
+                    return CloneSets(cached.Sets);
                 Memory.Remove(full);
                 _version++;
             }
@@ -122,14 +125,14 @@ public static class LazerLibrary
         {
             string signature = ComputeSignature(full);
 
-            lock (Gate)
+            CatalogEntry? cached;
+            lock (Gate) Memory.TryGetValue(full, out cached);
+
+            if (cached != null)
             {
-                if (Memory.TryGetValue(full, out var cached))
-                {
-                    if (cached.Signature == signature) return CloneSets(cached.Sets);
-                    Memory.Remove(full);
-                    _version++;
-                }
+                if (cached.Signature == signature) return CloneSets(cached.Sets);
+                // 后台重扫还没结束时继续用旧目录，不要让选歌界面空等。
+                if (IsRescanRunning(full)) return CloneSets(cached.Sets);
             }
 
             // 游玩期间不解析大 realm / 62MB 级 catalog：后台解析会持续分配并触发进程级 GC，
@@ -138,8 +141,8 @@ public static class LazerLibrary
                 System.Threading.Thread.Sleep(50);
 
             MigrateLegacyCatalog(full);
-            var fromDisk = LoadCatalog(full);
-            if (fromDisk != null && IsCatalogStillValid(full, fromDisk, signature))
+            var fromDisk = cached ?? LoadCatalog(full);
+            if (fromDisk != null && (fromDisk.Signature == signature || IsCatalogStillValid(full, fromDisk, signature)))
             {
                 // lazer 运行过之后只是文件元数据变了、曲库目录没变：刷新签名，下次直接命中。
                 if (fromDisk.Signature != signature)
@@ -154,6 +157,19 @@ public static class LazerLibrary
                     _version++;
                 }
                 ChartLibrary.InvalidateCache();
+                return CloneSets(fromDisk.Sets);
+            }
+
+            if (fromDisk != null)
+            {
+                // 内容真的变了（下载/删除了谱面）：旧目录先照常显示，后台慢慢重扫，
+                // 扫完 Store 会替换缓存并让选歌页刷新。
+                lock (Gate)
+                {
+                    Memory[full] = fromDisk;
+                    _version++;
+                }
+                StartBackgroundRescan(full, fromDisk.Sets);
                 return CloneSets(fromDisk.Sets);
             }
 
@@ -205,6 +221,161 @@ public static class LazerLibrary
             _warmupKey = key;
         }
         return task;
+    }
+
+    private static bool IsRescanRunning(string realmPath)
+    {
+        lock (Gate) return RescanTasks.TryGetValue(realmPath, out var task) && !task.IsCompleted;
+    }
+
+    /// <summary>
+    /// 内容真的变了（lazer 下载/删除了谱面）时：旧目录继续显示，后台慢慢重扫。
+    /// 完成后 Store 会替换内存/磁盘缓存并递增 Version，选歌页自动刷新。
+    /// </summary>
+    private static void StartBackgroundRescan(string realmPath, IReadOnlyList<SongSet> oldSets)
+    {
+        lock (Gate)
+        {
+            if (RescanTasks.TryGetValue(realmPath, out var running) && !running.IsCompleted) return;
+            RescanTasks[realmPath] = Task.Run(() => RunBackgroundRescan(realmPath, oldSets));
+        }
+    }
+
+    private sealed class RescanNotice
+    {
+        public int Id;
+    }
+
+    private static void RunBackgroundRescan(string realmPath, IReadOnlyList<SongSet> oldSets)
+    {
+        string name = Path.GetFileName(realmPath);
+        var notice = new RescanNotice();
+
+        Callable.From(() =>
+        {
+            var game = HelloVSRG.Game.Instance;
+            if (game == null) return;
+            notice.Id = game.BeginProgress(Loc.T("notify.lazerRescanStart", name), "info");
+        }).CallDeferred();
+
+        try
+        {
+            try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal; }
+            catch { /* 某些平台不支持 */ }
+
+            while (ChartDifficulty.BackgroundLowPriority)
+                System.Threading.Thread.Sleep(50);
+
+            long lastUiUpdate = 0;
+            var summary = LazerImporter.Read(realmPath, false, (ratio, detail) =>
+            {
+                long now = System.Environment.TickCount64;
+                if (ratio < 0f || ratio >= 1f || now - lastUiUpdate >= 100)
+                {
+                    lastUiUpdate = now;
+                    HelloVSRG.Game.Instance?.UpdateProgress(notice.Id, ratio, detail);
+                }
+            });
+
+            int newSongs = summary.Sets.Count;
+            int newCharts = CountCharts(summary.Sets);
+            if (summary.Sets.Count > 0) Store(realmPath, summary.Sets, persist: true);
+
+            var delta = DiffSongSets(oldSets, summary.Sets);
+            string message = summary.Sets.Count > 0
+                ? Loc.T("notify.lazerRescanDone", delta.AddedSongs, delta.AddedCharts,
+                    delta.RemovedSongs, delta.RemovedCharts, newSongs, newCharts)
+                : Loc.T("notify.lazerRescanFailed", summary.Errors.Count > 0
+                    ? summary.Errors[0] : "no songs");
+            string kind = summary.Sets.Count > 0 ? "success" : "error";
+
+            Callable.From(() =>
+            {
+                var game = HelloVSRG.Game.Instance;
+                if (game == null) return;
+
+                if (notice.Id > 0)
+                {
+                    game.FinishProgress(notice.Id, message, kind, 8.0);
+                    if (delta.Added.Count > 0) game.AttachNotificationChildren(notice.Id, BuildJumpChildren(delta.Added));
+                    if (delta.Added.Count > 0)
+                        game.AttachNotificationAction(notice.Id, Loc.T("notify.jump"),
+                            () => game.JumpToSongFolder(delta.Added[0].FolderPath));
+                }
+                else
+                {
+                    game.Notify(message, kind, 8.0);
+                }
+
+                // 已 Store → LazerLibrary.Version 已变，选歌页的 _Process 会据此重载。
+                // 这里先让进程级快照失效，保证不在选歌页时下一次进入也能拿到新曲库。
+                if (summary.Sets.Count > 0) SongLibraryCache.Invalidate();
+            }).CallDeferred();
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"lazer 曲库后台重扫失败 {realmPath}: {e.Message}");
+            Callable.From(() =>
+            {
+                var game = HelloVSRG.Game.Instance;
+                if (game == null) return;
+                string message = Loc.T("notify.lazerRescanFailed", e.Message);
+                if (notice.Id > 0) game.FinishProgress(notice.Id, message, "error", 8.0);
+                else game.Notify(message, "error", 8.0);
+            }).CallDeferred();
+        }
+    }
+
+    private static List<HelloVSRG.UI.NotificationChild> BuildJumpChildren(IReadOnlyList<SongSet> songs)
+    {
+        var children = new List<HelloVSRG.UI.NotificationChild>(songs.Count);
+        foreach (var song in songs)
+        {
+            string path = song.FolderPath;
+            children.Add(new HelloVSRG.UI.NotificationChild
+            {
+                Text = Loc.T("notify.importChild", song.DisplayName, song.Charts.Count),
+                ActionLabel = Loc.T("notify.jump"),
+                Action = () => HelloVSRG.Game.Instance?.JumpToSongFolder(path),
+            });
+        }
+        return children;
+    }
+
+    private static int CountCharts(IReadOnlyList<SongSet> sets)
+    {
+        int n = 0;
+        foreach (var s in sets) n += s.Charts.Count;
+        return n;
+    }
+
+    private static (List<SongSet> Added, int AddedSongs, int AddedCharts,
+        int RemovedSongs, int RemovedCharts) DiffSongSets(
+        IReadOnlyList<SongSet> oldSets, IReadOnlyList<SongSet> newSets)
+    {
+        var oldByPath = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in oldSets) oldByPath.Add(s.FolderPath);
+        var newByPath = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in newSets) newByPath.Add(s.FolderPath);
+
+        var added = new List<SongSet>();
+        int addedCharts = 0;
+        foreach (var s in newSets)
+        {
+            if (oldByPath.Contains(s.FolderPath)) continue;
+            added.Add(s);
+            addedCharts += s.Charts.Count;
+        }
+
+        int removedSongs = 0, removedCharts = 0;
+        foreach (var s in oldSets)
+        {
+            if (newByPath.Contains(s.FolderPath)) continue;
+            removedSongs++;
+            removedCharts += s.Charts.Count;
+        }
+
+        return (added, added.Count, addedCharts, removedSongs, removedCharts);
     }
 
     /// <summary>

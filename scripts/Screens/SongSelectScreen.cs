@@ -44,6 +44,9 @@ public sealed partial class SongSelectScreen : Screen
     private SongFilterEngine? _filter;
     private bool _libraryLoading;
     private int _lazerVersionSeen;
+    /// <summary>从通知「跳转」进入时，曲库加载完要选中的歌曲文件夹。</summary>
+    public string InitialJumpFolder = "";
+    private string _pendingJumpFolder = "";
     private int _currentViewLibraryVersion = -1;
     private string _currentViewFilterKey = "";
 
@@ -390,6 +393,13 @@ public sealed partial class SongSelectScreen : Screen
     {
         EnsureSessionStateLoaded();
 
+        if (!string.IsNullOrWhiteSpace(InitialJumpFolder))
+        {
+            // 从通知跳转过来时必须能看到目标：清掉可能把它筛掉的搜索/筛选条件。
+            ResetFiltersForJump();
+            _pendingJumpFolder = InitialJumpFolder;
+        }
+
         // 分组自动收起只在用户本次主动切换分组时触发；重新进入界面保留之前的展开状态。
         _autoCollapseGroupPending = false;
         _mods = Settings.CurrentMods();
@@ -440,6 +450,20 @@ public sealed partial class SongSelectScreen : Screen
         if (!IsInstanceValid(this)) return;
         _cachedView = null;
         RequestFilter();
+    }
+
+    private static void ResetFiltersForJump()
+    {
+        _query = "";
+        _keyFilter = 0;
+        _starMinimum = 0;
+        _starMaximum = 20;
+        _favoritesOnly = false;
+        _collectionMode = 0;
+        _collapsedGroups.Clear();
+        _cachedView = null;
+        _cachedViewKey = "";
+        _cachedViewVersion = -1;
     }
 
     private void OnCollectionsChanged()
@@ -2739,7 +2763,14 @@ public sealed partial class SongSelectScreen : Screen
         // 1) 保持当前 _song；2) 本会话上次选中的文件夹；
         // 3) 最近游玩过的歌；4) 持久化的「上次在听」(Settings.LastSongFolder，重开游戏后仍在)；
         // 5) 第一首。这样关掉游戏重开也能回到上次那首，而不是永远回到第一首。
-        int index = previous != null ? _visible.IndexOf(previous) : -1;
+        int index = -1;
+        if (_pendingJumpFolder.Length > 0)
+        {
+            index = _visible.FindIndex(s =>
+                string.Equals(s.FolderPath, _pendingJumpFolder, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0) _pendingJumpFolder = "";
+        }
+        if (index < 0) index = previous != null ? _visible.IndexOf(previous) : -1;
         if (index < 0 && Settings.KeepSelectionOnFilter && previous != null)
         {
             // 当前歌曲不在筛选/分组结果中：保留右侧信息与当前选曲，不强制切歌。

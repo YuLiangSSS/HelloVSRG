@@ -15,6 +15,16 @@ public sealed class NotificationRecord
     public float Progress = -1f;
     public bool Persistent;
     public DateTime CreatedUtc = DateTime.UtcNow;
+    public string ActionLabel = "";
+    public List<NotificationChild> Children = new();
+}
+
+/// <summary>通知历史里一条主通知下面的子条目（可带一个动作按钮）。</summary>
+public sealed class NotificationChild
+{
+    public string Text = "";
+    public string ActionLabel = "";
+    public Action? Action;
 }
 
 /// <summary>
@@ -83,6 +93,17 @@ public sealed partial class NotificationCenter : Control
         public double ToastElapsed;
         public double ToastLife = LifeSeconds;
         public bool ToastRemoving;
+        public HBoxContainer Header = null!;
+        public HBoxContainer ToastHeader = null!;
+        public VBoxContainer Box = null!;
+        public string ActionLabel = "";
+        public Action? Action;
+        public Button? HistoryAction;
+        public Button? ToastAction;
+        public List<NotificationChild> Children = new();
+        public VBoxContainer? ChildrenBox;
+        public Label? ChildrenArrow;
+        public bool ChildrenExpanded;
 
         public NotificationRecord ToRecord() => new()
         {
@@ -93,6 +114,8 @@ public sealed partial class NotificationCenter : Control
             Progress = Progress,
             Persistent = Persistent,
             CreatedUtc = CreatedUtc,
+            ActionLabel = ActionLabel,
+            Children = new List<NotificationChild>(Children),
         };
     }
 
@@ -228,7 +251,7 @@ public sealed partial class NotificationCenter : Control
     }
 
     /// <summary>弹一条通知，写入历史但不自动占右上角。</summary>
-    public void Notify(string message, string kind = "info", double life = LifeSeconds)
+    public int Notify(string message, string kind = "info", double life = LifeSeconds)
     {
         var entry = CreateEntry(_nextProgressId++, message, kind, withBar: false);
         entry.ToastLife = life;
@@ -239,6 +262,7 @@ public sealed partial class NotificationCenter : Control
         UnreadChanged?.Invoke();
         TrimOverflow();
         Changed?.Invoke();
+        return entry.Id;
     }
 
     /// <summary>开始一条带进度条的通知，返回句柄。onCancel 非空时显示「停止」按钮。</summary>
@@ -337,6 +361,134 @@ public sealed partial class NotificationCenter : Control
         Changed?.Invoke();
     }
 
+    /// <summary>给一条已有通知挂「跳转」等动作按钮（历史与右上角卡片都会出现）。</summary>
+    public void AttachAction(int id, string label, Action action)
+    {
+        var entry = FindEntry(id);
+        if (entry == null) return;
+
+        entry.ActionLabel = label;
+        entry.Action = action;
+
+        if (entry.HistoryAction == null || !GodotObject.IsInstanceValid(entry.HistoryAction))
+        {
+            var button = MakeActionButton(label, () => InvokeEntryAction(entry));
+            entry.Header.AddChild(button);
+            entry.Header.MoveChild(button, Math.Max(0, entry.Header.GetChildCount() - 2));
+            entry.HistoryAction = button;
+        }
+
+        if (entry.ToastAction == null || !GodotObject.IsInstanceValid(entry.ToastAction))
+        {
+            var button = MakeActionButton(label, () => InvokeEntryAction(entry));
+            entry.ToastHeader.AddChild(button);
+            entry.ToastHeader.MoveChild(button, Math.Max(0, entry.ToastHeader.GetChildCount() - 2));
+            entry.ToastAction = button;
+        }
+    }
+
+    /// <summary>给主通知挂子通知列表（通知历史里鼠标悬浮主通知时展开）。</summary>
+    public void AttachChildren(int id, IReadOnlyList<NotificationChild> children)
+    {
+        var entry = FindEntry(id);
+        if (entry == null || children.Count == 0) return;
+
+        entry.Children.AddRange(children);
+        BuildChildrenList(entry);
+    }
+
+    private Entry? FindEntry(int id)
+    {
+        foreach (var entry in _entries)
+            if (entry.Id == id) return entry;
+        return null;
+    }
+
+    private void InvokeEntryAction(Entry entry)
+    {
+        var action = entry.Action;
+        if (action == null) return;
+        action();
+        if (_open) Close();
+    }
+
+    private static Button MakeActionButton(string label, Action onPressed)
+    {
+        var button = Ui.MakeGhostButton(label, onPressed, Ui.Fs(12));
+        button.CustomMinimumSize = new Vector2(0, Ui.Px(28));
+        button.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        return button;
+    }
+
+    private void BuildChildrenList(Entry entry)
+    {
+        if (entry.ChildrenBox != null && GodotObject.IsInstanceValid(entry.ChildrenBox))
+        {
+            entry.Box.RemoveChild(entry.ChildrenBox);
+            entry.ChildrenBox.QueueFree();
+        }
+
+        var list = new VBoxContainer();
+        list.AddThemeConstantOverride("separation", 4);
+        list.AddChild(new ColorRect
+        {
+            Color = new Color(1f, 0.95f, 0.86f, 0.10f),
+            CustomMinimumSize = new Vector2(ContentWidth, 1),
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+
+        foreach (var child in entry.Children)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 8);
+            var text = Ui.MakeLabel(child.Text, 14, Ui.TextDim);
+            text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            text.ClipText = true;
+            text.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(text);
+
+            if (child.Action != null && !string.IsNullOrEmpty(child.ActionLabel))
+            {
+                var captured = child;
+                var button = MakeActionButton(child.ActionLabel, () =>
+                {
+                    captured.Action?.Invoke();
+                    if (_open) Close();
+                });
+                row.AddChild(button);
+            }
+
+            list.AddChild(row);
+        }
+
+        list.Visible = false;
+        entry.Box.AddChild(list);
+        entry.ChildrenBox = list;
+
+        if (entry.ChildrenArrow == null)
+        {
+            var arrow = Ui.MakeLabel("<", 20, Ui.TextDim);
+            arrow.MouseFilter = MouseFilterEnum.Ignore;
+            arrow.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            entry.Header.AddChild(arrow);
+            entry.Header.MoveChild(arrow, Math.Max(0, entry.Header.GetChildCount() - 2));
+            entry.ChildrenArrow = arrow;
+        }
+    }
+
+    private static void SetChildrenExpanded(Entry entry, bool expanded)
+    {
+        if (entry.ChildrenBox == null || entry.Children.Count == 0) return;
+        entry.ChildrenExpanded = expanded;
+        entry.ChildrenBox.Visible = expanded;
+        if (entry.ChildrenArrow != null)
+        {
+            entry.ChildrenArrow.Text = expanded ? "∨" : "<";
+            entry.ChildrenArrow.AddThemeColorOverride("font_color", expanded ? Ui.Accent : Ui.TextDim);
+        }
+    }
+
     private Entry CreateEntry(int id, string message, string kind, bool withBar, Action? cancelAction = null)
     {
         var accent = AccentOf(kind);
@@ -373,6 +525,8 @@ public sealed partial class NotificationCenter : Control
             Kind = kind,
             Label = label,
             Panel = panel,
+            Header = header,
+            Box = box,
             Persistent = withBar,
             CancelAction = cancelAction,
         };
@@ -411,6 +565,8 @@ public sealed partial class NotificationCenter : Control
 
         _box.AddChild(panel);
         AttachToast(entry);
+        panel.MouseEntered += () => SetChildrenExpanded(entry, true);
+        panel.MouseExited += () => SetChildrenExpanded(entry, false);
         return entry;
     }
 
@@ -451,6 +607,7 @@ public sealed partial class NotificationCenter : Control
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(label);
         entry.ToastLabel = label;
+        entry.ToastHeader = header;
 
         if (entry.Persistent)
         {

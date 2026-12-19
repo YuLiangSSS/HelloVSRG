@@ -880,7 +880,11 @@ public sealed partial class LibraryScreen : Screen
                 foreach (var line in summary.ToMessage().Split('\n')) AppendLog(line);
 
                 if (summary.Songs > 0)
-                    Game.Instance?.Notify(Ui.T("notify.songImported", summary.Songs, summary.Charts), "success");
+                {
+                    int noticeId = Game.Instance?.Notify(
+                        Ui.T("notify.songImported", summary.Songs, summary.Charts), "success") ?? 0;
+                    Game.Instance?.AttachImportNotification(noticeId, summary.Imported);
+                }
                 else
                     Game.Instance?.Notify(Ui.T("notify.songFailed", name), "error");
 

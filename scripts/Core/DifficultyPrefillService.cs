@@ -70,11 +70,18 @@ public static class DifficultyPrefillService
         if (id != 0) Game.Instance?.UpdateProgress(id, ratio, detail, message);
     }
 
-    private static void FinishProgress(int id, string message, string kind, double life)
+    private static void FinishProgress(int id, string message, string kind, double life,
+        List<HelloVSRG.UI.NotificationChild>? children = null)
     {
         if (id == 0) return;
         if (Game.Instance == null || !GodotObject.IsInstanceValid(Game.Instance)) return;
-        Callable.From(() => Game.Instance?.FinishProgress(id, message, kind, life)).CallDeferred();
+        Callable.From(() =>
+        {
+            var game = Game.Instance;
+            if (game == null) return;
+            game.FinishProgress(id, message, kind, life);
+            if (children != null && children.Count > 0) game.AttachNotificationChildren(id, children);
+        }).CallDeferred();
     }
 
     /// <summary>后台线程请求主线程创建可停止的进度通知。没有游戏实例时返回 0（静默计算）。</summary>
@@ -437,6 +444,7 @@ public static class DifficultyPrefillService
         int computed = 0;
         int failed = 0;
         bool stopped = false;
+        var computedCharts = new List<ChartInfo>();
         var token = cts.Token;
 
         try
@@ -513,6 +521,7 @@ public static class DifficultyPrefillService
                         var star = ChartDifficulty.ComputeForDatabase(charts[i]);
                         pending.Add(ChartDifficulty.MakeStored(charts[i], star));
                         computed++;
+                        if (computedCharts.Count < 100) computedCharts.Add(charts[i]);
                     }
                     catch (Exception e)
                     {
@@ -545,7 +554,8 @@ public static class DifficultyPrefillService
                 string message = failed > 0
                     ? Loc.T("notify.diffDoneWithErrors", computed, failed)
                     : Loc.T("notify.diffDone", computed);
-                FinishProgress(progressId, message, failed > 0 ? "error" : "success", 5.0);
+                FinishProgress(progressId, message, failed > 0 ? "error" : "success", 5.0,
+                    BuildComputedChildren(computedCharts, songs));
             }
         }
         catch (Exception e)
@@ -579,6 +589,28 @@ public static class DifficultyPrefillService
         ChartDifficulty.MarkDataChanged();
         UpdateProgress(progressId, Mathf.Clamp(ratio, 0f, 1f),
             Loc.T("notify.diffProgress", processed, total), title);
+    }
+
+    private static List<HelloVSRG.UI.NotificationChild> BuildComputedChildren(
+        List<ChartInfo> charts, IReadOnlyList<SongSet> songs)
+    {
+        var songByChart = new Dictionary<string, SongSet>(StringComparer.OrdinalIgnoreCase);
+        foreach (var song in songs)
+            foreach (var chart in song.Charts)
+                songByChart[chart.ChartPath] = song;
+
+        var children = new List<HelloVSRG.UI.NotificationChild>(charts.Count);
+        foreach (var chart in charts)
+        {
+            string folder = songByChart.TryGetValue(chart.ChartPath, out var song) ? song.FolderPath : "";
+            children.Add(new HelloVSRG.UI.NotificationChild
+            {
+                Text = Loc.T("notify.diffChild", chart.DisplayLine, chart.DiffTag),
+                ActionLabel = folder.Length > 0 ? Loc.T("notify.jump") : "",
+                Action = folder.Length > 0 ? () => Game.Instance?.JumpToSongFolder(folder) : null,
+            });
+        }
+        return children;
     }
 
     private static void FlushBatch(string source, string prefix, List<StoredChartStar> pending, int totalAll)
