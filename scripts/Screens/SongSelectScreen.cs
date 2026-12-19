@@ -394,11 +394,10 @@ public sealed partial class SongSelectScreen : Screen
         EnsureSessionStateLoaded();
 
         if (!string.IsNullOrWhiteSpace(InitialJumpFolder))
-        {
-            // 从通知跳转过来时必须能看到目标：清掉可能把它筛掉的搜索/筛选条件。
-            ResetFiltersForJump();
             _pendingJumpFolder = InitialJumpFolder;
-        }
+        // 进页面时记下当前正在播放的歌，避免第一次 _Process 的“跟随正在播放”把
+        // 通知跳转选中的歌又顶回去。
+        _followedSongFolder = Game.Instance?.Music?.CurrentSong?.FolderPath ?? "";
 
         // 分组自动收起只在用户本次主动切换分组时触发；重新进入界面保留之前的展开状态。
         _autoCollapseGroupPending = false;
@@ -450,20 +449,6 @@ public sealed partial class SongSelectScreen : Screen
         if (!IsInstanceValid(this)) return;
         _cachedView = null;
         RequestFilter();
-    }
-
-    private static void ResetFiltersForJump()
-    {
-        _query = "";
-        _keyFilter = 0;
-        _starMinimum = 0;
-        _starMaximum = 20;
-        _favoritesOnly = false;
-        _collectionMode = 0;
-        _collapsedGroups.Clear();
-        _cachedView = null;
-        _cachedViewKey = "";
-        _cachedViewVersion = -1;
     }
 
     private void OnCollectionsChanged()
@@ -2740,6 +2725,19 @@ public sealed partial class SongSelectScreen : Screen
 
         _countLabel.Text = Ui.T("select.countShort", view.TotalSongs, view.TotalCharts);
 
+        // 通知跳转：目标可能被当前搜索/筛选隐藏，仍然直接选中它（不清理筛选，也不强制改选别的）。
+        if (_pendingJumpFolder.Length > 0)
+        {
+            var jumpTarget = _songs.Find(s =>
+                string.Equals(s.FolderPath, _pendingJumpFolder, StringComparison.OrdinalIgnoreCase));
+            if (jumpTarget != null)
+            {
+                _pendingJumpFolder = "";
+                SelectSongCore(jumpTarget, _visible.IndexOf(jumpTarget));
+                return;
+            }
+        }
+
         if (_rowEntries.Count == 0)
         {
             // 开启“保留当前选曲”时，搜索无结果不要把右侧当前曲目清空。
@@ -2763,14 +2761,7 @@ public sealed partial class SongSelectScreen : Screen
         // 1) 保持当前 _song；2) 本会话上次选中的文件夹；
         // 3) 最近游玩过的歌；4) 持久化的「上次在听」(Settings.LastSongFolder，重开游戏后仍在)；
         // 5) 第一首。这样关掉游戏重开也能回到上次那首，而不是永远回到第一首。
-        int index = -1;
-        if (_pendingJumpFolder.Length > 0)
-        {
-            index = _visible.FindIndex(s =>
-                string.Equals(s.FolderPath, _pendingJumpFolder, StringComparison.OrdinalIgnoreCase));
-            if (index >= 0) _pendingJumpFolder = "";
-        }
-        if (index < 0) index = previous != null ? _visible.IndexOf(previous) : -1;
+        int index = previous != null ? _visible.IndexOf(previous) : -1;
         if (index < 0 && Settings.KeepSelectionOnFilter && previous != null)
         {
             // 当前歌曲不在筛选/分组结果中：保留右侧信息与当前选曲，不强制切歌。
@@ -2972,21 +2963,49 @@ public sealed partial class SongSelectScreen : Screen
         return star == null ? 0 : star.HasSunny && star.Sunny > 0 ? star.Sunny : star.Osu;
     }
 
+    /// <summary>
+    /// 通知「跳转」用：直接选中指定歌曲文件夹。即使当前搜索/筛选把它隐藏也保持选中
+    /// （不清理任何筛选条件），等用户按上下键或点列表里的其它歌才切走。
+    /// </summary>
+    public bool JumpToSongFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath)) return false;
+        var target = _songs.Find(s =>
+            string.Equals(s.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+        {
+            _pendingJumpFolder = folderPath;
+            return false;
+        }
+
+        _pendingJumpFolder = "";
+        SelectSongCore(target, _visible.IndexOf(target));
+        return true;
+    }
+
     private void SelectSong(int index, bool autoPreview = true)
     {
         if (index < 0 || index >= _visible.Count) return;
+        SelectSongCore(_visible[index], index, autoPreview);
+    }
 
+    private void SelectSongCore(SongSet song, int visibleIndex, bool autoPreview = true)
+    {
         string folderBefore = _lastSelectedFolder;
-        _song = _visible[index];
+        _song = song;
         _lastSelectedFolder = _song.FolderPath;
 
         // 按当前下拉选择排序难度（换歌也保持所选的排序方式）
         SortChartsInPlace(_song.Charts);
 
-        int itemIndex = VisibleToItemIndex(index);
+        int itemIndex = visibleIndex >= 0 ? VisibleToItemIndex(visibleIndex) : -1;
         if (itemIndex >= 0)
         {
             _songList.SelectRow(itemIndex, true);
+        }
+        else
+        {
+            _songList.SelectRow(-1, false);
         }
 
         UiSounds.Switch();
@@ -4618,8 +4637,13 @@ public sealed partial class SongSelectScreen : Screen
     {
         if (_visible.Count == 0) return;
         _keyboardNavTarget = KeyboardNavTarget.Songs;
-        int index = _song == null ? 0 : _visible.IndexOf(_song);
-        if (index < 0) index = 0;
+        int index = _song == null ? (delta >= 0 ? -1 : _visible.Count) : _visible.IndexOf(_song);
+        if (index < 0)
+        {
+            // 当前选中的歌被搜索/筛选隐藏：按上下键时才从可见结果的头/尾进入。
+            SelectSong(delta >= 0 ? 0 : _visible.Count - 1);
+            return;
+        }
         SelectSong(Math.Clamp(index + delta, 0, _visible.Count - 1));
     }
 

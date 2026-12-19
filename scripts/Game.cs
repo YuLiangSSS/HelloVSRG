@@ -479,6 +479,11 @@ public sealed partial class Game : Control
     public void JumpToSongFolder(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath)) return;
+        if (_current is SongSelectScreen current)
+        {
+            current.JumpToSongFolder(folderPath);
+            return;
+        }
         ShowSongSelect(folderPath);
     }
 

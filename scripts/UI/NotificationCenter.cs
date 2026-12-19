@@ -246,6 +246,7 @@ public sealed partial class NotificationCenter : Control
         if (!_open || _closing) return;
         _open = false;
         _closing = true;
+        foreach (var entry in _entries) SetChildrenExpanded(entry, false);
         if (!_overlayEffect.Close(_overlay, _surface, () => _closing = false))
             _closing = false;
     }
@@ -565,8 +566,6 @@ public sealed partial class NotificationCenter : Control
 
         _box.AddChild(panel);
         AttachToast(entry);
-        panel.MouseEntered += () => SetChildrenExpanded(entry, true);
-        panel.MouseExited += () => SetChildrenExpanded(entry, false);
         return entry;
     }
 
@@ -838,6 +837,10 @@ public sealed partial class NotificationCenter : Control
             if (entry.ToastPanel.GetGlobalRect().Grow(4f).HasPoint(mouse)) { hover = true; break; }
         }
 
+        // 通知历史的子列表：用面板实际矩形判断悬浮，而不是 MouseEntered/MouseExited。
+        // 后两者在鼠标移到子按钮（面板的子控件）时也会触发 MouseExited，会把列表收回去。
+        if (_open) UpdateChildrenHover(mouse);
+
         for (int i = 0; i < _entries.Count; i++)
         {
             var entry = _entries[i];
@@ -867,6 +870,16 @@ public sealed partial class NotificationCenter : Control
             {
                 if (GodotObject.IsInstanceValid(entry.ToastPanel)) RemoveToast(entry);
             };
+        }
+    }
+
+    private void UpdateChildrenHover(Vector2 mouse)
+    {
+        foreach (var entry in _entries)
+        {
+            if (entry.Children.Count == 0 || entry.Panel == null || !GodotObject.IsInstanceValid(entry.Panel)) continue;
+            bool over = entry.Panel.GetGlobalRect().Grow(4f).HasPoint(mouse);
+            if (over != entry.ChildrenExpanded) SetChildrenExpanded(entry, over);
         }
     }
 
