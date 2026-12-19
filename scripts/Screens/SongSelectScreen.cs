@@ -3,6 +3,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -2728,8 +2729,7 @@ public sealed partial class SongSelectScreen : Screen
         // 通知跳转：目标可能被当前搜索/筛选隐藏，仍然直接选中它（不清理筛选，也不强制改选别的）。
         if (_pendingJumpFolder.Length > 0)
         {
-            var jumpTarget = _songs.Find(s =>
-                string.Equals(s.FolderPath, _pendingJumpFolder, StringComparison.OrdinalIgnoreCase));
+            var jumpTarget = _songs.Find(s => SameSongFolder(s.FolderPath, _pendingJumpFolder));
             if (jumpTarget != null)
             {
                 _pendingJumpFolder = "";
@@ -2970,8 +2970,7 @@ public sealed partial class SongSelectScreen : Screen
     public bool JumpToSongFolder(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath)) return false;
-        var target = _songs.Find(s =>
-            string.Equals(s.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase));
+        var target = _songs.Find(s => SameSongFolder(s.FolderPath, folderPath));
         if (target == null)
         {
             _pendingJumpFolder = folderPath;
@@ -2981,6 +2980,22 @@ public sealed partial class SongSelectScreen : Screen
         _pendingJumpFolder = "";
         SelectSongCore(target, _visible.IndexOf(target));
         return true;
+    }
+
+    /// <summary>
+    /// 比较两个歌曲文件夹路径。ImportSummary 里的 Path.GetFullPath 是反斜杠，
+    /// 而 Directory.GetDirectories 的 SongSet.FolderPath 可能是 `D:/.../Mapset\...` 混用斜杠，直接比会不相等。
+    /// </summary>
+    private static bool SameSongFolder(string a, string b)
+    {
+        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+        try
+        {
+            string na = Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string nb = Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     private void SelectSong(int index, bool autoPreview = true)
