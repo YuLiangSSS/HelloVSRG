@@ -10,7 +10,8 @@ namespace HelloVSRG.UI;
 /// 快/慢显示 HUD（完整复刻 Ez2Lazer 的 YuHUDFastSlowDisplay 行为）：
 /// 击打偏早显示 Fast、偏晚显示 Slow，淡出消失；支持间隙、淡出时长、字号、
 /// 自定义文本、颜色（单色 / 水平渐变 / 垂直渐变，含渐变第二色）、水平/垂直布局、
-/// 仅显示一个、显示 Miss、列范围/左右半/中间、长条尾部单独文本、测试预览、字体（默认/Inter）。
+/// 仅显示一个、显示 Miss、列范围/左右半/中间、长条尾部单独文本、测试预览、字体（默认/Inter）、
+/// 判定档阈值筛选（只显示所选档位及更差的判定）。
 /// </summary>
 public sealed partial class FastSlowOverlay : Control
 {
@@ -60,7 +61,7 @@ void fragment() {
     private int _columnMode;
     private int _lower = 1;
     private int _upper = 18;
-    private int _minJudge = 8;
+    private int _judgeThreshold;
     private int _fontChoice;
     private int _keys = 4;
 
@@ -95,7 +96,7 @@ void fragment() {
 
     private static Shader GradientShader => _shader ??= new Shader { Code = GradientShaderCode };
 
-    public void Configure(HudConfig cfg, int keys)
+    public void Configure(HudConfig cfg, int keys, int judgeTierCount = 0)
     {
         _show = cfg.ShowFastSlow;
         _gap = cfg.FastSlowGap;
@@ -120,7 +121,9 @@ void fragment() {
         _columnMode = Mathf.Clamp(cfg.FastSlowColumnMode, 0, 3);
         _lower = cfg.FastSlowLower;
         _upper = cfg.FastSlowUpper;
-        _minJudge = cfg.FastSlowMinJudge;
+        _judgeThreshold = judgeTierCount > 0
+            ? Math.Clamp(cfg.FastSlowJudgeThreshold, 0, judgeTierCount - 1)
+            : Math.Max(0, cfg.FastSlowJudgeThreshold);
         _fontChoice = cfg.FastSlowFont;
         _keys = Math.Max(1, keys);
         Visible = _show;
@@ -243,7 +246,7 @@ void fragment() {
     {
         if (!_show) return;
         if (!hit && !_showMiss) return;
-        if (judge > _minJudge) return; // 仅显示达到阈值档位的判定（8=全部）
+        if (judge < _judgeThreshold) return; // 只显示所选判定档及更差的判定（0=最好档，即全部）
         if (column0 >= 0 && !ColumnAllowed(column0 + 1, Math.Max(1, keys))) return;
         if (!hit) early = false; // 未击打统一按偏晚
 

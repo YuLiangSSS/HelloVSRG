@@ -733,8 +733,14 @@ public sealed partial class HudEditorScreen : Screen
                     v => { _config.FastSlowFastTextLn = v; Apply(); }));
                 _propBox.AddChild(TextRow(Ui.T("hud.fastSlowSlowTextLn"), _config.FastSlowSlowTextLn,
                     v => { _config.FastSlowSlowTextLn = v; Apply(); }));
-                _propBox.AddChild(SliderRow(Ui.T("hud.fastSlowMinJudge"), 0, 8,
-                    _config.FastSlowMinJudge, v => { _config.FastSlowMinJudge = (int)v; Apply(); }));
+                var judgeLimitItems = new string[_judgeSet.Windows.Count];
+                for (int i = 0; i < judgeLimitItems.Length; i++)
+                    judgeLimitItems[i] = Ui.T("hud.fastSlowJudgeLimitItem", _judgeSet.NameOf(i));
+                _propBox.AddChild(OptionRow(Ui.T("hud.fastSlowJudgeLimit"), judgeLimitItems,
+                    _config.FastSlowJudgeThreshold, i => { _config.FastSlowJudgeThreshold = i; Apply(); }));
+                var judgeLimitHint = Ui.MakeLabel(Ui.T("hud.fastSlowJudgeLimitHint"), 13, TextDim);
+                judgeLimitHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                _propBox.AddChild(judgeLimitHint);
                 _propBox.AddChild(ToggleRow(Ui.T("hud.fastSlowTest"), _config.FastSlowTest,
                     v => { _config.FastSlowTest = v; Apply(); }));
                 _propBox.AddChild(TextRow(Ui.T("hud.fastSlowTestText"), _config.FastSlowTestText,
@@ -994,6 +1000,7 @@ public sealed partial class HudEditorScreen : Screen
         }
 
         _judgeSet = JudgeSets.Resolve(chart.OverallDifficulty);
+        if (_selected == HudLayout.Element.FastSlow) RebuildProps();
         // 预览按当前选歌的 Mod 转谱后的谱面来，Key 数也按转谱后的结果。
         var previewMods = Settings.CurrentMods().Clone();
         previewMods.FreezeRandomSeeds();
@@ -1040,6 +1047,7 @@ public sealed partial class HudEditorScreen : Screen
         PausedPreview = null;
         _play = play;
         _judgeSet = play.JudgeSetRef;
+        if (_selected == HudLayout.Element.FastSlow) RebuildProps();
 
         _parameterPanel?.SetPreviewKeyCount(_play.KeyCount);
         _skinEditor?.SetPreviewKeyCount(_play.KeyCount);

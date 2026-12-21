@@ -103,8 +103,11 @@ public sealed class HudConfig
     public int FastSlowLower { get; set; } = 1;
     public int FastSlowUpper { get; set; } = 18;
 
-    /// <summary>最低显示的判定档（judge 索引，0=最好；默认 8 表示全部都显示）。</summary>
-    public int FastSlowMinJudge { get; set; } = 8;
+    /// <summary>
+    /// 快慢显示的判定档阈值：判定为所选档位或更差时显示快/慢。
+    /// 值为当前判定集的档位索引（0 = 最好档，默认 0 表示全部显示）。
+    /// </summary>
+    public int FastSlowJudgeThreshold { get; set; } = 0;
 
     /// <summary>字体：0=默认 1=Inter。</summary>
     public int FastSlowFont { get; set; } = 0;

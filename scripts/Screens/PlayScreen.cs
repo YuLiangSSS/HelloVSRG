@@ -1246,7 +1246,7 @@ public sealed partial class PlayScreen : Screen
             HudJudgeLineY(), HudTrackCenterX(), _keyCount);
         _fastSlow.Position = rect.Position;
         _fastSlow.Size = rect.Size;
-        _fastSlow.Configure(config, _keyCount);
+        _fastSlow.Configure(config, _keyCount, _judgeSet.Windows.Count);
         _fastSlow.Visible = config.ShowFastSlow;
     }
 
